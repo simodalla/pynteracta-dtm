@@ -158,7 +158,7 @@ essere verdi.
      prefissi, etichette).
   4. I quattro controlli e `uv run pre-commit run --all-files` verdi.
 
-### [ ] T10 – README e CONTRIBUTING
+### [x] T10 – README e CONTRIBUTING
 
 - Criteri: 01-C12
 - Dipende da: T09

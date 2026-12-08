@@ -6,6 +6,7 @@ Questi test leggono i file e ne controllano il contenuto. Non sostituiscono la p
 ogni criterio un test tracciabile anche prima che il repository sia su GitHub.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -172,3 +173,39 @@ def test_dependabot_commits_follow_conventional_commits():
     assert prefixes["uv"]["prefix-development"] == "chore"
     assert prefixes["github-actions"]["prefix"] == "ci"
     assert prefixes["pre-commit"]["prefix"] == "chore"
+
+
+SDD_CHECK_KEYS = ("Controlli bloccanti", "Copertura", "Controlli di verifica aggiuntivi")
+
+
+def _sdd_commands() -> list[str]:
+    """Restituisce i comandi dei controlli scritti nella Configurazione SDD del ``CLAUDE.md``."""
+    lines = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    return [
+        command
+        for line in lines
+        if line.startswith(tuple(f"- {key}:" for key in SDD_CHECK_KEYS))
+        for command in re.findall(r"`([^`]+)`", line)
+    ]
+
+
+@pytest.mark.criterio("01-C12")
+def test_sdd_configuration_lists_the_seven_check_commands():
+    # Senza comandi il confronto con CONTRIBUTING.md passerebbe a vuoto.
+    assert len(_sdd_commands()) == len(set(_sdd_commands())) == 7  # noqa: PLR2004
+
+
+@pytest.mark.criterio("01-C12")
+def test_readme_declares_the_tool_unofficial():
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "unofficial" in readme.lower()
+    assert "not affiliated" in readme.lower()
+
+
+@pytest.mark.criterio("01-C12")
+@pytest.mark.parametrize("command", _sdd_commands())
+def test_contributing_reports_the_check_commands_verbatim(command):
+    contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+
+    assert command in contributing

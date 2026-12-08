@@ -1,0 +1,146 @@
+# Contributing to pynteracta-dtm
+
+## Development environment
+
+You need Python 3.12 or later and [`uv`](https://docs.astral.sh/uv/).
+
+```bash
+git clone git@github.com:simodalla/pynteracta-dtm.git
+cd pynteracta-dtm
+uv sync
+uv run pre-commit install
+```
+
+`uv sync` creates `.venv` from `uv.lock`. `pre-commit install` sets up both the `pre-commit` and
+the `commit-msg` hooks.
+
+## Branch and commit conventions
+
+- Work happens on a branch, never on `main`. Every change of behaviour follows a written spec and
+  lives on that spec's branch, named `spec_<nn>_<name>` (for example `spec_01_bootstrap`).
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`,
+  `perf:`, `refactor:`, `docs:`, `test:`, `build:`, `ci:`, `chore:`. The `commit-msg` hook rejects
+  a message that does not.
+- The description after the prefix is written in Italian, like comments, docstrings and the
+  project's internal documents. The command-line interface, `README.md` and the documentation
+  site under `docs/` are in English.
+- Names of classes, functions and variables are in English.
+
+## Checks
+
+All of these must pass before a change is merged. The CI runs them on every push and pull request,
+on Python 3.12 to 3.15.
+
+```bash
+uv run ruff check .
+uv run ruff format --check .
+uv run ty check
+uv run pytest -m "not integration"
+```
+
+Coverage is measured on the whole package, including files no test imports. The command prints
+the total and the detail per file, and fails when the total is under 85 %:
+
+```bash
+uv run pytest -m "not integration" --cov --cov-report=term-missing
+```
+
+Two more checks cover the documentation site and the hooks on every file:
+
+```bash
+uv run mkdocs build --strict
+uv run pre-commit run --all-files
+```
+
+These thresholds and rules are not relaxed to make a change pass.
+
+Every Python file under `src/`, `tests/` and `scripts/` starts with
+`# SPDX-License-Identifier: Apache-2.0`.
+
+## Tests
+
+### Linking a test to an acceptance criterion
+
+Each acceptance criterion of a spec has an id such as `01-C04`. A test declares the criterion it
+demonstrates with the `criterio` marker:
+
+```python
+import pytest
+
+
+@pytest.mark.criterio("01-C04")
+def test_something():
+    ...
+```
+
+Markers are checked strictly: a misspelled marker fails the collection instead of being ignored.
+
+### No network in the normal run
+
+The normal run (`-m "not integration"`) never uses the network. A guard in `tests/conftest.py`
+makes a test fail with `NetworkAccessBlocked` when it resolves a non-local host name or connects
+to an address that is not loopback. Do not work around it: replace the network call with a fake.
+
+### Integration tests
+
+Integration tests use a real BigQuery project. They live in `tests/integration/`, receive the
+`integration` marker automatically from their location, and are never part of the normal run or of
+the CI. They run only on request:
+
+```bash
+uv run pytest -m integration
+```
+
+The folder is empty for now. Project and dataset names will come from environment variables that
+are not versioned; never commit identifiers, credentials or data of a real organisation, in tests,
+examples or documentation. Example values must be fake and recognisable as such.
+
+## Building the package
+
+```bash
+uv build
+uv run python scripts/check_dist.py dist
+```
+
+`check_dist.py` checks that the sdist and the wheel contain `LICENSE`, declare Python 3.12 or
+later and the Apache-2.0 license, and carry the version written in
+`src/pynteracta_dtm/__init__.py`; then it installs the wheel in a clean virtual environment and
+runs `pynteracta-dtm --version`. It expects exactly one sdist and one wheel in the folder: remove
+older builds from `dist/` first.
+
+## Documentation
+
+The site is built with MkDocs from `docs/`, in English, and is published to GitHub Pages on every
+push to `main`. Preview it locally with:
+
+```bash
+uv run mkdocs serve
+```
+
+Specs, the requirements document and the decision records under `specs/` are internal working
+documents and are not part of the site.
+
+## Dependency updates
+
+Dependabot opens grouped pull requests every Monday for Python dependencies (`pyproject.toml` and
+`uv.lock`), GitHub Actions and pre-commit hook revisions. Its commits already carry a Conventional
+Commits prefix (`build:` for runtime dependencies, `chore:` for development dependencies and
+hooks, `ci:` for actions), so they pass the commit-message hook as they are. Review them like any
+other pull request: the full CI runs on them.
+
+To update by hand:
+
+```bash
+uv lock --upgrade                 # all dependencies
+uv lock --upgrade-package typer   # a single one
+uv run pre-commit autoupdate      # pre-commit hook revisions
+```
+
+`ty` is pinned to a minor version: `ty~=1.3.0` in the `dev` group of `pyproject.toml` and
+`rev: v1.3.0` for the `astral-sh/ty-pre-commit` hook. Moving to a new minor is a deliberate
+change: bump both together and fix the new diagnostics in the same branch. Do not accept a
+Dependabot pull request, or keep a revision from `autoupdate`, that changes only one of the two.
+
+## License
+
+Contributions are accepted under the [Apache-2.0 license](LICENSE).
