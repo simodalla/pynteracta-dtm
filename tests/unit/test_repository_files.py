@@ -43,3 +43,82 @@ def test_pre_commit_installs_both_hook_types():
     config = _load_yaml(".pre-commit-config.yaml")
 
     assert set(config["default_install_hook_types"]) >= {"pre-commit", "commit-msg"}
+
+
+PYTHON_VERSIONS = ["3.12", "3.13", "3.14", "3.15"]
+CI_COMMANDS = [
+    "uv run ruff check .",
+    "uv run ruff format --check .",
+    "uv run ty check",
+    'uv run pytest -m "not integration" --cov --cov-report=term-missing',
+    "uv build",
+    "uv run python scripts/check_dist.py dist",
+    "uv run mkdocs build --strict",
+]
+
+
+def _triggers(workflow: dict[Any, Any]) -> dict[str, Any]:
+    """Restituisce gli eventi che attivano un workflow.
+
+    In YAML 1.1 la chiave ``on`` è un booleano, e PyYAML la legge come ``True``.
+    """
+    return workflow.get("on", workflow.get(True))
+
+
+def _run_commands(workflow: dict[Any, Any]) -> list[str]:
+    """Restituisce i comandi ``run`` di tutti i job, con gli spazi normalizzati."""
+    return [
+        " ".join(step["run"].split())
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "run" in step
+    ]
+
+
+def _matrix_jobs(workflow: dict[Any, Any]) -> dict[str, list[str]]:
+    """Restituisce, per ogni job con una matrice, le versioni di Python su cui gira."""
+    return {
+        name: job["strategy"]["matrix"]["python-version"]
+        for name, job in workflow["jobs"].items()
+        if "strategy" in job
+    }
+
+
+@pytest.mark.criterio("01-C13")
+def test_ci_runs_on_every_push_and_pull_request():
+    triggers = _triggers(_load_yaml(".github/workflows/ci.yml"))
+
+    assert "pull_request" in triggers
+    assert "push" in triggers
+    # Nessun filtro: la CI gira al push su qualunque branch, non solo su `main`.
+    assert not triggers["push"]
+
+
+@pytest.mark.criterio("01-C13")
+@pytest.mark.parametrize("command", CI_COMMANDS)
+def test_ci_runs_every_check(command):
+    commands = _run_commands(_load_yaml(".github/workflows/ci.yml"))
+
+    assert any(run.startswith(command) for run in commands)
+
+
+@pytest.mark.criterio("01-C13")
+def test_ci_checks_types_and_tests_on_every_supported_python():
+    workflow = _load_yaml(".github/workflows/ci.yml")
+    matrices = _matrix_jobs(workflow)
+
+    assert matrices == {"type-check": PYTHON_VERSIONS, "test": PYTHON_VERSIONS}
+    type_check_runs = [step.get("run", "") for step in workflow["jobs"]["type-check"]["steps"]]
+    assert "uv run ty check --python-version ${{ matrix.python-version }}" in type_check_runs
+    test_setup = [step.get("with", {}) for step in workflow["jobs"]["test"]["steps"]]
+    assert {"python-version": "${{ matrix.python-version }}"} in [
+        {key: value for key, value in options.items() if key == "python-version"}
+        for options in test_setup
+    ]
+
+
+@pytest.mark.criterio("01-C13")
+def test_ci_has_read_only_permissions():
+    workflow = _load_yaml(".github/workflows/ci.yml")
+
+    assert workflow["permissions"] == {"contents": "read"}

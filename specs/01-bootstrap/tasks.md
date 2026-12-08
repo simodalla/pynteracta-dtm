@@ -130,7 +130,7 @@ essere verdi.
   2. `uv build` e lo script: uscita 0; prova del caso di errore.
   3. I quattro controlli verdi.
 
-### [ ] T08 – CI su GitHub Actions
+### [x] T08 – CI su GitHub Actions
 
 - Criteri: 01-C13, 01-C05
 - Dipende da: T06, T07

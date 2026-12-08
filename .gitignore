@@ -10,6 +10,9 @@ dist/
 # Virtual environments
 .venv/
 
+# uv cache (the CI keeps it inside the workspace)
+.uv-cache/
+
 # Testing / coverage
 .pytest_cache/
 .coverage
