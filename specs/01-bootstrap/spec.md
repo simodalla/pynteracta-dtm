@@ -55,7 +55,7 @@ un'interfaccia pubblica.
 test sulle versioni di Python da 3.12 a 3.15, la soglia di copertura, la build del pacchetto e la
 build del sito; se un passo fallisce, fallisce la CI. A ogni push su `main` il sito viene
 pubblicato su GitHub Pages. Dependabot propone ogni settimana gli aggiornamenti delle dipendenze
-Python e delle azioni.
+Python, delle azioni e delle revisioni degli hook di `pre-commit`, come in `pynteracta`.
 
 **Nei documenti del metodo.** Alla chiusura il `CLAUDE.md` non descrive più lo stack come
 "previsto" e la Configurazione SDD non porta più le diciture "(da preparare nella spec 01)".
@@ -78,7 +78,7 @@ Python e delle azioni.
 | 01-C12 | Il `README.md` è in inglese e dichiara che lo strumento non è ufficiale; `CONTRIBUTING.md` riporta, uguali, i comandi dei controlli della Configurazione SDD. | RNF-011 |
 | 01-C13 | A ogni push e a ogni pull request la CI esegue lint, formato, tipi e test su Python 3.12, 3.13, 3.14 e 3.15, la soglia di copertura, la build del pacchetto e la build rigorosa del sito, e il suo esito è negativo se uno di questi passi fallisce. | RNF-010, RNF-011 |
 | 01-C14 | A ogni push su `main` il sito viene costruito e pubblicato su GitHub Pages. | RNF-011 |
-| 01-C15 | Dependabot è configurato per proporre ogni settimana gli aggiornamenti delle dipendenze Python e delle azioni di GitHub. | RNF-011 |
+| 01-C15 | Dependabot è configurato per proporre ogni settimana gli aggiornamenti delle dipendenze Python, delle azioni di GitHub e delle revisioni degli hook di `pre-commit`. | RNF-011 |
 | 01-C16 | Alla chiusura della spec il `CLAUDE.md` non contiene più la dicitura "(da preparare nella spec 01)" e ogni comando della Configurazione SDD si esegue così come è scritto. | RNF-010 |
 
 ## Casi limite
@@ -144,6 +144,7 @@ Nessuno.
 | Licenza Apache-2.0 con riga SPDX in ogni file sorgente e di test. | Apache-2.0 senza intestazioni; un'altra licenza. | Come `pynteracta`. |
 | La soglia di copertura dell'85 % vale sul totale. | Anche su ogni file toccato da una spec. | È ciò che dice la Configurazione SDD e si fa rispettare in automatico, in locale e in CI. |
 | File di accompagnamento: `README.md`, `LICENSE`, `CONTRIBUTING.md`, Dependabot. | Anche `SECURITY.md`. | `SECURITY.md` ha senso quando il pacchetto è distribuito: va con la spec dei rilasci. |
+| Dependabot copre dipendenze Python, azioni e revisioni degli hook di `pre-commit`, con la stessa configurazione di `pynteracta` (decisa in fase di piano). | Solo dipendenze Python e azioni, hook aggiornati a mano con `pre-commit autoupdate`. | Allineamento a `pynteracta`: gli hook (`ruff`, `ty`, `conventional-pre-commit`) restano aggiornati senza un passo manuale. |
 | Nel giro normale dei test le connessioni verso host esterni sono bloccate. | Affidarsi solo all'esclusione dei test di integrazione. | Rende RNF-009 verificabile: un test che usa la rete fallisce ovunque, non solo dove la rete manca. |
 | RNF-003, RNF-009, RNF-010 e RNF-011 sono confermati dal maintainer nel testo attuale del PRD. | Rileggerli e correggerli prima della spec. | Il resto della sezione 4 del PRD resta "Da confermare" e si conferma con le spec che lo toccano; la conferma si annota nel PRD con il task di chiusura. |
 
@@ -153,7 +154,7 @@ Nessuno.
   repository oggi non ha un remoto. Si verificano al primo push, dopo che il maintainer ha creato
   il repository e attivato Pages: la CI gira e passa su una pull request di prova, e fallisce se
   si introduce apposta un errore di lint; dopo il push su `main` il sito risponde all'indirizzo di
-  Pages; nelle impostazioni del repository Dependabot risulta attivo per i due ecosistemi. Fino ad
+  Pages; nelle impostazioni del repository Dependabot risulta attivo per i tre ecosistemi. Fino ad
   allora la verifica della spec controlla che i file di configurazione esistano e siano validi, e
   lo dichiara.
 - **01-C09, seconda parte.** Il rifiuto di un messaggio di commit non conforme richiede gli hook
