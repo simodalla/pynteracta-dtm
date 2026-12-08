@@ -50,6 +50,12 @@ dev = [
 [tool.hatch.version]
 path = "src/pynteracta_dtm/__init__.py"
 
+# L'sdist si costruisce da un elenco di ciò che include: senza, hatchling ci mette tutto ciò che
+# .gitignore non esclude, cioè documenti del metodo, `.claude/` e file non tracciati della
+# cartella di lavoro. pyproject.toml, PKG-INFO, .gitignore, README e licenza entrano da sé.
+[tool.hatch.build.targets.sdist]
+include = ["/src"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/pynteracta_dtm"]
 

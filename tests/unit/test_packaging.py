@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Pacchetto: versione unica e intestazione di licenza dei file sorgente (spec 01)."""
 
+import tomllib
 from importlib import metadata
 from pathlib import Path
 
@@ -39,3 +40,14 @@ def test_python_file_starts_with_spdx_header(path):
     first_line = path.read_text(encoding="utf-8").splitlines()[0]
 
     assert first_line == SPDX_HEADER
+
+
+@pytest.mark.criterio("01-C17")
+def test_sdist_is_built_from_the_package_source_only():
+    # Un elenco di ciò che entra, non di ciò che resta fuori: i documenti del metodo, `.claude/`
+    # e i file non tracciati della cartella di lavoro non finiscono nel pacchetto distribuito.
+    # Il contenuto effettivo lo controlla `scripts/check_dist.py` sui pacchetti costruiti.
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    sdist = pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]
+
+    assert sdist == {"include": ["/src"]}

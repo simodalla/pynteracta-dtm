@@ -202,7 +202,7 @@ essere verdi.
   4. Eseguire così come sono scritti tutti i comandi della Configurazione SDD (controlli bloccanti,
      copertura, controlli aggiuntivi): tutti con uscita 0.
 
-### [ ] T13 – Contenuto dell'sdist
+### [x] T13 – Contenuto dell'sdist
 
 Aggiunto dopo l'implementazione di T07, che ha mostrato cosa finisce nell'sdist con il contenuto
 predefinito di `hatchling`.

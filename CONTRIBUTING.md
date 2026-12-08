@@ -104,8 +104,9 @@ uv run python scripts/check_dist.py dist
 
 `check_dist.py` checks that the sdist and the wheel contain `LICENSE`, declare Python 3.12 or
 later and the Apache-2.0 license, and carry the version written in
-`src/pynteracta_dtm/__init__.py`; then it installs the wheel in a clean virtual environment and
-runs `pynteracta-dtm --version`. It expects exactly one sdist and one wheel in the folder: remove
+`src/pynteracta_dtm/__init__.py`, and that the sdist holds nothing but the package source and
+its metadata files; then it installs the wheel in a clean virtual environment and runs
+`pynteracta-dtm --version`. It expects exactly one sdist and one wheel in the folder: remove
 older builds from `dist/` first.
 
 ## Documentation

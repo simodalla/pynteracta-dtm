@@ -8,7 +8,8 @@ Uso, dalla radice del repository::
 
 Verifica che la cartella contenga un sdist e un wheel, che entrambi portino ``LICENSE`` e
 dichiarino Python >= 3.12, licenza Apache-2.0 e la versione scritta in
-``src/pynteracta_dtm/__init__.py``; poi installa il wheel in un ambiente virtuale temporaneo e
+``src/pynteracta_dtm/__init__.py``, e che l'sdist contenga solo il sorgente del pacchetto e i
+file di metadati (criterio 01-C17); poi installa il wheel in un ambiente virtuale temporaneo e
 controlla che ``pynteracta-dtm --version`` risponda con quella versione.
 
 Lo usano la CI e ``/sddpa:verifica``. Non è un test di pytest: l'installazione scarica le
@@ -35,6 +36,12 @@ COMMAND = "pynteracta-dtm"
 REQUIRES_PYTHON = ">=3.12"
 LICENSE_EXPRESSION = "Apache-2.0"
 LICENSE_FILE = "LICENSE"
+# Tutto ciò che un sdist può contenere fuori da `src/`. I documenti del metodo, `.claude/` e i
+# file non tracciati della cartella di lavoro non ci devono finire (RNF-003).
+SDIST_SOURCE_DIR = "src"
+SDIST_TOP_LEVEL_FILES = frozenset(
+    {LICENSE_FILE, "README.md", "pyproject.toml", "PKG-INFO", ".gitignore"}
+)
 
 
 class CheckError(Exception):
@@ -78,6 +85,14 @@ def check_metadata(text: str, version: str, origin: str) -> Message:
     return metadata
 
 
+def is_expected_in_sdist(name: str, root: str) -> bool:
+    """Dice se un file dell'sdist è sorgente del pacchetto o uno dei file di metadati ammessi."""
+    prefix, _, relative = name.partition("/")
+    if prefix != root:
+        return False
+    return relative in SDIST_TOP_LEVEL_FILES or relative.startswith(f"{SDIST_SOURCE_DIR}/")
+
+
 def check_sdist(sdist: Path, version: str) -> None:
     root = f"{DIST_NAME}-{version}"
     with tarfile.open(sdist) as archive:
@@ -89,6 +104,13 @@ def check_sdist(sdist: Path, version: str) -> None:
         if member is None:
             raise CheckError(f"{sdist.name}: {root}/PKG-INFO is not a regular file")
         check_metadata(member.read().decode("utf-8"), version, sdist.name)
+        files = [member.name for member in archive.getmembers() if not member.isdir()]
+    unexpected = sorted(name for name in files if not is_expected_in_sdist(name, root))
+    if unexpected:
+        raise CheckError(
+            f"{sdist.name}: {len(unexpected)} unexpected file(s), only {SDIST_SOURCE_DIR}/ and "
+            f"{', '.join(sorted(SDIST_TOP_LEVEL_FILES))} may be included: {', '.join(unexpected)}"
+        )
 
 
 def check_wheel(wheel: Path, version: str) -> None:
