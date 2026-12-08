@@ -1,0 +1,272 @@
+# PRD – pynteracta-dtm
+
+Origine: scritto il 2026-12-08 dalla discussione di avvio del progetto, prima di `/sddpa:init`
+Stato: bozza da confermare
+
+Ogni sezione porta "Da confermare" finché il maintainer non la conferma. Il documento è pubblico
+come il resto del repository: non contiene id di progetto, id di community, nomi di campi o
+indirizzi di un ente reale (RNF-003). Dove serve un esempio, i valori sono segnaposto.
+
+## 1. Scopo
+
+Da confermare.
+
+`pynteracta-dtm` è una libreria Python 3.12+ e un client a riga di comando, non ufficiali, per il
+datamart BigQuery che la piattaforma Interacta™ mette a disposizione dei propri clienti. Affianca
+[`pynteracta`](https://github.com/simodalla/pynteracta), il client dell'API REST, e ne dipende.
+
+Il datamart ha due dataset: uno **di lettura**, con le viste fornite da Interacta, e uno
+**personalizzato**, in cui l'ente può creare viste e tabelle proprie a partire dal primo. I nomi
+dei due dataset sono configurazione del profilo (RF-001).
+
+Lo strumento serve a tre cose:
+
+1. **Leggere ciò che l'API non espone**, per esempio una vista globale dei task di tutte le
+   community, con tipi espliciti, anteprima controllata ed esportazione su file.
+2. **Gestire le viste personalizzate come file**: ogni vista è un file SQL in un repository dei
+   contenuti dell'ente; lo strumento le importa, le verifica, le confronta e le pubblica. È anche
+   il modo in cui un agente di programmazione assistita prepara una vista su richiesta: scrive il
+   file, lo strumento lo prova e lo pubblica (RF-024).
+3. **Eseguire su un server operazioni pianificate**: verifica delle viste dopo la ricostruzione
+   notturna del datamart, materializzazione di viste in tabelle, esportazioni.
+
+Lo strumento è generico: nulla di ciò che è proprio di un ente sta nel pacchetto. Viste,
+dichiarazioni e convenzioni dell'ente stanno nel **repository dei contenuti**, separato e di
+norma privato (RF-015).
+
+La superficie è sincrona.
+
+## 2. Attori e ruoli
+
+Da confermare.
+
+| Attore | Ruolo o gruppo | Cosa può fare |
+|---|---|---|
+| Operatore | usa la CLI `pynteracta-dtm` sulla propria postazione, con il proprio utente Google | configura profili, fa il login, esplora il catalogo, interroga ed esporta, gestisce le viste del repository dei contenuti |
+| Sviluppatore di automazioni | usa la libreria da Python | istanzia il client, legge righe e schemi, compone script propri (per esempio report e notifiche, che restano fuori dallo strumento: §7) |
+| Agente di programmazione assistita | agisce per conto dell'operatore che lo avvia, con la sua identità | usa la CLI seguendo la guida (RF-024): esplora il catalogo, scrive i file delle viste, lancia la verifica; la pubblicazione chiede conferma (RF-019). Non ha un canale di scrittura proprio verso BigQuery |
+| Utenza di servizio | utente Google dell'ente non personale, usato sul server | esegue i comandi pianificati con la sessione salvata sul server (RF-003) |
+| Gestore del server | chi installa lo strumento sul server | fa il login senza browser dell'utenza di servizio, custodisce il file della sessione, configura i timer che lanciano i comandi |
+| Amministratore dell'ente | gestisce utenti e gruppi Google e il client OAuth | concede l'accesso al progetto BigQuery tramite il gruppo previsto, fornisce il client OAuth "Desktop", decide le politiche di sessione |
+| Datamart BigQuery | sistema esterno | espone i due dataset e decide i permessi, che lo strumento non aggira; ricrea le viste di lettura secondo i propri tempi |
+| Interacta, tramite `pynteracta` | sistema esterno, facoltativo | fornisce le definizioni dei post da cui leggere le etichette dei campi (RF-009) |
+
+## 3. Requisiti funzionali
+
+Da confermare. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+
+### Configurazione e autenticazione
+
+- RF-001. Profili e configurazione: file proprio nella cartella di configurazione dell'utente,
+  con precedenza valori predefiniti < file < variabili d'ambiente < opzioni della CLI, come in
+  `pynteracta`. Un profilo indica almeno: progetto BigQuery, dataset di lettura, dataset
+  personalizzato, client OAuth dell'ente, dove sta la sessione (RNF-002), tetto ai byte per query
+  (RNF-006), cartella del repository dei contenuti e, facoltativo, il profilo `pynteracta` da
+  usare per le etichette (RF-009).
+- RF-002. Login Google dal browser, sulle postazioni: lo stesso flusso di `pynteracta` (PKCE,
+  ritorno su loopback, client OAuth "Desktop" dell'ente) con lo scope necessario a BigQuery. La
+  sessione è distinta da quella di Interacta e sta nel portachiavi di sistema.
+- RF-003. Login senza browser, sul server: lo strumento stampa l'indirizzo di consenso; la
+  persona lo apre altrove e incolla nel terminale l'indirizzo a cui Google la rimanda. La sessione
+  nasce sul server e sta in un file a permessi stretti, solo se il profilo lo chiede in modo
+  esplicito (RNF-002).
+- RF-004. Stato e chiusura della sessione: mostrare con quale account si è collegati e se la
+  sessione è valida; chiuderla revocando il token e togliendolo da dove è salvato.
+- RF-005. Sessione scaduta o revocata: lo strumento la riconosce (compresa la scadenza imposta
+  dalle politiche di riautenticazione dell'ente), lo dice con un messaggio che indica di rifare il
+  login ed esce con un codice dedicato (RF-023). Nessun ripiego su altre credenziali.
+
+### Catalogo
+
+- RF-006. Elenco di tabelle e viste dei due dataset, con tipo e data di creazione.
+- RF-007. Schema di una tabella o vista: colonne, tipi, colonne annidate.
+- RF-008. Mappa campo ↔ colonna delle viste per community: lo strumento distingue le colonne
+  fisse da quelle dei campi, riconosce dal nome l'id del campo, la sua origine (campo del post o
+  campo di una schermata di workflow) e le varianti di testo semplice e formattato, e indica i
+  campi a valori multipli. La mappa si ricava dai soli nomi delle colonne, perché nel datamart può
+  non esserci una tabella che la fornisce.
+- RF-009. Etichette da Interacta, facoltative: con un profilo `pynteracta` configurato, la mappa
+  di RF-008 si arricchisce con etichette e tipi presi dalle definizioni dei post. Senza, tutto il
+  resto funziona lo stesso.
+
+### Lettura
+
+- RF-010. Query SQL di sola lettura: prova a secco con stima dei byte, tetto ai byte (RNF-006),
+  rifiuto di ogni istruzione che non sia una lettura.
+- RF-011. Anteprima di una tabella o vista: poche righe, con tetto alle righe ed elenco
+  configurabile di colonne da non mostrare (RNF-008).
+- RF-012. Letture tipizzate sulle viste globali del datamart, con modelli espliciti. La prima è
+  la vista globale dei task; le altre (post, storico degli stati di workflow, e così via) arrivano
+  con le spec che le introducono.
+- RF-013. Output ed esportazione: in tabella o JSON a video; su file in `csv`, `json`, `yaml` e
+  `parquet`, con il formato dedotto dall'estensione e un'opzione per forzarlo, come in
+  `pynteracta`. I valori annidati restano strutturati in JSON, YAML e Parquet e diventano una
+  stringa JSON in CSV.
+- RF-014. Libreria: le stesse funzioni della CLI sono disponibili da Python, con righe e schemi
+  restituiti come oggetti tipizzati.
+
+### Viste come file
+
+- RF-015. Repository dei contenuti: una cartella, indicata dal profilo o da un'opzione, con i
+  file SQL delle viste (uno per vista, con la sola interrogazione), le dichiarazioni di tabelle
+  ed esportazioni (RF-021, RF-022) e le convenzioni dell'ente. Un comando prepara una cartella
+  nuova con la struttura e una guida di partenza per l'agente (RF-024).
+- RF-016. `views pull`: importa nei file le viste che esistono già nel dataset personalizzato.
+- RF-017. `views check`: prova a secco ogni vista del repository, senza costi, e dice quali non
+  sono più valide e perché. Serve soprattutto dopo la ricostruzione notturna del datamart, quando
+  una colonna può aver cambiato nome.
+- RF-018. `views diff`: confronta i file con ciò che è pubblicato; segnala le viste modificate a
+  mano, quelle mancanti e quelle non gestite dallo strumento.
+- RF-019. `views deploy`: pubblica nel dataset personalizzato, nell'ordine delle dipendenze
+  (RF-020). Mostra la differenza e chiede conferma; un'opzione esplicita la salta. Contrassegna
+  ciò che pubblica, così da riconoscerlo in seguito (RNF-004).
+- RF-020. Dipendenze tra viste: lo strumento le ricava e le usa per ordinare la pubblicazione e
+  per dire quali viste sono toccate da una vista non più valida.
+
+### Tabelle ed esportazioni dichiarate
+
+- RF-021. `tables materialize`: copia una vista in una tabella del dataset personalizzato
+  dichiarata nel repository dei contenuti. Due modi: sostituzione completa, oppure storico per
+  data, in cui rilanciare nello stesso giorno riscrive la sola parte di quel giorno.
+- RF-022. `export run`: esegue le esportazioni dichiarate nel repository dei contenuti, scrivendo
+  ogni risultato in un file della cartella indicata, nei formati di RF-013. Il file compare nella
+  destinazione solo a scrittura completata.
+- RF-023. Uso dai timer: codici di uscita stabili e distinti (riuscita, errore di
+  configurazione, sessione scaduta, viste non valide, errore di BigQuery) e uscita in JSON, così
+  che un timer possa fermare i comandi successivi e uno script esterno possa leggere l'esito.
+
+### Agente
+
+- RF-024. Guida per l'agente: una parte generica distribuita con il pacchetto, che descrive i
+  comandi e il giro "esplora, scrivi il file, verifica, pubblica"; e una parte dell'ente nel
+  repository dei contenuti, con le sue convenzioni, creata come traccia da RF-015.
+
+### Ordine di realizzazione previsto
+
+1. Prerequisito in `pynteracta`: login Google riusabile (scope e voce di portachiavi come
+   parametri, funzioni di base del login come interfaccia pubblica).
+2. Configurazione e autenticazione (RF-001…RF-005), con la prova della durata della sessione
+   citata nelle questioni aperte.
+3. Catalogo e lettura (RF-006…RF-014).
+4. Viste come file e guida per l'agente (RF-015…RF-020, RF-024).
+5. Tabelle ed esportazioni dichiarate (RF-021…RF-023).
+
+## 4. Requisiti non funzionali
+
+Da confermare.
+
+- RNF-001. Segreti mai nei log: refresh token, access token, codice di autorizzazione,
+  verificatore PKCE e client secret non compaiono in log, messaggi di errore o uscite della CLI.
+- RNF-002. Dove sta la sessione: sulle postazioni solo nel portachiavi di sistema. Sul server, e
+  solo se il profilo lo chiede in modo esplicito, in un file `0600` dentro una cartella `0700`;
+  lo strumento si rifiuta di leggerlo se i permessi sono più larghi. Se il portachiavi manca non
+  c'è ripiego silenzioso sul file.
+- RNF-003. Nulla di un ente nel pacchetto: codice, test, esempi e documentazione non contengono
+  id di progetto, id di community, nomi di campi, indirizzi o client OAuth reali. I valori di
+  esempio sono finti e riconoscibili.
+- RNF-004. Scritture su BigQuery chiuse: le sole scritture possibili sono creare o sostituire una
+  vista che corrisponde a un file del repository dei contenuti e scrivere su una tabella
+  dichiarata lì, sempre e solo nel dataset personalizzato. Mai nel dataset di lettura, mai SQL di
+  scrittura libero, mai eliminazioni automatiche; viste e tabelle non gestite dallo strumento non
+  vengono toccate.
+- RNF-005. Nessuna scrittura ripetuta in automatico: una scrittura dall'esito incerto non si
+  ritenta da sola; l'errore risale al chiamante. Le letture possono essere ritentate. La
+  materializzazione è costruita per poter essere rilanciata da una persona senza duplicare dati
+  (RF-021).
+- RNF-006. Tetto ai costi: ogni query parte con un tetto ai byte fatturabili, con un valore
+  predefinito prudente e modificabile nel profilo.
+- RNF-007. Dati personali fuori dai log: contenuti delle righe, nomi ed email non compaiono nei
+  log. I log riportano identificativi dei job, conteggi, byte ed esiti.
+- RNF-008. Anteprima limitata: tetto alle righe e colonne escludibili, perché quando lo strumento
+  è usato da un agente le righe mostrate arrivano al modello.
+- RNF-009. Test senza rete: i test eseguiti normalmente e dai controlli bloccanti non chiamano
+  BigQuery, Google o Interacta. I test di integrazione, che usano un progetto reale, stanno in
+  una cartella separata, sono esclusi dal giro normale e si lanciano solo su richiesta esplicita,
+  con progetto e dataset presi da variabili d'ambiente non versionate.
+- RNF-010. Soglie che non scendono: copertura minima 85 %, lint e tipi senza errori; non si
+  allentano senza un ADR.
+- RNF-011. Stesso stack e stesse convenzioni di `pynteracta`: Python ≥ 3.12, `uv`, `hatchling`,
+  `pydantic` v2 e `pydantic-settings`, `typer` e `rich`, `structlog`, `platformdirs`, `tomlkit`,
+  `ruff`, `ty`, `pytest`. La libreria non configura il logging all'importazione.
+- RNF-012. Dipendenza pulita da `pynteracta`: solo dalla sua interfaccia pubblica, con una
+  versione minima dichiarata; nessun modulo privato importato. La dipendenza va in un solo verso.
+
+## 5. Integrazioni esterne
+
+Da confermare.
+
+| Sistema | Uso | Come si collega |
+|---|---|---|
+| BigQuery (datamart di Interacta) | metadati, query, creazione di viste e scrittura di tabelle nel dataset personalizzato | libreria client di Google per Python, con le credenziali dell'utente (la scelta della libreria si conferma nella prima spec) |
+| Google OAuth | login dell'utente e rinnovo della sessione | flusso di `pynteracta`, con il client OAuth "Desktop" fornito dall'ente |
+| Portachiavi di sistema | custodia della sessione sulle postazioni | tramite `pynteracta` |
+| Interacta | etichette dei campi, facoltative | libreria `pynteracta`, con un suo profilo |
+| Repository dei contenuti | viste, dichiarazioni, guida dell'ente | cartella locale, di norma un repository git privato |
+| Timer del server | avvio dei comandi pianificati | esterno allo strumento, che non ha un proprio pianificatore |
+
+## 6. Dati personali trattati
+
+Da confermare.
+
+- **Dati letti dal datamart**: anagrafiche degli utenti Interacta (nome, cognome, email, recapiti
+  telefonici, eventuale email privata, ultimo accesso), contenuti di post e commenti, assegnatari
+  dei task, membri dei gruppi, e dati di comportamento per utente (visualizzazioni, reazioni,
+  attività). Lo strumento li restituisce al chiamante e, nella CLI, li stampa o li esporta in
+  file scelti dall'operatore; non li conserva.
+- **Dati scritti su disco dallo strumento**: la sessione Google (portachiavi, o file sul server:
+  RNF-002) e il file di configurazione. I file del repository dei contenuti contengono SQL e
+  dichiarazioni, non dati.
+- **Dati scritti su BigQuery**: le tabelle materializzate (RF-021) copiano nel dataset
+  personalizzato i dati della vista di origine e, nel modo con storico, li conservano nel tempo.
+  Quali dati copiare e per quanto tenerli lo decide l'ente che le dichiara.
+- **Dati che arrivano a un modello**: quando lo strumento è usato da un agente, le righe di
+  anteprime e query entrano nella conversazione con il modello. I limiti di RNF-008 riducono
+  l'esposizione; la scelta delle colonne da escludere spetta all'ente.
+- **Log**: nessun dato personale (RNF-007).
+
+## 7. Fuori ambito
+
+Da confermare.
+
+- Report e notifiche: composizione di documenti (PDF, Excel), invio di posta, pubblicazione di
+  post, commenti o allegati su Interacta. Si fanno con script esterni che usano la libreria.
+- Un file di pipeline con passi concatenati e un pianificatore proprio: i comandi sono
+  indipendenti e li ordina il timer del server.
+- Server MCP di rete. Un server MCP locale su stdio è rimandato: nella prima versione l'agente
+  usa la CLI.
+- Credenziali che non siano un utente Google dell'ente: service account e credenziali ottenute
+  con `gcloud`.
+- Esportazione in Excel.
+- Scritture verso Interacta.
+- SQL di scrittura libero, eliminazione di viste e tabelle, qualunque modifica al dataset di
+  lettura.
+- Gestione degli accessi al progetto BigQuery (gruppi, permessi).
+- Dati in tempo reale: lo strumento vede ciò che il datamart contiene, con il suo ritardo.
+- Un client OAuth (id o segreto) distribuito con il pacchetto.
+- Client asincrono.
+
+## Questioni aperte
+
+Da chiudere prima o durante le prime spec.
+
+- Scope OAuth: il più stretto che consenta query e creazione di viste; da fissare nella spec
+  dell'autenticazione.
+- Durata reale della sessione: verificare con una prova di almeno 24 ore che il refresh token
+  ottenuto con il client dell'ente non sia soggetto alla riautenticazione periodica prevista per
+  la console e gli strumenti di Google Cloud.
+- Aggiornamento del datamart: orario del caricamento, momento fino a cui arrivano i dati e fuso
+  delle colonne di data. Sono da chiedere a chi fornisce il datamart, e decidono a che ora ha
+  senso pianificare i comandi.
+- Stabilità dei nomi delle colonne dei campi: oggi derivano dalle etichette e possono cambiare.
+  RF-008 e RF-017 ne tengono conto; un'eventuale forma stabile fornita dal datamart
+  semplificherebbe entrambi.
+- Nomi e struttura dei due dataset presso altri enti: lo strumento li tratta come configurazione,
+  ma la struttura osservata viene da un solo datamart.
+- Scritture nei test di integrazione (RNF-009): decidere se possono creare nel dataset
+  personalizzato oggetti di prova, per esempio una vista con un prefisso riservato, o se restano
+  di sola lettura.
+- Nome del comando e del pacchetto: `pynteracta-dtm` è il nome di lavoro.
+
+## Storia del documento
+
+- 2026-12-08: prima versione, bozza scritta dalla discussione di avvio.
