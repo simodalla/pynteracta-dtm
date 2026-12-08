@@ -58,12 +58,17 @@ Vincoli che nessuna spec può violare. Ognuna rimanda al requisito del PRD da cu
 
 ## Stack
 
-Previsto, da preparare con la spec 01: Python ≥ 3.12; `pydantic` v2 e `pydantic-settings`,
-`typer` e `rich` (CLI), `structlog`, `platformdirs`, `tomlkit`; `pynteracta` per il login Google
-e, in modo facoltativo, per le etichette dei campi; la libreria client di Google per BigQuery, da
-confermare nella prima spec che la usa. Gestore delle dipendenze `uv`, build `hatchling`, lint e
-formato con `ruff`, tipi con `ty`, test con `pytest`, sito con `mkdocs-material` (pubblica
-`docs/`: PRD, ADR e spec non vanno lì). I comandi stanno nella Configurazione SDD.
+Python ≥ 3.12, con `typer` (che porta `rich`) per la CLI. Gestore delle dipendenze `uv` con
+`uv.lock` versionato, build `hatchling`, lint e formato con `ruff`, tipi con `ty` (fissato alla
+minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, `pre-commit`, sito
+con `mkdocs-material` e `mkdocstrings` (pubblica `docs/`: PRD, ADR e spec non vanno lì), CI su
+GitHub Actions. I comandi stanno nella Configurazione SDD; `CONTRIBUTING.md` li spiega a chi
+contribuisce.
+
+Entrano con la spec che le usa, non prima: `pydantic` v2 e `pydantic-settings`, `structlog`,
+`platformdirs`, `tomlkit`; `pynteracta` per il login Google e, in modo facoltativo, per le
+etichette dei campi; la libreria client di Google per BigQuery, da confermare nella prima spec
+che la usa.
 
 ## Metodo
 
@@ -90,10 +95,10 @@ Plugin: `sddpa` 0.4.2. Regole del metodo in `riferimenti/metodo.md` del plugin.
 - Branch delle spec: `spec_<nn>_<nome>`
 - Deroghe al metodo: messaggi di commit: Conventional Commits, descrizione in italiano; lingua dell'interfaccia della CLI e della documentazione pubblicata: inglese
 - Ambiente dei controlli: nessuno
-- Controlli bloccanti: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pytest -m "not integration"` (da preparare nella spec 01)
-- Copertura: `uv run pytest -m "not integration" --cov --cov-report=term-missing` (da preparare nella spec 01); soglie: totale ≥ 85 % (RNF-010), non si abbassa senza ADR
-- Marker dei criteri: `@pytest.mark.criterio("<id>")` (da preparare nella spec 01)
-- Controlli di verifica aggiuntivi: `uv run mkdocs build --strict`, `uv run pre-commit run --all-files` (da preparare nella spec 01)
+- Controlli bloccanti: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pytest -m "not integration"`
+- Copertura: `uv run pytest -m "not integration" --cov --cov-report=term-missing`; soglie: totale ≥ 85 % (RNF-010), non si abbassa senza ADR
+- Marker dei criteri: `@pytest.mark.criterio("<id>")`
+- Controlli di verifica aggiuntivi: `uv run mkdocs build --strict`, `uv run pre-commit run --all-files`
 - Voci aggiuntive della checklist:
   - la spec tocca le scritture su BigQuery? Restano dentro i limiti di RNF-004 (solo viste da file e tabelle dichiarate, solo nel dataset personalizzato, nessuna eliminazione)?
   - esposizione in CLI con le stesse opzioni di output ed export degli altri comandi (RF-013)?

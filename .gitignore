@@ -1,0 +1,31 @@
+# Byte-compiled / optimized
+__pycache__/
+*.py[cod]
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
+.venv/
+
+# uv cache (the CI keeps it inside the workspace)
+.uv-cache/
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Type checking / linting caches
+.ruff_cache/
+.ty_cache/
+
+# Documentation site
+site/
+
+# OS / editor cruft
+.DS_Store

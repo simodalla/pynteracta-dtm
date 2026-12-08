@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: Apache-2.0
+"""File di configurazione del repository: pre-commit, workflow, documenti (spec 01).
+
+Questi test leggono i file e ne controllano il contenuto. Non sostituiscono la prova sul campo
+(hook installati, CI e Pages su GitHub), che la spec 01 lascia alla verifica manuale: danno a
+ogni criterio un test tracciabile anche prima che il repository sia su GitHub.
+"""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_yaml(relative_path: str) -> Any:
+    return yaml.safe_load((REPO_ROOT / relative_path).read_text(encoding="utf-8"))
+
+
+def _pre_commit_hooks() -> dict[str, dict[str, Any]]:
+    """Restituisce gli hook di ``.pre-commit-config.yaml`` indicizzati per id."""
+    config = _load_yaml(".pre-commit-config.yaml")
+    return {hook["id"]: hook for repo in config["repos"] for hook in repo["hooks"]}
+
+
+@pytest.mark.criterio("01-C09")
+@pytest.mark.parametrize("hook_id", ["ruff-check", "ruff-format", "ty"])
+def test_pre_commit_runs_lint_format_and_types(hook_id):
+    assert hook_id in _pre_commit_hooks()
+
+
+@pytest.mark.criterio("01-C09")
+def test_pre_commit_checks_the_commit_message():
+    hook = _pre_commit_hooks()["conventional-pre-commit"]
+
+    assert hook["stages"] == ["commit-msg"]
+
+
+@pytest.mark.criterio("01-C09")
+def test_pre_commit_installs_both_hook_types():
+    config = _load_yaml(".pre-commit-config.yaml")
+
+    assert set(config["default_install_hook_types"]) >= {"pre-commit", "commit-msg"}
+
+
+PYTHON_VERSIONS = ["3.12", "3.13", "3.14", "3.15"]
+CI_COMMANDS = [
+    "uv run ruff check .",
+    "uv run ruff format --check .",
+    "uv run ty check",
+    'uv run pytest -m "not integration" --cov --cov-report=term-missing',
+    "uv build",
+    "uv run python scripts/check_dist.py dist",
+    "uv run mkdocs build --strict",
+]
+
+
+def _triggers(workflow: dict[Any, Any]) -> dict[str, Any]:
+    """Restituisce gli eventi che attivano un workflow.
+
+    In YAML 1.1 la chiave ``on`` è un booleano, e PyYAML la legge come ``True``.
+    """
+    return workflow.get("on", workflow.get(True))
+
+
+def _run_commands(workflow: dict[Any, Any]) -> list[str]:
+    """Restituisce i comandi ``run`` di tutti i job, con gli spazi normalizzati."""
+    return [
+        " ".join(step["run"].split())
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "run" in step
+    ]
+
+
+def _matrix_jobs(workflow: dict[Any, Any]) -> dict[str, list[str]]:
+    """Restituisce, per ogni job con una matrice, le versioni di Python su cui gira."""
+    return {
+        name: job["strategy"]["matrix"]["python-version"]
+        for name, job in workflow["jobs"].items()
+        if "strategy" in job
+    }
+
+
+@pytest.mark.criterio("01-C13")
+def test_ci_runs_on_every_push_and_pull_request():
+    triggers = _triggers(_load_yaml(".github/workflows/ci.yml"))
+
+    assert "pull_request" in triggers
+    assert "push" in triggers
+    # Nessun filtro: la CI gira al push su qualunque branch, non solo su `main`.
+    assert not triggers["push"]
+
+
+@pytest.mark.criterio("01-C13")
+@pytest.mark.parametrize("command", CI_COMMANDS)
+def test_ci_runs_every_check(command):
+    commands = _run_commands(_load_yaml(".github/workflows/ci.yml"))
+
+    assert any(run.startswith(command) for run in commands)
+
+
+@pytest.mark.criterio("01-C13")
+def test_ci_checks_types_and_tests_on_every_supported_python():
+    workflow = _load_yaml(".github/workflows/ci.yml")
+    matrices = _matrix_jobs(workflow)
+
+    assert matrices == {"type-check": PYTHON_VERSIONS, "test": PYTHON_VERSIONS}
+    type_check_runs = [step.get("run", "") for step in workflow["jobs"]["type-check"]["steps"]]
+    assert "uv run ty check --python-version ${{ matrix.python-version }}" in type_check_runs
+    test_setup = [step.get("with", {}) for step in workflow["jobs"]["test"]["steps"]]
+    assert {"python-version": "${{ matrix.python-version }}"} in [
+        {key: value for key, value in options.items() if key == "python-version"}
+        for options in test_setup
+    ]
+
+
+@pytest.mark.criterio("01-C13")
+def test_ci_has_read_only_permissions():
+    workflow = _load_yaml(".github/workflows/ci.yml")
+
+    assert workflow["permissions"] == {"contents": "read"}
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_runs_on_push_to_main_only():
+    triggers = _triggers(_load_yaml(".github/workflows/docs.yml"))
+
+    assert triggers["push"] == {"branches": ["main"]}
+    assert "pull_request" not in triggers
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_builds_strictly_and_deploys_to_pages():
+    workflow = _load_yaml(".github/workflows/docs.yml")
+    actions = [
+        step["uses"].partition("@")[0]
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "uses" in step
+    ]
+
+    assert "uv run mkdocs build --strict" in _run_commands(workflow)
+    assert "actions/upload-pages-artifact" in actions
+    assert "actions/deploy-pages" in actions
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_has_only_the_permissions_pages_needs():
+    workflow = _load_yaml(".github/workflows/docs.yml")
+
+    assert workflow["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+
+
+@pytest.mark.criterio("01-C15")
+def test_dependabot_updates_every_ecosystem_weekly():
+    updates = _load_yaml(".github/dependabot.yml")["updates"]
+    intervals = {update["package-ecosystem"]: update["schedule"]["interval"] for update in updates}
+
+    assert intervals == {"uv": "weekly", "github-actions": "weekly", "pre-commit": "weekly"}
+
+
+@pytest.mark.criterio("01-C15")
+def test_dependabot_commits_follow_conventional_commits():
+    # Senza prefisso i commit di Dependabot non passerebbero il controllo dei messaggi.
+    updates = _load_yaml(".github/dependabot.yml")["updates"]
+    prefixes = {update["package-ecosystem"]: update["commit-message"] for update in updates}
+
+    assert prefixes["uv"]["prefix"] == "build"
+    assert prefixes["uv"]["prefix-development"] == "chore"
+    assert prefixes["github-actions"]["prefix"] == "ci"
+    assert prefixes["pre-commit"]["prefix"] == "chore"
+
+
+SDD_CHECK_KEYS = ("Controlli bloccanti", "Copertura", "Controlli di verifica aggiuntivi")
+
+
+def _sdd_commands() -> list[str]:
+    """Restituisce i comandi dei controlli scritti nella Configurazione SDD del ``CLAUDE.md``."""
+    lines = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    return [
+        command
+        for line in lines
+        if line.startswith(tuple(f"- {key}:" for key in SDD_CHECK_KEYS))
+        for command in re.findall(r"`([^`]+)`", line)
+    ]
+
+
+@pytest.mark.criterio("01-C12")
+def test_sdd_configuration_lists_the_seven_check_commands():
+    # Senza comandi il confronto con CONTRIBUTING.md passerebbe a vuoto.
+    assert len(_sdd_commands()) == len(set(_sdd_commands())) == 7  # noqa: PLR2004
+
+
+@pytest.mark.criterio("01-C12")
+def test_readme_declares_the_tool_unofficial():
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "unofficial" in readme.lower()
+    assert "not affiliated" in readme.lower()
+
+
+@pytest.mark.criterio("01-C12")
+@pytest.mark.parametrize("command", _sdd_commands())
+def test_contributing_reports_the_check_commands_verbatim(command):
+    contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+
+    assert command in contributing
+
+
+@pytest.mark.criterio("01-C16")
+def test_claude_md_has_nothing_left_to_prepare_in_spec_01():
+    claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+    assert "da preparare nella spec 01" not in claude_md
+    assert "da preparare con la spec 01" not in claude_md

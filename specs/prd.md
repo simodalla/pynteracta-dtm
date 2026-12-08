@@ -153,7 +153,8 @@ Da confermare. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 
 ## 4. Requisiti non funzionali
 
-Da confermare.
+Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal maintainer con la spec
+01.
 
 - RNF-001. Segreti mai nei log: refresh token, access token, codice di autorizzazione,
   verificatore PKCE e client secret non compaiono in log, messaggi di errore o uscite della CLI.
@@ -265,8 +266,10 @@ Da chiudere prima o durante le prime spec.
 - Scritture nei test di integrazione (RNF-009): decidere se possono creare nel dataset
   personalizzato oggetti di prova, per esempio una vista con un prefisso riservato, o se restano
   di sola lettura.
-- Nome del comando e del pacchetto: `pynteracta-dtm` è il nome di lavoro.
 
 ## Storia del documento
 
 - 2026-12-08: prima versione, bozza scritta dalla discussione di avvio.
+- 2026-12-08: spec 01 (bootstrap). Confermati RNF-003, RNF-009, RNF-010 e RNF-011; deciso il nome
+  `pynteracta-dtm` per pacchetto e comando, che esce dalle questioni aperte. Nessun requisito
+  nuovo.

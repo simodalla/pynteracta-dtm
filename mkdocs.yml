@@ -1,0 +1,38 @@
+site_name: pynteracta-dtm
+site_description: Unofficial third-party Python client (library + CLI) for the Interacta BigQuery datamart.
+site_url: https://simodalla.github.io/pynteracta-dtm/
+repo_url: https://github.com/simodalla/pynteracta-dtm
+repo_name: simodalla/pynteracta-dtm
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.sections
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+
+plugins:
+  - search
+  # Predisposto per il riferimento dell'API Python: nessuna pagina lo usa ancora. Ogni spec che
+  # introduce un'interfaccia pubblica decide se una pagina mostra i docstring generati.
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Installation: installation.md

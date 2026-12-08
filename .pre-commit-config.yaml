@@ -1,0 +1,31 @@
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-toml
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  # Hook ufficiale di ty: controlla il progetto con la configurazione di [tool.ty] e le
+  # dipendenze del lock. La minore è la stessa di `ty~=` nel gruppo dev di pyproject.toml: le
+  # due si cambiano insieme, a mano (vedi CONTRIBUTING.md).
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.3.0
+    hooks:
+      - id: ty
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
