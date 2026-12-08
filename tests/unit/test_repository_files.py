@@ -122,3 +122,53 @@ def test_ci_has_read_only_permissions():
     workflow = _load_yaml(".github/workflows/ci.yml")
 
     assert workflow["permissions"] == {"contents": "read"}
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_runs_on_push_to_main_only():
+    triggers = _triggers(_load_yaml(".github/workflows/docs.yml"))
+
+    assert triggers["push"] == {"branches": ["main"]}
+    assert "pull_request" not in triggers
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_builds_strictly_and_deploys_to_pages():
+    workflow = _load_yaml(".github/workflows/docs.yml")
+    actions = [
+        step["uses"].partition("@")[0]
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "uses" in step
+    ]
+
+    assert "uv run mkdocs build --strict" in _run_commands(workflow)
+    assert "actions/upload-pages-artifact" in actions
+    assert "actions/deploy-pages" in actions
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_has_only_the_permissions_pages_needs():
+    workflow = _load_yaml(".github/workflows/docs.yml")
+
+    assert workflow["permissions"] == {"contents": "read", "pages": "write", "id-token": "write"}
+
+
+@pytest.mark.criterio("01-C15")
+def test_dependabot_updates_every_ecosystem_weekly():
+    updates = _load_yaml(".github/dependabot.yml")["updates"]
+    intervals = {update["package-ecosystem"]: update["schedule"]["interval"] for update in updates}
+
+    assert intervals == {"uv": "weekly", "github-actions": "weekly", "pre-commit": "weekly"}
+
+
+@pytest.mark.criterio("01-C15")
+def test_dependabot_commits_follow_conventional_commits():
+    # Senza prefisso i commit di Dependabot non passerebbero il controllo dei messaggi.
+    updates = _load_yaml(".github/dependabot.yml")["updates"]
+    prefixes = {update["package-ecosystem"]: update["commit-message"] for update in updates}
+
+    assert prefixes["uv"]["prefix"] == "build"
+    assert prefixes["uv"]["prefix-development"] == "chore"
+    assert prefixes["github-actions"]["prefix"] == "ci"
+    assert prefixes["pre-commit"]["prefix"] == "chore"

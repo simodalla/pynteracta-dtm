@@ -144,7 +144,7 @@ essere verdi.
      azioni correnti.
   3. I quattro controlli e `uv run pre-commit run --all-files` verdi (`check-yaml` valida il file).
 
-### [ ] T09 – Pubblicazione del sito e Dependabot
+### [x] T09 – Pubblicazione del sito e Dependabot
 
 - Criteri: 01-C14, 01-C15
 - Dipende da: T08
