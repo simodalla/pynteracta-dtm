@@ -69,7 +69,7 @@ essere verdi.
   4. Creare `tests/integration/conftest.py` con la sola docstring che spiega la cartella.
   5. I quattro controlli verdi; `uv run pytest -m integration` non esegue nulla.
 
-### [ ] T04 – Misura della copertura con soglia
+### [x] T04 – Misura della copertura con soglia
 
 - Criteri: 01-C08
 - Dipende da: T03

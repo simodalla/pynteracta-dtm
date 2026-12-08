@@ -134,3 +134,70 @@ def test_loopback_stays_reachable():
         assert socket.getaddrinfo("localhost", port)
         with socket.create_connection(("127.0.0.1", port), timeout=1) as client:
             assert client.getpeername()[1] == port
+
+
+def _coverage_tree(pytester: pytest.Pytester, *, with_untested_file: bool) -> None:
+    """Prepara un progetto finto con il ``pyproject.toml`` vero e un pacchetto di due file.
+
+    Il test del progetto finto carica ``covered.py`` per percorso: importare ``pynteracta_dtm``
+    caricherebbe il pacchetto installato, non quello finto.
+    """
+    shutil.copy(PYPROJECT, pytester.path / "pyproject.toml")
+    package = pytester.mkdir("src") / "pynteracta_dtm"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "covered.py").write_text("def answer():\n    return 42\n", encoding="utf-8")
+    if with_untested_file:
+        (package / "never_imported.py").write_text(
+            "".join(f"VALUE_{index} = {index}\n" for index in range(20)), encoding="utf-8"
+        )
+    tests = pytester.mkdir("tests")
+    (tests / "test_covered.py").write_text(
+        "import importlib.util\n"
+        "from pathlib import Path\n"
+        "\n"
+        "COVERED = Path(__file__).parents[1] / 'src' / 'pynteracta_dtm' / 'covered.py'\n"
+        "\n"
+        "def test_answer():\n"
+        "    spec = importlib.util.spec_from_file_location('fake_covered', COVERED)\n"
+        "    module = importlib.util.module_from_spec(spec)\n"
+        "    spec.loader.exec_module(module)\n"
+        "    assert module.answer() == 42\n",
+        encoding="utf-8",
+    )
+
+
+def _run_coverage(pytester: pytest.Pytester) -> pytest.RunResult:
+    """Lancia nel progetto finto il comando della copertura della Configurazione SDD."""
+    return pytester.runpytest_subprocess(
+        "-m", "not integration", "--cov", "--cov-report=term-missing", "-p", "no:cacheprovider"
+    )
+
+
+@pytest.mark.criterio("01-C08")
+def test_coverage_report_lists_every_file_and_fails_under_threshold(pytester):
+    _coverage_tree(pytester, with_untested_file=True)
+
+    result = _run_coverage(pytester)
+
+    result.assert_outcomes(passed=1)
+    result.stdout.re_match_lines(
+        [
+            r"src/pynteracta_dtm/covered\.py\s+2\s+0\s+100%",
+            r"src/pynteracta_dtm/never_imported\.py\s+20\s+20\s+0%\s+1-20",
+            r"TOTAL\s+22\s+20\s+9%",
+        ]
+    )
+    result.stdout.fnmatch_lines(["*Required test coverage of 85.0% not reached*"])
+    assert result.ret != pytest.ExitCode.OK
+
+
+@pytest.mark.criterio("01-C08")
+def test_coverage_passes_when_every_file_is_tested(pytester):
+    _coverage_tree(pytester, with_untested_file=False)
+
+    result = _run_coverage(pytester)
+
+    result.assert_outcomes(passed=1)
+    result.stdout.re_match_lines([r"TOTAL\s+2\s+0\s+100%"])
+    assert result.ret == pytest.ExitCode.OK
