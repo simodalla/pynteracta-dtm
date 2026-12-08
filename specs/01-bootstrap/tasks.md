@@ -202,6 +202,24 @@ essere verdi.
   4. Eseguire così come sono scritti tutti i comandi della Configurazione SDD (controlli bloccanti,
      copertura, controlli aggiuntivi): tutti con uscita 0.
 
+### [ ] T13 – Contenuto dell'sdist
+
+Aggiunto dopo l'implementazione di T07, che ha mostrato cosa finisce nell'sdist con il contenuto
+predefinito di `hatchling`.
+
+- Criteri: 01-C17
+- Dipende da: T07, T10
+- Test: `tests/unit/test_packaging.py`: `[tool.hatch.build.targets.sdist] include` di
+  `pyproject.toml` è `["/src"]`. Il contenuto effettivo si verifica con `uv build` e
+  `uv run python scripts/check_dist.py dist`, come 01-C04.
+- Passi:
+  1. Scrivere il test e aggiungere a `scripts/check_dist.py` il controllo del contenuto dell'sdist
+     (solo `src/`, `LICENSE`, `README.md`, `pyproject.toml`, `PKG-INFO`, `.gitignore`); vedere
+     fallire il test e, sui pacchetti costruiti prima della modifica, lo script.
+  2. Limitare l'sdist in `pyproject.toml`; `uv build` e lo script escono con 0.
+  3. Aggiornare la descrizione dello script in `CONTRIBUTING.md`.
+  4. I quattro controlli verdi.
+
 ## Copertura dei criteri
 
 | Criterio | Task |
@@ -222,3 +240,4 @@ essere verdi.
 | 01-C14 | T09, T11 |
 | 01-C15 | T09, T11 |
 | 01-C16 | T12 |
+| 01-C17 | T13 |

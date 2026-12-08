@@ -21,7 +21,7 @@ che usano sia la CI sia `/sddpa:verifica`. In chiusura si aggiornano `CLAUDE.md`
 
 | File | Nuovo o modificato | Responsabilità |
 |---|---|---|
-| `pyproject.toml` | nuovo | metadati del pacchetto (nome `pynteracta-dtm`, Python ≥ 3.12, licenza `Apache-2.0`, `license-files`, classificatori 3.12–3.15, URL del repository e del sito), versione dinamica letta da `__init__.py`, script `pynteracta-dtm = "pynteracta_dtm.cli:app"`, dipendenza di esecuzione `typer`, gruppo `dev`, configurazione di `ruff`, `ty`, `pytest`, `coverage` |
+| `pyproject.toml` | nuovo | metadati del pacchetto (nome `pynteracta-dtm`, Python ≥ 3.12, licenza `Apache-2.0`, `license-files`, classificatori 3.12–3.15, URL del repository e del sito), versione dinamica letta da `__init__.py`, contenuto dell'sdist limitato a `src/` (`[tool.hatch.build.targets.sdist] include`), script `pynteracta-dtm = "pynteracta_dtm.cli:app"`, dipendenza di esecuzione `typer`, gruppo `dev`, configurazione di `ruff`, `ty`, `pytest`, `coverage` |
 | `uv.lock` | nuovo | lock delle dipendenze, versionato; la CI usa `uv sync --frozen` |
 | `.gitignore` | nuovo | `.venv/`, cache di `ruff`/`pytest`/`ty`, `.coverage`, `coverage.xml`, `dist/`, `site/` |
 | `LICENSE` | nuovo | testo Apache-2.0, lo stesso di `pynteracta` |
@@ -37,7 +37,7 @@ che usano sia la CI sia `/sddpa:verifica`. In chiusura si aggiornano `CLAUDE.md`
 | `tests/unit/test_pytest_setup.py` | nuovo | marker `criterio` (01-C06), integrazione e rete (01-C07), copertura (01-C08), con `pytester` |
 | `tests/unit/test_docs_site.py` | nuovo | build rigorosa del sito in una cartella temporanea e contenuto (01-C10) |
 | `tests/unit/test_repository_files.py` | nuovo | `pre-commit` (01-C09), `README.md` e `CONTRIBUTING.md` (01-C12), workflow (01-C13, 01-C14), Dependabot (01-C15), `CLAUDE.md` (01-C16) |
-| `scripts/check_dist.py` | nuovo | controllo di sdist e wheel in `dist/` e installazione pulita (01-C04) |
+| `scripts/check_dist.py` | nuovo | controllo di sdist e wheel in `dist/`, contenuto dell'sdist e installazione pulita (01-C04, 01-C17) |
 | `.pre-commit-config.yaml` | nuovo | hook `pre-commit-hooks` (toml, yaml, fine file, spazi), `ruff-check --fix`, `ruff-format`, `ty`, `conventional-pre-commit` sullo stadio `commit-msg`; `default_install_hook_types: [pre-commit, commit-msg]` |
 | `mkdocs.yml` | nuovo | tema `material` in inglese, `search` e `mkdocstrings` (Python, `paths: [src]`, stile Google) predisposto, navigazione Home e Installation |
 | `docs/index.md` | nuovo | home in inglese |
@@ -87,6 +87,7 @@ Controllo dei pacchetti (CI e `/sddpa:verifica`):
 uv build
 uv run python scripts/check_dist.py dist
   ├─ sdist: contiene LICENSE e PKG-INFO; PKG-INFO dichiara Requires-Python >=3.12 e License-Expression Apache-2.0
+  ├─ sdist: ogni file sta sotto src/ oppure è LICENSE, README.md, pyproject.toml, PKG-INFO o .gitignore
   ├─ wheel: METADATA con gli stessi campi, License-File LICENSE e LICENSE fra i file
   ├─ versione di sdist e wheel = __version__ letto (senza importare) da src/pynteracta_dtm/__init__.py
   └─ uv venv <cartella temporanea> + uv pip install <wheel> + <venv>/bin/pynteracta-dtm --version
@@ -177,6 +178,7 @@ Nessuno: il repository non contiene codice. `CLAUDE.md` e PRD cambiano solo nel 
 | 01-C14 | lettura di `docs.yml`: trigger `push` sul solo `main`, build rigorosa, `actions/deploy-pages`, permessi `pages: write` e `id-token: write`. Al primo push su `main` il sito risponde all'indirizzo di Pages | unitario + manuale |
 | 01-C15 | lettura di `dependabot.yml`: ecosistemi `uv`, `github-actions` e `pre-commit`, tutti con `interval: weekly`. Al primo push Dependabot risulta attivo per i tre ecosistemi nelle impostazioni | unitario + manuale |
 | 01-C16 | `CLAUDE.md` non contiene "(da preparare nella spec 01)"; i comandi della Configurazione SDD si eseguono così come sono scritti | unitario + comando in `/sddpa:verifica` |
+| 01-C17 | lettura di `pyproject.toml`: `[tool.hatch.build.targets.sdist] include` è `["/src"]`; `scripts/check_dist.py` fallisce se l'sdist contiene un file fuori da `src/` che non sia `LICENSE`, `README.md`, `pyproject.toml`, `PKG-INFO` o `.gitignore` | unitario + comando, in CI e in `/sddpa:verifica` |
 
 Ogni test porta `@pytest.mark.criterio("01-Cxx")`. Il test di 01-C16 nasce con il task che
 aggiorna il `CLAUDE.md`, che è l'ultimo.
@@ -200,6 +202,7 @@ aggiorna il `CLAUDE.md`, che è l'ultimo.
 | `ty` limitato a `src/`. | Controllare anche `tests/` e `scripts/`. | Come in `pynteracta` (le annotazioni sono obbligatorie solo in `src/`). |
 | CI con job separati: lint, tipi (matrice), test con copertura (matrice), build con `check_dist.py`, sito. `on: push` senza filtro di branch più `pull_request`. | Un job unico; `push` solo su `main` come in `pynteracta`. | Esiti leggibili per passo; la spec chiede la CI a ogni push, non solo su `main`. |
 | `dependabot.yml` copiato da `pynteracta`: tre ecosistemi, stessi orari, gruppi, prefissi ed etichette (scelta del maintainer, riportata nella spec). | Solo `uv` e `github-actions`, hook aggiornati a mano. | Gli hook restano aggiornati senza passi manuali; i prefissi fanno passare i commit di Dependabot dal controllo Conventional Commits e serviranno alla spec dei rilasci. |
+| Sdist costruito da un elenco di inclusione (`include = ["/src"]`; `hatchling` aggiunge da sé `pyproject.toml`, `PKG-INFO`, `.gitignore`, README e licenza). Corretto dopo T07. | Contenuto predefinito di `hatchling`; elenco di esclusioni (`specs`, `.claude`, `CLAUDE.md`…). | Il predefinito porta nell'sdist documenti del metodo, `.claude/settings.json` e, in locale, cartelle non tracciate che il `.gitignore` del progetto non nomina; un elenco di esclusioni va aggiornato a ogni file nuovo e si dimentica. I test non entrano nell'sdist: dipendono da file del repository (workflow, `CLAUDE.md`, `mkdocs.yml`) e fuori da lì non girano. |
 | Indirizzi del repository e del sito: `github.com/simodalla/pynteracta-dtm` e `simodalla.github.io/pynteracta-dtm`. | Nessun URL finché il repository non esiste. | Accanto a `pynteracta`; servono a `pyproject.toml`, `mkdocs.yml`, README e pagina d'installazione. |
 
 ## Rischi

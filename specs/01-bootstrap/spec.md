@@ -80,6 +80,7 @@ Python, delle azioni e delle revisioni degli hook di `pre-commit`, come in `pynt
 | 01-C14 | A ogni push su `main` il sito viene costruito e pubblicato su GitHub Pages. | RNF-011 |
 | 01-C15 | Dependabot è configurato per proporre ogni settimana gli aggiornamenti delle dipendenze Python, delle azioni di GitHub e delle revisioni degli hook di `pre-commit`. | RNF-011 |
 | 01-C16 | Alla chiusura della spec il `CLAUDE.md` non contiene più la dicitura "(da preparare nella spec 01)" e ogni comando della Configurazione SDD si esegue così come è scritto. | RNF-010 |
+| 01-C17 | L'sdist prodotto da `uv build` contiene solo il sorgente del pacchetto, `LICENSE`, `README.md` e i file di metadati; non contiene i documenti del metodo (`specs/`, `CLAUDE.md`), la cartella `.claude/` né altri file presenti nella cartella di lavoro. | RNF-003 |
 
 ## Casi limite
 
@@ -93,6 +94,8 @@ Python, delle azioni e delle revisioni degli hook di `pre-commit`, come in `pynt
   bisogno, per esempio quella del login con indirizzo di ritorno locale.
 - Cartella dei test di integrazione senza test → `uv run pytest -m integration` non esegue nulla
   e non è un errore dei controlli bloccanti, che non lo lanciano.
+- Cartella di lavoro con file non tracciati (bozze, cartelle di altri strumenti) → non entrano
+  nell'sdist, che si costruisce da un elenco di ciò che include e non da ciò che esclude (01-C17).
 - Versione dichiarata in più punti → non deve succedere: la versione stampata dal comando, quella
   del modulo e quella dei pacchetti costruiti sono la stessa (01-C01, 01-C04).
 - Repository non ancora su GitHub → CI, pubblicazione del sito e Dependabot non girano; i file che
@@ -145,6 +148,7 @@ Nessuno.
 | La soglia di copertura dell'85 % vale sul totale. | Anche su ogni file toccato da una spec. | È ciò che dice la Configurazione SDD e si fa rispettare in automatico, in locale e in CI. |
 | File di accompagnamento: `README.md`, `LICENSE`, `CONTRIBUTING.md`, Dependabot. | Anche `SECURITY.md`. | `SECURITY.md` ha senso quando il pacchetto è distribuito: va con la spec dei rilasci. |
 | Dependabot copre dipendenze Python, azioni e revisioni degli hook di `pre-commit`, con la stessa configurazione di `pynteracta` (decisa in fase di piano). | Solo dipendenze Python e azioni, hook aggiornati a mano con `pre-commit autoupdate`. | Allineamento a `pynteracta`: gli hook (`ruff`, `ty`, `conventional-pre-commit`) restano aggiornati senza un passo manuale. |
+| L'sdist contiene solo il sorgente del pacchetto, la licenza, il README e i metadati (aggiunta durante l'implementazione, dopo T07). | Lasciare il contenuto predefinito di `hatchling`, cioè tutto ciò che `.gitignore` non esclude. | Il contenuto predefinito porta nel pacchetto distribuito i documenti del metodo e `.claude/settings.json` con l'indirizzo del marketplace interno, che l'eccezione di RNF-003 ammette solo nel repository; in locale ci finivano anche cartelle di lavoro non tracciate. |
 | Nel giro normale dei test le connessioni verso host esterni sono bloccate. | Affidarsi solo all'esclusione dei test di integrazione. | Rende RNF-009 verificabile: un test che usa la rete fallisce ovunque, non solo dove la rete manca. |
 | RNF-003, RNF-009, RNF-010 e RNF-011 sono confermati dal maintainer nel testo attuale del PRD. | Rileggerli e correggerli prima della spec. | Il resto della sezione 4 del PRD resta "Da confermare" e si conferma con le spec che lo toccano; la conferma si annota nel PRD con il task di chiusura. |
 
@@ -160,7 +164,7 @@ Nessuno.
 - **01-C09, seconda parte.** Il rifiuto di un messaggio di commit non conforme richiede gli hook
   installati nel clone: si prova a mano con un commit di prova dal messaggio sbagliato, che deve
   essere rifiutato senza creare il commit.
-- **01-C04, 01-C05, 01-C10, 01-C16.** Non sono test di `pytest` ma comandi: li esegue
+- **01-C04, 01-C05, 01-C10, 01-C16, 01-C17.** Non sono test di `pytest` ma comandi: li esegue
   `/sddpa:verifica`, e in CI i job corrispondenti, e l'esito è il loro codice di uscita.
 
 ## Domande aperte
