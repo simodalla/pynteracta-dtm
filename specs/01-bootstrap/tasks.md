@@ -9,7 +9,7 @@ essere verdi.
 
 ## Elenco
 
-### [ ] T01 – Pacchetto, licenza e configurazione degli strumenti
+### [x] T01 – Pacchetto, licenza e configurazione degli strumenti
 
 - Criteri: 01-C01 (versione unica, parte dei metadati), 01-C11
 - Dipende da: nessuno
