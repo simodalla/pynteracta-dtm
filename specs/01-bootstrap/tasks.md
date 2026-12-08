@@ -48,7 +48,7 @@ essere verdi.
   4. Aggiungere la dipendenza `typer` e lo script `pynteracta-dtm = "pynteracta_dtm.cli:app"`;
      `uv sync`; i quattro controlli verdi.
 
-### [ ] T03 – Regole del giro dei test: marker, integrazione, rete
+### [x] T03 – Regole del giro dei test: marker, integrazione, rete
 
 - Criteri: 01-C06, 01-C07
 - Dipende da: T02 (`tests/conftest.py`)
