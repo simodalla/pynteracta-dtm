@@ -83,7 +83,7 @@ essere verdi.
   3. `uv run pytest -m "not integration" --cov --cov-report=term-missing` esce con 0 e stampa il
      dettaglio per file; i quattro controlli verdi.
 
-### [ ] T05 – `pre-commit` con lint, formato, tipi e messaggi di commit
+### [x] T05 – `pre-commit` con lint, formato, tipi e messaggi di commit
 
 - Criteri: 01-C09
 - Dipende da: T04
