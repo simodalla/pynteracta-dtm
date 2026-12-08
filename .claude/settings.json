@@ -1,0 +1,12 @@
+{
+  "extraKnownMarketplaces": {
+    "ucrls": {
+      "source": {
+        "source": "git",
+        "url": "git@gitlab.unionerenolavinosamoggia.bo.it:ucrls/claude-plugins.git",
+        "ref": "v0.5.2"
+      }
+    }
+  },
+  "enabledPlugins": { "sddpa@ucrls": true }
+}
