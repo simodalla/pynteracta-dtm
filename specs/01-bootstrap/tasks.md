@@ -100,7 +100,7 @@ essere verdi.
      del task.
   5. I quattro controlli verdi.
 
-### [ ] T06 – Sito di documentazione
+### [x] T06 – Sito di documentazione
 
 - Criteri: 01-C10
 - Dipende da: T05
