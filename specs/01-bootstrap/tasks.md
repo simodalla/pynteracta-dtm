@@ -115,7 +115,7 @@ essere verdi.
   3. Scrivere `docs/index.md` e `docs/installation.md` in inglese, senza dati di un ente.
   4. `uv run mkdocs build --strict` esce con 0; i quattro controlli verdi.
 
-### [ ] T07 – Controllo dei pacchetti costruiti
+### [x] T07 – Controllo dei pacchetti costruiti
 
 - Criteri: 01-C04
 - Dipende da: T02
