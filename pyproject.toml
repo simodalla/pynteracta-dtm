@@ -21,7 +21,12 @@ classifiers = [
     "Typing :: Typed",
 ]
 dynamic = ["version"]
-dependencies = []
+dependencies = [
+    "typer>=0.29.3",
+]
+
+[project.scripts]
+pynteracta-dtm = "pynteracta_dtm.cli:app"
 
 [project.urls]
 Homepage = "https://github.com/simodalla/pynteracta-dtm"

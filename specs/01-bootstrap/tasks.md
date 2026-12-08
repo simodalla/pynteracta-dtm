@@ -29,7 +29,7 @@ essere verdi.
   4. `uv sync` (nasce `uv.lock`, da versionare); `uv run ruff check .`,
      `uv run ruff format --check .`, `uv run ty check`, `uv run pytest -m "not integration"` verdi.
 
-### [ ] T02 – Comando `pynteracta-dtm` con `--version` e aiuto
+### [x] T02 – Comando `pynteracta-dtm` con `--version` e aiuto
 
 - Criteri: 01-C01, 01-C02, 01-C03
 - Dipende da: T01
