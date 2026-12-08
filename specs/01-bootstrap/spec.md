@@ -1,6 +1,6 @@
 # 01 – Bootstrap
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_01_bootstrap`
 Requisiti del PRD: RNF-003, RNF-009, RNF-010, RNF-011
 Dipende da: nessuna
