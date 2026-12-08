@@ -108,6 +108,10 @@ CLI, in inglese:
 
 Nessuna opzione corta `-V`: la spec nomina solo `--version`.
 
+L'aiuto elenca anche `--install-completion` e `--show-completion`: sono le opzioni di
+completamento della shell che Typer aggiunge a ogni app (`add_completion`, attivo per
+impostazione predefinita) e che la spec ammette così come sono. Non hanno codice né test propri.
+
 Sito: due pagine in inglese, `Home` e `Installation`; `mkdocstrings` configurato ma non usato.
 
 ## Configurazione
@@ -188,6 +192,7 @@ aggiorna il `CLAUDE.md`, che è l'ultimo.
 | Scelta | Alternative scartate | Motivo |
 |---|---|---|
 | Aiuto senza argomenti con `invoke_without_command=True` e stampa di `ctx.get_help()` nel callback. | `no_args_is_help=True` come in `pynteracta`. | Con Typer corrente `no_args_is_help` esce con codice 2; 01-C02 chiede 0. |
+| Completamento della shell di Typer lasciato attivo (`add_completion` predefinito). Precisato in fase di verifica. | `add_completion=False`. | La spec ammette le due opzioni, come in `pynteracta`. |
 | CLI come pacchetto `pynteracta_dtm/cli/`. | Modulo unico `cli.py`. | Come in `pynteracta`; i sottocomandi delle spec successive entrano come moduli accanto senza spostare file. |
 | Versione in `__init__.py`, letta da `hatchling` (`[tool.hatch.version]`), iniziale `0.1.0`. | Versione in `pyproject.toml`; versione da tag git. | Una sola fonte, come in `pynteracta`; è anche quella che userà la spec dei rilasci. |
 | Sola dipendenza di esecuzione `typer` (che porta `rich`). | Dichiarare già `pydantic`, `rich` e il resto dello stack. | La spec fa entrare ogni dipendenza con la spec che la usa; lo scheletro importa solo `typer`. |

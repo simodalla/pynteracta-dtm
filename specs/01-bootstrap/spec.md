@@ -24,8 +24,13 @@ eseguibile, e il repository non ha un remoto.
 **Chi installa lo strumento.** Installato il pacchetto `pynteracta-dtm`, è disponibile il comando
 `pynteracta-dtm`. Il comando sa fare due cose: dire la propria versione (`--version`) e mostrare
 l'aiuto (`--help`, o nessun argomento). L'aiuto e i messaggi sono in inglese. Qualunque altro
-comando o opzione è rifiutato con un messaggio di errore e un codice di uscita diverso da zero. Lo
-strumento non legge configurazione, non apre connessioni e non scrive file.
+comando o opzione è rifiutato con un messaggio di errore e un codice di uscita diverso da zero.
+
+Fanno eccezione le due opzioni di completamento della shell che la libreria della CLI aggiunge da
+sé a ogni comando, `--install-completion` e `--show-completion`, presenti anche in `pynteracta`:
+compaiono nell'aiuto e restano come la libreria le fornisce. La prima, e solo quando l'utente la
+chiede, scrive lo script di completamento nella configurazione della propria shell. A parte
+questo, lo strumento non legge configurazione, non apre connessioni e non scrive file.
 
 **Chi contribuisce.** Clonato il repository, un solo comando di `uv` prepara l'ambiente. Da lì:
 
@@ -138,6 +143,7 @@ Nessuno.
 |---|---|---|
 | Pacchetto e comando si chiamano `pynteracta-dtm` (import `pynteracta_dtm`). | Comando breve `dtm`; un altro nome. | Rende evidente il legame con `pynteracta`; un nome breve rischia di collidere con altri programmi. |
 | Lo scheletro risponde solo a `--version` e `--help`. | Includere già profili e configurazione (RF-001). | Basta ad avere codice vero su cui misurare test e copertura, senza mescolare l'ossatura con una prima funzione. |
+| Le opzioni di completamento della shell fornite dalla libreria della CLI (`--install-completion`, `--show-completion`) restano attive (ammesse in fase di verifica, che le ha trovate non descritte). | Disattivarle, per reintrodurle con una spec. | Come `pynteracta`, che le ha; sono utili a chi usa il comando ogni giorno e scrivono solo su richiesta esplicita dell'utente. Il loro comportamento è della libreria: la spec non aggiunge criteri propri. |
 | CI su GitHub Actions, come `pynteracta`. | GitHub più mirror su GitLab; nessuna CI per ora. | Il progetto è pubblico e vivrà su GitHub accanto a `pynteracta`; il mirror non serve adesso. |
 | Gli strumenti di rilascio restano fuori. | Configurare `semantic-release` e `git-cliff` già nel bootstrap. | Non c'è ancora nulla da rilasciare; il formato dei commit, che servirà ai rilasci, è già imposto da `pre-commit`. |
 | Docstring in italiano; `mkdocstrings` predisposto come in `pynteracta`, e ogni spec decide se una pagina mostra i docstring generati. | Docstring pubblici in inglese (richiede un ADR sulla sezione Lingua); nessun `mkdocstrings` per ora. | Tiene la regola del `CLAUDE.md` e fa come `pynteracta`, senza anticipare una scelta che oggi non ha un'API da documentare. |
