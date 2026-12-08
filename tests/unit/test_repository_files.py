@@ -209,3 +209,11 @@ def test_contributing_reports_the_check_commands_verbatim(command):
     contributing = (REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
 
     assert command in contributing
+
+
+@pytest.mark.criterio("01-C16")
+def test_claude_md_has_nothing_left_to_prepare_in_spec_01():
+    claude_md = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+
+    assert "da preparare nella spec 01" not in claude_md
+    assert "da preparare con la spec 01" not in claude_md

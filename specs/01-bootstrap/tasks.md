@@ -187,7 +187,7 @@ essere verdi.
   file.
 - Esito: <compilato a mano>
 
-### [ ] T12 – Chiusura: CLAUDE.md e PRD
+### [x] T12 – Chiusura: CLAUDE.md e PRD
 
 - Criteri: 01-C16, 01-C05
 - Dipende da: T10
