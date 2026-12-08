@@ -185,7 +185,20 @@ essere verdi.
   Pages; nelle impostazioni Dependabot risulta attivo per `uv`, `github-actions` e `pre-commit`.
   Fino ad allora la verifica della spec dichiara che questi criteri sono coperti solo dai test sui
   file.
-- Esito: <compilato a mano>
+- Esito: parziale, 2026-12-08, eseguito da Claude su incarico del maintainer.
+  - Fatto: repository pubblico `simodalla/pynteracta-dtm` creato, con `main` come branch
+    predefinito; inviati `main` e `spec_01_bootstrap`; Pages impostato con sorgente "GitHub
+    Actions".
+  - 01-C13, verificato: sulla pull request di prova n. 1 (branch `prova_ci_01`, uguale a
+    `spec_01_bootstrap`) la CI è passata con tutti gli undici job verdi: lint, tipi e test su
+    3.12, 3.13, 3.14 e 3.15, build dei pacchetti con `check_dist.py`, build del sito. La CI è
+    passata anche sui due push. Dopo un commit con un import inutilizzato messo apposta, la CI è
+    fallita sul solo job Lint (`F401`, uscita 1). La pull request è stata chiusa senza unirla e il
+    branch di prova eliminato.
+  - 01-C14 e 01-C15, da verificare dopo il merge della spec su `main` e il push: `docs.yml` e
+    `dependabot.yml` oggi non sono sul branch predefinito, quindi il sito non è ancora pubblicato
+    (l'indirizzo di Pages risponde 404) e Dependabot non è attivo. Fino ad allora questi due
+    criteri sono coperti solo dai test sui file.
 
 ### [x] T12 – Chiusura: CLAUDE.md e PRD
 
