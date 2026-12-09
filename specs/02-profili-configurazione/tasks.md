@@ -47,7 +47,7 @@ fallire.
      `Config`; `Source`; `FIELD_ENV_VARS` e `FIELD_OPTIONS`.
   3. Controlli bloccanti verdi.
 
-### [ ] T03 – Percorso e caricamento del file
+### [x] T03 – Percorso e caricamento del file
 
 - Criteri: 02-C02, 02-C10 (lettura)
 - Dipende da: T02
