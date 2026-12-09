@@ -1,0 +1,206 @@
+# Configuration
+
+`pynteracta-dtm` reads its settings from **profiles**. A profile says which BigQuery project and
+datasets to use, which OAuth client of your organisation to sign in with, where the Google
+session is kept, how many bytes a query may bill and where your content repository lives. You
+can keep several profiles and switch between them.
+
+Nothing here needs a network connection or a sign-in: configuration is local.
+
+## The config file
+
+The tool has its own file, separate from the one of `pynteracta`, named `config.toml`:
+
+- Linux and macOS: `$XDG_CONFIG_HOME/pynteracta-dtm/config.toml`, that is
+  `~/.config/pynteracta-dtm/config.toml` when `XDG_CONFIG_HOME` is not set (the XDG convention
+  is used on macOS too);
+- Windows: the user configuration directory of the platform, for example
+  `%LOCALAPPDATA%\pynteracta-dtm\config.toml`;
+- the `PYNTERACTA_DTM_CONFIG_FILE` environment variable or the `--config-file` option point to
+  another file; the option wins over the variable.
+
+The file holds a `current_profile` key and one `[profiles.<name>]` table per profile. All the
+values below are fake:
+
+```toml
+current_profile = "example"
+
+[profiles.example]
+project = "example-project-123"
+read_dataset = "example_read"
+custom_dataset = "example_custom"
+google_client_id = "000000000000-example.apps.googleusercontent.com"
+max_bytes_billed = 1073741824
+content_dir = "~/example-content"
+pynteracta_profile = "example"
+```
+
+If the file does not exist, the configuration is empty and the current profile is `default`.
+
+## Profile keys
+
+| Key | Meaning | Default | Rules |
+|---|---|---|---|
+| `project` | id of the BigQuery project of the datamart | none | 6 to 30 characters: lowercase letters, digits and hyphens; starts with a letter and does not end with a hyphen. Ids with a domain prefix (`example.com:example-project`) are not accepted |
+| `read_dataset` | read-only dataset, with the views provided by Interacta | none | letters, digits and underscores, at most 1024 characters |
+| `custom_dataset` | your organisation's custom dataset | none | same as `read_dataset`, and different from it |
+| `google_client_id` | id of your organisation's "Desktop" OAuth client | none | not empty. It is not a secret; the client secret is never stored in this file |
+| `session_store` | where the Google session is kept | `keychain` | `keychain` or `file` |
+| `session_dir` | directory of the session when `session_store = "file"` | none | path; required with `file`, ignored with `keychain` |
+| `max_bytes_billed` | cap on the bytes billed by each query | `1073741824` (1 GiB) | integer greater than zero |
+| `content_dir` | directory of the content repository | none | path |
+| `pynteracta_profile` | `pynteracta` profile used for field labels | none | not empty |
+
+In paths, `~` stands for your home directory. Only the form of the values is checked: the tool
+does not check that the project, the datasets, the client or the directories exist.
+
+Any other key, in the file or in `config set`, is an error: secrets and tokens cannot end up in
+the file by mistake.
+
+Project, datasets and the other keys without a default are optional in the file, so that the
+`config` commands work on a new or incomplete profile. A command that needs one of them fails
+with a configuration error that says how to set it.
+
+## Precedence
+
+Each key is resolved from the weakest to the strongest source:
+
+1. the default value in the table above;
+2. the value in the profile of the config file;
+3. the environment variable `PYNTERACTA_DTM_<KEY IN UPPER CASE>`, for example
+   `PYNTERACTA_DTM_MAX_BYTES_BILLED`; an empty variable counts as unset;
+4. the global command-line option, for example `--max-bytes-billed`, or the override passed
+   from Python.
+
+The profile to use is the one given with `--profile`, otherwise `PYNTERACTA_DTM_PROFILE`,
+otherwise `current_profile` in the file, otherwise `default`. A profile named in any of these
+ways that does not exist in the file is an error, except `default`, which then counts as an
+empty profile: on a server, environment variables alone are enough.
+
+```bash
+export PYNTERACTA_DTM_PROJECT=example-project-123
+export PYNTERACTA_DTM_READ_DATASET=example_read
+export PYNTERACTA_DTM_CUSTOM_DATASET=example_custom
+pynteracta-dtm config show
+```
+
+Values from any source follow the same rules: an invalid environment variable or option is a
+configuration error that names the variable or the option.
+
+| Environment variable | Purpose |
+|---|---|
+| `PYNTERACTA_DTM_CONFIG_FILE` | path of the config file |
+| `PYNTERACTA_DTM_PROFILE` | profile to use |
+| `PYNTERACTA_DTM_PROJECT`, `PYNTERACTA_DTM_READ_DATASET`, `PYNTERACTA_DTM_CUSTOM_DATASET`, `PYNTERACTA_DTM_GOOGLE_CLIENT_ID`, `PYNTERACTA_DTM_SESSION_STORE`, `PYNTERACTA_DTM_SESSION_DIR`, `PYNTERACTA_DTM_MAX_BYTES_BILLED`, `PYNTERACTA_DTM_CONTENT_DIR`, `PYNTERACTA_DTM_PYNTERACTA_PROFILE` | one per profile key |
+
+## Global options
+
+Global options apply to every command and go **before** the command name:
+
+```bash
+pynteracta-dtm --profile example --output json config show
+```
+
+- `--profile NAME` and `--config-file PATH`;
+- `--output table|json`: format of the commands that print data (default `table`);
+- one option per profile key: `--project`, `--read-dataset`, `--custom-dataset`,
+  `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
+  `--content-dir`, `--pynteracta-profile`.
+
+## The `config` commands
+
+They read and write the file chosen as above and work on the chosen profile.
+
+| Command | What it does |
+|---|---|
+| `config set KEY VALUE` | writes the key in the profile, creating the file, its directory and the profile if needed. The key and the resulting profile are checked first; if they are invalid nothing is written. Comments, other profiles and formatting are kept |
+| `config get KEY` | prints the value of the key as written in the file |
+| `config list` | lists the profiles of the file and their keys; `*` marks the current profile |
+| `config show` | shows the resolved profile: every key, its effective value and its source (`default`, `file`, `env`, `cli`) |
+| `config add-profile NAME` | adds an empty profile |
+| `config remove-profile NAME` | removes a profile; removing the current one resets the current profile to `default` |
+| `config use-profile NAME` | makes an existing profile the current one |
+
+```bash
+pynteracta-dtm config add-profile example
+pynteracta-dtm config use-profile example
+pynteracta-dtm config set project example-project-123
+pynteracta-dtm config set read_dataset example_read
+pynteracta-dtm config set custom_dataset example_custom
+pynteracta-dtm config set max_bytes_billed 2147483648
+pynteracta-dtm config show
+```
+
+A value that starts with `-` goes after `--`: `pynteracta-dtm config set -- KEY -VALUE`.
+
+To keep the session in a file, as on a server, set the directory first:
+
+```bash
+pynteracta-dtm config set session_dir /srv/example/session
+pynteracta-dtm config set session_store file
+```
+
+No command ever rewrites a file it cannot read: fix the file by hand first.
+
+### JSON output
+
+With `--output json`, `list`, `get` and `show` print one JSON document on standard output and
+nothing else.
+
+`config list`:
+
+```json
+{
+  "current_profile": "example",
+  "profiles": {
+    "example": {"project": "example-project-123", "max_bytes_billed": 2048}
+  }
+}
+```
+
+`config get project`:
+
+```json
+{"profile": "example", "key": "project", "value": "example-project-123"}
+```
+
+`config show` (paths expanded, `null` for keys without a value):
+
+```json
+{
+  "profile": "example",
+  "config_file": "/home/example/.config/pynteracta-dtm/config.toml",
+  "fields": {
+    "project": {"value": "example-project-123", "source": "file"},
+    "max_bytes_billed": {"value": 1073741824, "source": "default"},
+    "content_dir": {"value": null, "source": null}
+  }
+}
+```
+
+The real `show` output lists every key.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | `config get` of a key that is not set in the file |
+| 2 | usage error: unknown command or option, or an `--output` value other than `table` and `json` |
+| 3 | configuration error: unreadable TOML, unknown key, invalid value from any source, profile not found, profile already existing in `add-profile` |
+
+Error messages go to standard error and say what to fix: the file and, when known, the profile,
+the key, the environment variable or the option the wrong value comes from.
+
+## From Python
+
+The same resolution is available from the library; see the
+[configuration API reference](api/config.md).
+
+```python
+from pynteracta_dtm.config import resolve_profile
+
+resolved = resolve_profile("example", overrides={"max_bytes_billed": 2_147_483_648})
+project = resolved.require("project")  # raises ConfigurationError if missing
+print(resolved.sources["max_bytes_billed"])  # "cli"
+```

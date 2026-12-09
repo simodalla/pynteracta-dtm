@@ -11,8 +11,11 @@ for the Interacta REST API.
 
 ## Status
 
-Early stage. The current version only provides the package skeleton: the `pynteracta-dtm` command
-answers to `--version` and `--help`. The planned features — browsing the datamart, read-only
+Early stage. The current version provides the `pynteracta-dtm` command with `--version`, `--help`
+and the `config` commands, which manage configuration profiles (BigQuery project, datasets, OAuth
+client, cap on the bytes billed); see the
+[configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/). The planned
+features — browsing the datamart, read-only
 queries with a cap on the bytes billed, custom views kept as SQL files, exports — arrive one at a
 time.
 

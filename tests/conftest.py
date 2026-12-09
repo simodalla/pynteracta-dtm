@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fixture e regole comuni a tutti i test.
 
-Tre cose, valide per ogni test del progetto:
+Quattro cose, valide per ogni test del progetto:
 
 - l'output della CLI non dipende dal terminale di chi lancia i test;
+- nessun test legge o scrive la configurazione vera di chi lo lancia: ``HOME`` e
+  ``XDG_CONFIG_HOME`` puntano a cartelle temporanee e le variabili ``PYNTERACTA_DTM_*`` sono tolte;
 - i test sotto ``tests/integration/`` ricevono da soli il marker ``integration``, così il giro
   normale (``-m "not integration"``) li esclude anche se chi li scrive dimentica il marker;
 - nel giro normale la rete è chiusa: un test che risolve un nome non locale o si connette a un
@@ -11,6 +13,7 @@ Tre cose, valide per ogni test del progetto:
 """
 
 import ipaddress
+import os
 import socket
 from collections.abc import Callable
 from pathlib import Path
@@ -76,6 +79,18 @@ def _stable_cli_output(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TERM", "dumb")
     monkeypatch.setenv("COLUMNS", TERMINAL_WIDTH)
     monkeypatch.setenv("TERMINAL_WIDTH", TERMINAL_WIDTH)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Isola la configurazione di ``pynteracta-dtm`` dall'ambiente di chi lancia i test."""
+    for name in [name for name in os.environ if name.startswith("PYNTERACTA_DTM_")]:
+        monkeypatch.delenv(name)
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
 
 
 @pytest.hookimpl(tryfirst=True)
