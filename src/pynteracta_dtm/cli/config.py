@@ -19,9 +19,13 @@ from pynteracta_dtm.cli._common import (
 from pynteracta_dtm.config import (
     DEFAULT_PROFILE,
     Profile,
+    add_profile,
     config_file_path,
     read_file_values,
+    remove_profile,
     resolve_profile_name,
+    set_profile_value,
+    use_profile,
 )
 from pynteracta_dtm.exceptions import ConfigurationError
 
@@ -97,3 +101,54 @@ def list_profiles(ctx: typer.Context) -> None:
             rows.append((label, None, None))
         rows.extend((label, key, value) for key, value in values.items())
     print_table(["Profile", "Key", "Value"], rows, title="Configuration profiles")
+
+
+@app.command("set")
+def set_value(
+    ctx: typer.Context,
+    key: Annotated[str, typer.Argument(help="Profile key, e.g. project.")],
+    value: Annotated[str, typer.Argument(help="Value to write.")],
+) -> None:
+    """Write KEY = VALUE in the profile, creating the file and the profile if needed."""
+    state = get_state(ctx)
+    with config_errors():
+        name = set_profile_value(key, value, profile=state.profile, config_file=state.config_file)
+    typer.echo(f"Set {key} in profile '{name}' ({config_file_path(state.config_file)}).")
+
+
+@app.command("add-profile")
+def add(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="Name of the new profile.")],
+) -> None:
+    """Add an empty profile."""
+    state = get_state(ctx)
+    with config_errors():
+        add_profile(name, config_file=state.config_file)
+    typer.echo(f"Profile '{name}' added.")
+
+
+@app.command("remove-profile")
+def remove(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="Name of the profile to remove.")],
+) -> None:
+    """Remove a profile; removing the current one resets the current profile to 'default'."""
+    state = get_state(ctx)
+    with config_errors():
+        was_current = remove_profile(name, config_file=state.config_file)
+    typer.echo(f"Profile '{name}' removed.")
+    if was_current:
+        typer.echo(f"Current profile reset to '{DEFAULT_PROFILE}'.")
+
+
+@app.command("use-profile")
+def use(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="Name of the profile to make current.")],
+) -> None:
+    """Make NAME the current profile."""
+    state = get_state(ctx)
+    with config_errors():
+        use_profile(name, config_file=state.config_file)
+    typer.echo(f"Current profile set to '{name}'.")

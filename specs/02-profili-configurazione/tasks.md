@@ -150,7 +150,7 @@ fallire.
   2. Comandi `get` e `list` in `cli/config.py`, con l'uscita del piano.
   3. Controlli bloccanti verdi.
 
-### [ ] T08 – Comandi `config` che scrivono
+### [x] T08 – Comandi `config` che scrivono
 
 - Criteri: 02-C06, 02-C07, 02-C08, 02-C10 (per i comandi che scrivono), 02-C12
 - Dipende da: T05, T06

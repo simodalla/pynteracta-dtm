@@ -2,6 +2,7 @@
 """Comandi `config` e opzioni globali della CLI (spec 02)."""
 
 import json
+import tomllib
 
 import pytest
 from typer.testing import CliRunner
@@ -346,6 +347,148 @@ def test_reading_commands_reject_an_unreadable_file(config_path, content, named,
     before = config_path.read_bytes()
 
     result = _run(config_path, "--profile", "example", "config", *command)
+
+    assert result.exit_code == CONFIG_ERROR
+    assert str(config_path) in result.stderr.replace("\n", "")
+    if named:
+        assert named in result.stderr
+    assert config_path.read_bytes() == before
+
+
+def _toml(path):
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.mark.criterio("02-C06")
+def test_set_creates_file_directory_and_profile(tmp_path):
+    path = tmp_path / "new" / "config.toml"
+
+    result = _run(path, "config", "set", "project", "example-project-123")
+
+    assert result.exit_code == 0
+    assert "project" in result.stdout
+    assert "'default'" in result.stdout
+    assert _toml(path) == {"profiles": {"default": {"project": "example-project-123"}}}
+
+
+@pytest.mark.criterio("02-C06")
+def test_set_keeps_the_rest_of_the_file(sample):
+    commented = "# commento in testa\n" + SAMPLE
+    sample.write_text(commented, encoding="utf-8")
+
+    result = _run(sample, "config", "set", "read_dataset", "example_new")
+
+    assert result.exit_code == 0
+    text = sample.read_text(encoding="utf-8")
+    assert text.replace('read_dataset = "example_new"\n', "", 1) == commented
+
+
+@pytest.mark.criterio("02-C06")
+def test_set_writes_an_integer_and_creates_a_named_profile(sample):
+    result = _run(sample, "--profile", "fresh", "config", "set", "max_bytes_billed", "4096")
+
+    assert result.exit_code == 0
+    stored = _toml(sample)["profiles"]["fresh"]["max_bytes_billed"]
+    assert type(stored) is int
+
+
+@pytest.mark.criterio("02-C07")
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("bogus", "x"),
+        ("project", "Example"),
+        ("read_dataset", "example-read"),
+        ("custom_dataset", "example_read"),
+        ("max_bytes_billed", "abc"),
+        ("max_bytes_billed", "0"),
+        ("max_bytes_billed", "-1"),
+        ("session_store", "vault"),
+        ("session_store", "file"),
+    ],
+)
+def test_invalid_set_exits_with_3_and_keeps_the_file(sample, key, value):
+    before = sample.read_bytes()
+
+    # Un valore che comincia con "-" va dopo "--", come per ogni argomento di Click.
+    result = _run(sample, "--profile", "default", "config", "set", "--", key, value)
+
+    assert result.exit_code == CONFIG_ERROR
+    assert key in result.stderr
+    assert sample.read_bytes() == before
+
+
+@pytest.mark.criterio("02-C07")
+def test_invalid_set_does_not_create_the_file(config_path):
+    result = _run(config_path, "config", "set", "max_bytes_billed", "0")
+
+    assert result.exit_code == CONFIG_ERROR
+    assert not config_path.exists()
+
+
+@pytest.mark.criterio("02-C08")
+def test_session_dir_then_file_store_and_expanded_paths(config_path, tmp_path):
+    steps = [
+        ("session_dir", "~/example-sessions"),
+        ("session_store", "file"),
+        ("content_dir", "~/example-content"),
+    ]
+    for key, value in steps:
+        assert _run(config_path, "config", "set", key, value).exit_code == 0
+
+    fields = _show(config_path)["fields"]
+    home = _show(config_path)["fields"]["session_dir"]["value"].removesuffix("/example-sessions")
+    assert fields["session_store"]["value"] == "file"
+    assert "~" not in home
+    assert fields["content_dir"]["value"] == f"{home}/example-content"
+
+
+@pytest.mark.criterio("02-C12")
+def test_add_use_and_remove_profiles(config_path):
+    assert _run(config_path, "config", "add-profile", "example").exit_code == 0
+    assert _toml(config_path) == {"profiles": {"example": {}}}
+    assert _run(config_path, "config", "add-profile", "example").exit_code == CONFIG_ERROR
+
+    assert _run(config_path, "config", "use-profile", "example").exit_code == 0
+    assert _toml(config_path)["current_profile"] == "example"
+    assert _run(config_path, "config", "use-profile", "missing").exit_code == CONFIG_ERROR
+
+    assert _run(config_path, "config", "add-profile", "other").exit_code == 0
+    assert _run(config_path, "config", "remove-profile", "other").exit_code == 0
+    assert _toml(config_path)["current_profile"] == "example"
+
+    removed = _run(config_path, "config", "remove-profile", "example")
+    assert removed.exit_code == 0
+    assert "default" in removed.stdout
+    assert _toml(config_path).get("profiles", {}) == {}
+    assert _toml(config_path)["current_profile"] == "default"
+
+    missing = _run(config_path, "config", "remove-profile", "missing")
+    assert missing.exit_code == CONFIG_ERROR
+    assert "missing" in missing.stderr
+
+
+@pytest.mark.criterio("02-C10")
+@pytest.mark.parametrize(
+    ("content", "named"),
+    [("[profiles.example\n", None), ('[profiles.example]\nprojekt = "x"\n', "projekt")],
+    ids=["invalid-toml", "unknown-key"],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["set", "project", "example-abc"],
+        ["add-profile", "new"],
+        ["remove-profile", "example"],
+        ["use-profile", "example"],
+    ],
+    ids=["set", "add-profile", "remove-profile", "use-profile"],
+)
+def test_writing_commands_never_touch_an_unreadable_file(config_path, content, named, command):
+    config_path.write_text(content, encoding="utf-8")
+    before = config_path.read_bytes()
+
+    result = _run(config_path, "config", *command)
 
     assert result.exit_code == CONFIG_ERROR
     assert str(config_path) in result.stderr.replace("\n", "")
