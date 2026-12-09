@@ -68,3 +68,41 @@ def test_site_pages_do_not_quote_requirements_or_criteria(site):
     ]
 
     assert quoting == []
+
+
+CONFIGURATION_PAGE = REPO_ROOT / "docs" / "configuration.md"
+FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.DOTALL)
+_KEYS = r"(?:project|read_dataset|custom_dataset)"
+# Valori di progetto e dataset negli esempi: assegnazioni TOML o di shell, opzioni della CLI,
+# argomenti di `config set` e coppie JSON.
+EXAMPLE_VALUES = [
+    re.compile(rf'(?m)^\s*(?:export\s+PYNTERACTA_DTM_)?{_KEYS}\s*=\s*"?([\w.-]+)"?\s*$', re.I),
+    re.compile(r"--(?:project|read-dataset|custom-dataset)\s+([\w.-]+)"),
+    re.compile(rf"config set {_KEYS}\s+([\w.-]+)"),
+    re.compile(rf'"{_KEYS}":\s*(?:\{{"value":\s*)?"([^"]+)"'),
+]
+
+
+@pytest.mark.criterio("02-C16")
+@pytest.mark.parametrize("page", ["configuration/index.html", "api/config/index.html"])
+def test_site_has_configuration_and_api_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("02-C16")
+def test_api_page_documents_the_configuration_module(site):
+    html = (site / "api" / "config" / "index.html").read_text(encoding="utf-8")
+
+    for name in ("resolve_profile", "ResolvedProfile", "ConfigurationError", "Profile"):
+        assert name in html
+
+
+@pytest.mark.criterio("02-C16")
+def test_configuration_examples_use_only_fake_values():
+    blocks = FENCE.findall(CONFIGURATION_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value for block in blocks for pattern in EXAMPLE_VALUES for value in pattern.findall(block)
+    ]
+
+    assert values
+    assert [value for value in values if not value.startswith("example")] == []

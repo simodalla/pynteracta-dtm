@@ -181,7 +181,7 @@ fallire.
      prova, tolto prima del commit.
   2. Controlli bloccanti verdi.
 
-### [ ] T10 – Documentazione del sito
+### [x] T10 – Documentazione del sito
 
 - Criteri: 02-C16
 - Dipende da: T08

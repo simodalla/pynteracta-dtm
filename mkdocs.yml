@@ -17,8 +17,7 @@ theme:
 
 plugins:
   - search
-  # Predisposto per il riferimento dell'API Python: nessuna pagina lo usa ancora. Ogni spec che
-  # introduce un'interfaccia pubblica decide se una pagina mostra i docstring generati.
+  # Riferimento dell'API Python generato dai docstring, nelle pagine sotto docs/api/.
   - mkdocstrings:
       handlers:
         python:
@@ -36,3 +35,6 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Installation: installation.md
+  - Configuration: configuration.md
+  - API reference:
+      - Configuration: api/config.md
