@@ -25,7 +25,7 @@ fallire.
      docstring e `__all__`.
   4. Aggiungere a `tests/conftest.py` la fixture autouse `_isolated_config`.
 
-### [ ] T02 – Modelli `Profile` e `Config` con le regole
+### [x] T02 – Modelli `Profile` e `Config` con le regole
 
 - Criteri: 02-C07, 02-C09 (regole di forma e tra campi, a livello di modello), 02-C08 (espansione
   di `~`)
