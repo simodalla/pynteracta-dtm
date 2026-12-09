@@ -9,7 +9,7 @@ fallire.
 
 ## Elenco
 
-### [ ] T01 – Dipendenze, eccezioni e isolamento dei test
+### [x] T01 – Dipendenze, eccezioni e isolamento dei test
 
 - Criteri: 02-C14 (famiglia degli errori di configurazione)
 - Dipende da: nessuno

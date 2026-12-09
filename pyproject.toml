@@ -23,6 +23,9 @@ classifiers = [
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
+    "platformdirs>=4.14.9",
+    "pydantic>=2.14.4",
+    "tomlkit>=0.15.3",
     "typer>=0.29.3",
 ]
 
