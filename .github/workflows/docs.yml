@@ -16,12 +16,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Build and deploy to Pages
+  # Build e deploy stanno in due job, come nel modello di GitHub: nello stesso job deploy-pages
+  # a volte non trova l'artefatto appena caricato (actions/deploy-pages#451), e rilanciare
+  # l'esecuzione non basta perché il secondo tentativo carica un secondo artefatto.
+  build:
+    name: Build the site
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -33,5 +33,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site/
+
+  deploy:
+    name: Deploy to Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v5

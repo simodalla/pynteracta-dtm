@@ -148,6 +148,28 @@ def test_docs_workflow_builds_strictly_and_deploys_to_pages():
     assert "actions/deploy-pages" in actions
 
 
+def _job_actions(job: dict[str, Any]) -> list[str]:
+    return [step["uses"].partition("@")[0] for step in job["steps"] if "uses" in step]
+
+
+@pytest.mark.criterio("01-C14")
+def test_docs_workflow_uploads_and_deploys_in_separate_jobs():
+    """Upload e deploy in due job: nello stesso job ``deploy-pages`` a volte non vede
+    l'artefatto appena caricato (actions/deploy-pages#451), e rilanciare non basta."""
+    jobs = _load_yaml(".github/workflows/docs.yml")["jobs"]
+    uploading = [
+        name for name, job in jobs.items() if "actions/upload-pages-artifact" in _job_actions(job)
+    ]
+    deploying = [name for name, job in jobs.items() if "actions/deploy-pages" in _job_actions(job)]
+
+    assert len(uploading) == 1
+    assert len(deploying) == 1
+    assert uploading != deploying
+    deploy_job = jobs[deploying[0]]
+    assert deploy_job["needs"] in (uploading[0], uploading)
+    assert deploy_job["environment"]["name"] == "github-pages"
+
+
 @pytest.mark.criterio("01-C14")
 def test_docs_workflow_has_only_the_permissions_pages_needs():
     workflow = _load_yaml(".github/workflows/docs.yml")
