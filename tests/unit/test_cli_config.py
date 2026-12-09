@@ -207,3 +207,148 @@ def test_config_without_subcommand_shows_help(config_path):
     result = _run(config_path, "config")
 
     assert "show" in result.stdout + result.stderr
+
+
+SAMPLE = """\
+current_profile = "example"
+
+[profiles.example]
+project = "example-project-123"
+max_bytes_billed = 2048
+content_dir = "~/example-content"
+
+[profiles.other]
+
+[profiles.default]
+read_dataset = "example_read"
+"""
+GENERIC_ERROR = 1
+
+
+@pytest.fixture
+def sample(config_path):
+    config_path.write_text(SAMPLE, encoding="utf-8")
+    return config_path
+
+
+@pytest.mark.criterio("02-C11")
+def test_get_prints_the_value_written_in_the_file(sample):
+    result = _run(sample, "config", "get", "project")
+    as_path = _run(sample, "config", "get", "content_dir")
+
+    assert result.exit_code == 0
+    assert result.stdout == "example-project-123\n"
+    assert as_path.stdout == "~/example-content\n"
+
+
+@pytest.mark.criterio("02-C11")
+def test_get_uses_the_chosen_profile(sample):
+    result = _run(sample, "--profile", "default", "config", "get", "read_dataset")
+
+    assert result.stdout == "example_read\n"
+
+
+@pytest.mark.criterio("02-C11")
+def test_get_of_a_key_not_set_exits_with_1(sample):
+    result = _run(sample, "config", "get", "session_dir")
+
+    assert result.exit_code == GENERIC_ERROR
+    assert "session_dir" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.criterio("02-C11")
+def test_get_without_file_exits_with_1(config_path):
+    result = _run(config_path, "config", "get", "project")
+
+    assert result.exit_code == GENERIC_ERROR
+
+
+@pytest.mark.criterio("02-C11")
+def test_get_of_an_unknown_key_exits_with_3(sample):
+    result = _run(sample, "config", "get", "bogus")
+
+    assert result.exit_code == CONFIG_ERROR
+    assert "bogus" in result.stderr
+
+
+@pytest.mark.criterio("02-C05")
+def test_get_on_a_missing_profile_exits_with_3(sample):
+    result = _run(sample, "--profile", "missing", "config", "get", "project")
+
+    assert result.exit_code == CONFIG_ERROR
+    assert "missing" in result.stderr
+
+
+@pytest.mark.criterio("02-C13")
+def test_get_as_json(sample):
+    result = _run(sample, "--output", "json", "config", "get", "max_bytes_billed")
+
+    assert json.loads(result.stdout) == {
+        "profile": "example",
+        "key": "max_bytes_billed",
+        "value": 2048,
+    }
+
+
+@pytest.mark.criterio("02-C13")
+def test_list_as_json(sample):
+    result = _run(sample, "--output", "json", "config", "list")
+
+    assert result.exit_code == 0
+    assert json.loads(result.stdout) == {
+        "current_profile": "example",
+        "profiles": {
+            "example": {
+                "project": "example-project-123",
+                "max_bytes_billed": 2048,
+                "content_dir": "~/example-content",
+            },
+            "other": {},
+            "default": {"read_dataset": "example_read"},
+        },
+    }
+
+
+@pytest.mark.criterio("02-C13")
+def test_list_as_a_table_marks_the_current_profile(sample):
+    for args in ([], ["--output", "table"]):
+        result = _run(sample, *args, "config", "list")
+
+        assert result.exit_code == 0
+        assert "Profile" in result.stdout
+        assert "example *" in result.stdout
+        assert "other" in result.stdout
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(result.stdout)
+
+
+@pytest.mark.criterio("02-C13")
+def test_list_without_file_is_empty(config_path):
+    result = _run(config_path, "--output", "json", "config", "list")
+
+    assert json.loads(result.stdout) == {"current_profile": "default", "profiles": {}}
+
+
+@pytest.mark.criterio("02-C10")
+@pytest.mark.parametrize(
+    ("content", "named"),
+    [("[profiles.example\n", None), ('[profiles.example]\nprojekt = "x"\n', "projekt")],
+    ids=["invalid-toml", "unknown-key"],
+)
+@pytest.mark.parametrize(
+    "command",
+    [["show"], ["list"], ["get", "project"]],
+    ids=["show", "list", "get"],
+)
+def test_reading_commands_reject_an_unreadable_file(config_path, content, named, command):
+    config_path.write_text(content, encoding="utf-8")
+    before = config_path.read_bytes()
+
+    result = _run(config_path, "--profile", "example", "config", *command)
+
+    assert result.exit_code == CONFIG_ERROR
+    assert str(config_path) in result.stderr.replace("\n", "")
+    if named:
+        assert named in result.stderr
+    assert config_path.read_bytes() == before

@@ -135,7 +135,7 @@ fallire.
      nell'app.
   5. Controlli bloccanti verdi.
 
-### [ ] T07 – Comandi `config get` e `config list`
+### [x] T07 – Comandi `config get` e `config list`
 
 - Criteri: 02-C11, 02-C13 (per `get` e `list`), 02-C10 (per i comandi che leggono)
 - Dipende da: T06

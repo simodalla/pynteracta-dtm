@@ -44,6 +44,7 @@ __all__ = [
     "add_profile",
     "config_file_path",
     "load_config",
+    "read_file_values",
     "remove_profile",
     "resolve_profile",
     "resolve_profile_name",
@@ -222,6 +223,22 @@ def load_config(config_file: Path | None = None) -> Config:
         raise ConfigurationError(
             "; ".join(_file_error(path, error) for error in exc.errors())
         ) from None
+
+
+def read_file_values(config_file: Path | None = None) -> tuple[Config, dict[str, Any]]:
+    """Il file convalidato e i valori così come sono scritti, per mostrarli all'utente.
+
+    Il secondo elemento è il TOML letto senza trasformazioni (per esempio i percorsi restano
+    con ``~``); è vuoto se il file non esiste.
+
+    Raises:
+        ConfigurationError: il file non si legge (vedi :func:`load_config`).
+    """
+    path = config_file_path(config_file)
+    config = load_config(path)
+    if not path.exists():
+        return config, {}
+    return config, tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def resolve_profile_name(profile: str | None = None, config_file: Path | None = None) -> str:
