@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 import platformdirs
+import tomlkit
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -39,10 +41,14 @@ __all__ = [
     "Profile",
     "ResolvedProfile",
     "Source",
+    "add_profile",
     "config_file_path",
     "load_config",
+    "remove_profile",
     "resolve_profile",
     "resolve_profile_name",
+    "set_profile_value",
+    "use_profile",
 ]
 
 DEFAULT_MAX_BYTES_BILLED = 1_073_741_824
@@ -368,3 +374,147 @@ def resolve_profile(
             "; ".join(_resolution_error(error, sources, path, name) for error in exc.errors())
         ) from None
     return ResolvedProfile(name=name, config_file=path, settings=settings, sources=sources)
+
+
+# --- Scritture -----------------------------------------------------------------------------
+#
+# Ogni scrittura carica e convalida prima tutto il file con load_config: un file che non si
+# legge non viene mai riscritto. Le modifiche passano da tomlkit, che conserva commenti e
+# formattazione, e arrivano sul disco con una scrittura atomica.
+
+_PATH_FIELDS = frozenset({"session_dir", "content_dir"})
+
+
+def _load_document(path: Path) -> Any:
+    if path.exists():
+        return tomlkit.parse(path.read_text(encoding="utf-8"))
+    return tomlkit.document()
+
+
+def _profiles_table(doc: Any) -> Any:
+    if "profiles" not in doc:
+        doc["profiles"] = tomlkit.table(is_super_table=True)
+    return doc["profiles"]
+
+
+def _write_document(path: Path, doc: Any) -> None:
+    """Scrive ``doc`` in ``path`` con un file temporaneo nella stessa cartella e ``os.replace``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False
+    ) as handle:
+        handle.write(tomlkit.dumps(doc))
+        temporary = Path(handle.name)
+    try:
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def set_profile_value(
+    key: str,
+    value: str,
+    *,
+    profile: str | None = None,
+    config_file: Path | None = None,
+) -> str:
+    """Scrive un campo nel profilo del file, creando file, cartella e profilo se mancano.
+
+    Args:
+        key: nome del campo del profilo.
+        value: valore come testo; un intero si scrive come intero TOML, un percorso così come
+            è dato (con ``~``).
+        profile: profilo da modificare; ``None`` lo sceglie come :func:`resolve_profile_name`.
+        config_file: percorso del file; ``None`` usa :func:`config_file_path`.
+
+    Returns:
+        Il nome del profilo modificato.
+
+    Raises:
+        ConfigurationError: il file non si legge, la chiave non è un campo del profilo o il
+            profilo che ne risulterebbe viola le regole di :class:`Profile`. In questi casi il
+            file non viene toccato.
+    """
+    path = config_file_path(config_file)
+    config = load_config(path)
+    if key not in Profile.model_fields:
+        raise ConfigurationError(
+            f"unknown key '{key}': valid keys are {', '.join(Profile.model_fields)}"
+        )
+    name = _profile_name(profile, config)
+    current = config.profiles.get(name)
+    candidate: dict[str, object] = {}
+    if current is not None:
+        candidate = {field: getattr(current, field) for field in current.model_fields_set}
+    candidate[key] = value
+    try:
+        validated = Profile.model_validate(candidate)
+    except ValidationError as exc:
+        reasons = "; ".join(error["msg"].removeprefix("Value error, ") for error in exc.errors())
+        raise ConfigurationError(
+            f"{path}, profile '{name}': invalid value for '{key}': {reasons}"
+        ) from None
+
+    stored: object = value
+    if key not in _PATH_FIELDS and not isinstance(getattr(validated, key), str):
+        stored = getattr(validated, key)
+    doc = _load_document(path)
+    profiles = _profiles_table(doc)
+    if name not in profiles:
+        profiles[name] = tomlkit.table()
+    profiles[name][key] = stored
+    _write_document(path, doc)
+    return name
+
+
+def add_profile(name: str, *, config_file: Path | None = None) -> None:
+    """Crea un profilo vuoto.
+
+    Raises:
+        ConfigurationError: il file non si legge o il profilo esiste già.
+    """
+    path = config_file_path(config_file)
+    config = load_config(path)
+    if name in config.profiles:
+        raise ConfigurationError(f"profile '{name}' already exists in {path}")
+    doc = _load_document(path)
+    _profiles_table(doc)[name] = tomlkit.table()
+    _write_document(path, doc)
+
+
+def remove_profile(name: str, *, config_file: Path | None = None) -> bool:
+    """Toglie un profilo; se era quello corrente, ``current_profile`` torna a ``default``.
+
+    Returns:
+        ``True`` se il profilo tolto era quello corrente.
+
+    Raises:
+        ConfigurationError: il file non si legge o il profilo non esiste.
+    """
+    path = config_file_path(config_file)
+    config = load_config(path)
+    if name not in config.profiles:
+        raise ConfigurationError(f"profile '{name}' not found in {path}")
+    doc = _load_document(path)
+    del doc["profiles"][name]
+    was_current = config.current_profile == name
+    if was_current:
+        doc["current_profile"] = DEFAULT_PROFILE
+    _write_document(path, doc)
+    return was_current
+
+
+def use_profile(name: str, *, config_file: Path | None = None) -> None:
+    """Imposta il profilo corrente.
+
+    Raises:
+        ConfigurationError: il file non si legge o il profilo non esiste nel file.
+    """
+    path = config_file_path(config_file)
+    config = load_config(path)
+    if name not in config.profiles:
+        raise ConfigurationError(f"profile '{name}' not found in {path}")
+    doc = _load_document(path)
+    doc["current_profile"] = name
+    _write_document(path, doc)

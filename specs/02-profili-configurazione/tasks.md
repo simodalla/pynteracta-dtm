@@ -91,7 +91,7 @@ fallire.
   3. `__all__` del modulo con l'interfaccia pubblica del piano.
   4. Controlli bloccanti verdi.
 
-### [ ] T05 – Scritture del file dalla libreria
+### [x] T05 – Scritture del file dalla libreria
 
 - Criteri: 02-C06, 02-C07, 02-C08, 02-C10 (scrittura), 02-C12 (dalla libreria)
 - Dipende da: T04
