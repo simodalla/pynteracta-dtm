@@ -67,7 +67,7 @@ fallire.
      su Windows) e `load_config()` con `tomllib`, che traduce gli errori in `ConfigurationError`.
   3. Controlli bloccanti verdi.
 
-### [ ] T04 – Risoluzione del profilo con provenienza
+### [x] T04 – Risoluzione del profilo con provenienza
 
 - Criteri: 02-C01, 02-C03, 02-C04, 02-C05, 02-C09, 02-C14 (dalla libreria)
 - Dipende da: T03

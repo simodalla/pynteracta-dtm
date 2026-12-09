@@ -14,8 +14,10 @@ from __future__ import annotations
 import os
 import sys
 import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import platformdirs
 from pydantic import (
@@ -35,9 +37,12 @@ __all__ = [
     "FIELD_OPTIONS",
     "Config",
     "Profile",
+    "ResolvedProfile",
     "Source",
     "config_file_path",
     "load_config",
+    "resolve_profile",
+    "resolve_profile_name",
 ]
 
 DEFAULT_MAX_BYTES_BILLED = 1_073_741_824
@@ -45,6 +50,8 @@ DEFAULT_MAX_BYTES_BILLED = 1_073_741_824
 
 ENV_PREFIX = "PYNTERACTA_DTM_"
 CONFIG_FILE_ENV = f"{ENV_PREFIX}CONFIG_FILE"
+PROFILE_ENV = f"{ENV_PREFIX}PROFILE"
+DEFAULT_PROFILE = "default"
 APP_NAME = "pynteracta-dtm"
 
 Source = Literal["default", "file", "env", "cli"]
@@ -209,3 +216,155 @@ def load_config(config_file: Path | None = None) -> Config:
         raise ConfigurationError(
             "; ".join(_file_error(path, error) for error in exc.errors())
         ) from None
+
+
+def resolve_profile_name(profile: str | None = None, config_file: Path | None = None) -> str:
+    """Il nome del profilo su cui lavorare.
+
+    Args:
+        profile: nome esplicito; vince su tutto.
+        config_file: percorso del file; ``None`` usa :func:`config_file_path`.
+
+    Returns:
+        ``profile`` se dato, altrimenti ``PYNTERACTA_DTM_PROFILE`` se non vuota, altrimenti
+        ``current_profile`` del file, altrimenti ``default``. Non controlla che il profilo
+        esista: lo fa :func:`resolve_profile`.
+
+    Raises:
+        ConfigurationError: il file non si legge (vedi :func:`load_config`).
+    """
+    return _profile_name(profile, load_config(config_file))
+
+
+def _profile_name(profile: str | None, config: Config) -> str:
+    if profile:
+        return profile
+    env_profile = os.environ.get(PROFILE_ENV, "").strip()
+    return env_profile or config.current_profile
+
+
+@dataclass(frozen=True)
+class ResolvedProfile:
+    """Il profilo risolto: valori effettivi e provenienza di ciascuno.
+
+    Attributes:
+        name: nome del profilo.
+        config_file: percorso del file di configurazione usato.
+        settings: valori effettivi, convalidati.
+        sources: per ogni campo, da dove viene il valore (``default``, ``file``, ``env``,
+            ``cli``); ``None`` per un campo senza valore e senza predefinito.
+    """
+
+    name: str
+    config_file: Path
+    settings: Profile
+    sources: Mapping[str, Source | None]
+
+    def require(self, field: str) -> Any:
+        """Il valore di un campo necessario.
+
+        Args:
+            field: nome del campo del profilo.
+
+        Returns:
+            Il valore del campo.
+
+        Raises:
+            KeyError: ``field`` non è un campo del profilo.
+            ConfigurationError: il campo non ha un valore; il messaggio dice con quale chiave,
+                variabile d'ambiente e opzione impostarlo.
+        """
+        if field not in Profile.model_fields:
+            raise KeyError(field)
+        value = getattr(self.settings, field)
+        if value is None:
+            raise ConfigurationError(
+                f"profile '{self.name}' has no value for '{field}': set it with "
+                f"'pynteracta-dtm config set {field} VALUE', the {FIELD_ENV_VARS[field]} "
+                f"environment variable or the {FIELD_OPTIONS[field]} option"
+            )
+        return value
+
+
+def _describe_source(field: str, source: Source | None, path: Path, name: str) -> str:
+    if source == "env":
+        return f"{field} from {FIELD_ENV_VARS[field]}"
+    if source == "cli":
+        return f"{field} from {FIELD_OPTIONS[field]}"
+    if source == "file":
+        return f"{field} from {path}, profile '{name}'"
+    return f"{field} from the default value"
+
+
+def _resolution_error(
+    error: ErrorDetails, sources: Mapping[str, Source | None], path: Path, name: str
+) -> str:
+    message = error["msg"].removeprefix("Value error, ")
+    if error["loc"]:
+        field = str(error["loc"][0])
+        origin = _describe_source(field, sources.get(field), path, name)
+        return f"invalid value for '{field}' ({origin}): {message}"
+    # Regola tra campi: si nominano i campi coinvolti, che il messaggio della regola cita.
+    involved = [field for field in Profile.model_fields if field in message]
+    origins = ", ".join(_describe_source(f, sources.get(f), path, name) for f in involved)
+    return f"profile '{name}': {message} ({origins})"
+
+
+def resolve_profile(
+    profile: str | None = None,
+    *,
+    config_file: Path | None = None,
+    overrides: Mapping[str, object | None] | None = None,
+) -> ResolvedProfile:
+    """Risolve un profilo con la precedenza predefiniti < file < ambiente < override.
+
+    Args:
+        profile: nome del profilo; ``None`` lo sceglie come :func:`resolve_profile_name`.
+        config_file: percorso del file; ``None`` usa :func:`config_file_path`.
+        overrides: valori del livello più alto, per campo (le opzioni globali della CLI); i
+            valori ``None`` sono ignorati.
+
+    Returns:
+        Il profilo risolto, con la provenienza di ogni campo.
+
+    Raises:
+        ConfigurationError: il file non si legge; il profilo nominato non esiste e non è
+            ``default``; un campo o un override sconosciuto; un valore, da qualunque
+            provenienza, viola le regole di :class:`Profile`. Il messaggio nomina il file, la
+            variabile o l'opzione da cui viene il valore sbagliato.
+    """
+    path = config_file_path(config_file)
+    config = load_config(path)
+    name = _profile_name(profile, config)
+    if name not in config.profiles and name != DEFAULT_PROFILE:
+        raise ConfigurationError(f"profile '{name}' not found in {path}")
+
+    merged: dict[str, object] = {}
+    sources: dict[str, Source | None] = {}
+    file_profile = config.profiles.get(name)
+    if file_profile is not None:
+        for field in file_profile.model_fields_set:
+            merged[field] = getattr(file_profile, field)
+            sources[field] = "file"
+    for field, variable in FIELD_ENV_VARS.items():
+        value = os.environ.get(variable, "").strip()
+        if value:
+            merged[field] = value
+            sources[field] = "env"
+    for field, value in (overrides or {}).items():
+        if field not in Profile.model_fields:
+            raise ConfigurationError(f"unknown profile field '{field}'")
+        if value is not None:
+            merged[field] = value
+            sources[field] = "cli"
+    for field, info in Profile.model_fields.items():
+        if field not in sources:
+            sources[field] = None if info.default is None else "default"
+
+    try:
+        settings = Profile.model_validate(merged)
+    except ValidationError as exc:
+        raise ConfigurationError(
+            "; ".join(_resolution_error(error, sources, path, name) for error in exc.errors())
+        ) from None
+    return ResolvedProfile(name=name, config_file=path, settings=settings, sources=sources)
