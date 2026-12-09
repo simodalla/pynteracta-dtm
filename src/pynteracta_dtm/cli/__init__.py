@@ -1,20 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 """Radice della CLI: app Typer e opzioni globali.
 
-I sottocomandi delle spec successive entrano come moduli di questo pacchetto e si registrano
-sull'``app`` definita qui.
+I sottocomandi entrano come moduli di questo pacchetto e si registrano sull'``app`` definita
+qui. Le opzioni globali stanno prima del sottocomando e finiscono in uno stato condiviso
+(``ctx.obj``) che i comandi leggono.
 """
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from pynteracta_dtm import __version__
+from pynteracta_dtm.cli import config as _config_cli
+from pynteracta_dtm.cli._common import CliState, OutputFormat
 
 app = typer.Typer(
     name="pynteracta-dtm",
     help="Unofficial command-line client for the Interacta™ BigQuery datamart.",
 )
+app.add_typer(_config_cli.app, name="config")
+
+_PROFILE_PANEL = "Profile overrides"
 
 
 def _version_callback(value: bool) -> None:
@@ -24,7 +31,7 @@ def _version_callback(value: bool) -> None:
 
 
 @app.callback(invoke_without_command=True)
-def _main(
+def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
     ctx: typer.Context,
     version: Annotated[
         bool,
@@ -35,7 +42,92 @@ def _main(
             is_eager=True,
         ),
     ] = False,
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="Profile to use from the config file.")
+    ] = None,
+    config_file: Annotated[
+        Path | None, typer.Option("--config-file", help="Path of the config file.")
+    ] = None,
+    output: Annotated[
+        OutputFormat, typer.Option("--output", help="Output format on screen.")
+    ] = OutputFormat.TABLE,
+    project: Annotated[
+        str | None,
+        typer.Option("--project", help="BigQuery project id.", rich_help_panel=_PROFILE_PANEL),
+    ] = None,
+    read_dataset: Annotated[
+        str | None,
+        typer.Option("--read-dataset", help="Read-only dataset.", rich_help_panel=_PROFILE_PANEL),
+    ] = None,
+    custom_dataset: Annotated[
+        str | None,
+        typer.Option("--custom-dataset", help="Custom dataset.", rich_help_panel=_PROFILE_PANEL),
+    ] = None,
+    google_client_id: Annotated[
+        str | None,
+        typer.Option(
+            "--google-client-id",
+            help="Id of the organisation's OAuth desktop client.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    session_store: Annotated[
+        str | None,
+        typer.Option(
+            "--session-store",
+            help="Where the Google session is kept: keychain or file.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    session_dir: Annotated[
+        str | None,
+        typer.Option(
+            "--session-dir",
+            help="Session directory, when the session is kept in a file.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    max_bytes_billed: Annotated[
+        str | None,
+        typer.Option(
+            "--max-bytes-billed",
+            help="Cap on the bytes billed by each query.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    content_dir: Annotated[
+        str | None,
+        typer.Option(
+            "--content-dir",
+            help="Directory of the content repository.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    pynteracta_profile: Annotated[
+        str | None,
+        typer.Option(
+            "--pynteracta-profile",
+            help="pynteracta profile used for field labels.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
 ) -> None:
+    ctx.obj = CliState(
+        profile=profile,
+        config_file=config_file,
+        output=output,
+        fields={
+            "project": project,
+            "read_dataset": read_dataset,
+            "custom_dataset": custom_dataset,
+            "google_client_id": google_client_id,
+            "session_store": session_store,
+            "session_dir": session_dir,
+            "max_bytes_billed": max_bytes_billed,
+            "content_dir": content_dir,
+            "pynteracta_profile": pynteracta_profile,
+        },
+    )
     # Senza argomenti si mostra l'aiuto e si esce con 0: `no_args_is_help=True` mostrerebbe lo
     # stesso testo ma uscirebbe con il codice 2 di un errore d'uso.
     if ctx.invoked_subcommand is None:

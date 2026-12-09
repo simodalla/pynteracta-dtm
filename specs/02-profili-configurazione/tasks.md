@@ -112,7 +112,7 @@ fallire.
      piano.
   4. Controlli bloccanti verdi.
 
-### [ ] T06 – Opzioni globali, uscita comune e `config show`
+### [x] T06 – Opzioni globali, uscita comune e `config show`
 
 - Criteri: 02-C01, 02-C02, 02-C03, 02-C04, 02-C05, 02-C09, 02-C13 (per `show`)
 - Dipende da: T04
