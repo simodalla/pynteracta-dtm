@@ -1,6 +1,6 @@
 # 02 – Profili e configurazione
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_02_profili_configurazione`
 Requisiti del PRD: RF-001, RF-014; toccati RF-013, RF-023, RNF-002, RNF-003, RNF-006, RNF-009,
 RNF-011, RNF-012
