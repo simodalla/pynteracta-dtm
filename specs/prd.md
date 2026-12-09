@@ -53,7 +53,8 @@ Da confermare.
 
 ## 3. Requisiti funzionali
 
-Da confermare. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
+02. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -62,7 +63,13 @@ Da confermare. Uno per funzione; il dettaglio arriva con le spec che li toccano.
   `pynteracta`. Un profilo indica almeno: progetto BigQuery, dataset di lettura, dataset
   personalizzato, client OAuth dell'ente, dove sta la sessione (RNF-002), tetto ai byte per query
   (RNF-006), cartella del repository dei contenuti e, facoltativo, il profilo `pynteracta` da
-  usare per le etichette (RF-009).
+  usare per le etichette (RF-009). Il file è `config.toml` nella cartella `pynteracta-dtm` della
+  configurazione dell'utente (XDG anche su macOS), spostabile con `PYNTERACTA_DTM_CONFIG_FILE` o
+  `--config-file`; ogni campo ha una variabile `PYNTERACTA_DTM_<CAMPO>` e un'opzione globale. Il
+  tetto predefinito è 1 GiB e la sessione sta per impostazione predefinita nel portachiavi. Le
+  chiavi sconosciute e i valori di forma sbagliata sono rifiutati senza toccare il file (spec 02).
+- RF-001a. Profilo risolto in chiaro: un comando mostra il profilo effettivo, campo per campo,
+  con la provenienza di ogni valore (predefinito, file, variabile d'ambiente, opzione della CLI).
 - RF-002. Login Google dal browser, sulle postazioni: lo stesso flusso di `pynteracta` (PKCE,
   ritorno su loopback, client OAuth "Desktop" dell'ente) con lo scope necessario a BigQuery. La
   sessione è distinta da quella di Interacta e sta nel portachiavi di sistema.
@@ -134,6 +141,8 @@ Da confermare. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 - RF-023. Uso dai timer: codici di uscita stabili e distinti (riuscita, errore di
   configurazione, sessione scaduta, viste non valide, errore di BigQuery) e uscita in JSON, così
   che un timer possa fermare i comandi successivi e uno script esterno possa leggere l'esito.
+- RF-023a. Codici di uscita già fissati: 0 riuscita, 1 errore generico, 2 uso sbagliato della
+  CLI, 3 errore di configurazione. I codici successivi di RF-023 non riusano questi (spec 02).
 
 ### Agente
 
@@ -273,3 +282,6 @@ Da chiudere prima o durante le prime spec.
 - 2026-12-08: spec 01 (bootstrap). Confermati RNF-003, RNF-009, RNF-010 e RNF-011; deciso il nome
   `pynteracta-dtm` per pacchetto e comando, che esce dalle questioni aperte. Nessun requisito
   nuovo.
+- 2026-12-09: spec 02 (profili e configurazione). Confermati RF-001, RF-014 e precisato RF-001
+  con file, variabili, opzioni e predefiniti; aggiunti e confermati RF-001a (profilo risolto con
+  la provenienza dei valori) e RF-023a (codici di uscita 0–3).

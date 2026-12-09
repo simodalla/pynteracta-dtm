@@ -212,7 +212,7 @@ fallire.
   qui.
 - Esito: <compilato a mano>
 
-### [ ] T12 – Chiusura: PRD e `CLAUDE.md`
+### [x] T12 – Chiusura: PRD e `CLAUDE.md`
 
 - Criteri: tutti (allineamento dei documenti del metodo)
 - Dipende da: T10
