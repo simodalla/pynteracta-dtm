@@ -200,7 +200,7 @@ fallire.
      Configuration.
   5. Controlli bloccanti verdi e `uv run mkdocs build --strict`.
 
-### [ ] T11 – Percorso su Windows (manuale)
+### [x] T11 – Percorso su Windows (manuale)
 
 - Criteri: 02-C02 (parte su Windows, nella verifica manuale della spec)
 - Chi: maintainer
@@ -210,7 +210,19 @@ fallire.
   `%LOCALAPPDATA%\pynteracta-dtm\config.toml`), senza una doppia cartella `pynteracta-dtm`. In
   mancanza di una macchina Windows, si rilegge il codice che calcola il percorso e lo si dichiara
   qui.
-- Esito: <compilato a mano>
+- Esito: 2026-12-09, chiuso rileggendo il codice per scelta del maintainer, senza una macchina
+  Windows.
+  - Su Windows `config_file_path()` usa `platformdirs.user_config_dir("pynteracta-dtm",
+    appauthor=False)` e ci aggiunge `config.toml`.
+  - In `platformdirs` 4.14.9 (`platformdirs/windows.py`), su Windows `user_config_dir` coincide
+    con `user_data_dir`. Senza `roaming` parte da `CSIDL_LOCAL_APPDATA` (`%LOCALAPPDATA%`).
+  - `_append_parts` aggiunge la cartella dell'autore solo se `appauthor is not False`: con
+    `appauthor=False` il percorso è `%LOCALAPPDATA%\pynteracta-dtm\config.toml`, senza doppia
+    cartella.
+  - Il test `test_windows_uses_the_platform_config_directory` (02-C02) fissa la chiamata con
+    quegli argomenti.
+  - **Da fare in seguito**: la prova reale su una macchina Windows, come descritta sopra, quando
+    ce n'è una disponibile.
 
 ### [x] T12 – Chiusura: PRD e `CLAUDE.md`
 
