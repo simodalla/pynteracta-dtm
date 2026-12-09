@@ -166,7 +166,7 @@ fallire.
      chiamano le funzioni di T05, con i messaggi di conferma del piano.
   3. Controlli bloccanti verdi.
 
-### [ ] T09 – Nessuna rete e nessun portachiavi
+### [x] T09 – Nessuna rete e nessun portachiavi
 
 - Criteri: 02-C15
 - Dipende da: T08
