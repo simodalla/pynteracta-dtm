@@ -228,7 +228,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   2. In `CONTRIBUTING.md`: le variabili e come aprire la sessione prima di lanciare
      `pytest -m integration`.
 
-### [ ] T13 – Documentazione
+### [x] T13 – Documentazione
 
 - Criteri: 03-C18
 - Dipende da: T10
