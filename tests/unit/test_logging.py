@@ -9,7 +9,7 @@ import pytest
 import structlog
 from typer.testing import CliRunner
 
-from pynteracta_dtm.cli import _common
+from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli._common import EXIT_CONFIG, EXIT_USAGE
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
@@ -119,6 +119,19 @@ def test_invalid_environment_variable_is_a_configuration_error():
 
     assert result.exit_code == EXIT_CONFIG
     assert "PYNTERACTA_DTM_LOG_LEVEL" in result.stderr
+
+
+@pytest.mark.criterio("03-C16")
+@pytest.mark.parametrize(
+    "args",
+    [["auth", "--help"], ["auth", "login", "--help"], ["config", "show", "--help"]],
+    ids=["group", "command", "config"],
+)
+def test_help_of_subcommands_works_with_an_invalid_environment_variable(args):
+    result = runner.invoke(app, args, env={"PYNTERACTA_DTM_LOG_LEVEL": "verbose"})
+
+    assert result.exit_code == 0, result.output
+    assert "Usage" in result.stdout
 
 
 @pytest.mark.criterio("03-C16")

@@ -17,6 +17,7 @@ from pathlib import Path
 import httpx
 
 CLIENT_ID = "000000000000-example.apps.googleusercontent.com"
+OTHER_CLIENT_ID = "111111111111-other.apps.googleusercontent.com"
 CLIENT_SECRET = "CS-SECRET-0001"
 REFRESH_TOKEN = "RT-SECRET-0001"
 ACCESS_TOKEN = "AT-SECRET-0001"

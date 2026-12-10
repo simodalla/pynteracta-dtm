@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import requests
 import structlog
 from google.api_core import exceptions as api_exceptions
 from google.auth.transport.requests import Request
@@ -38,6 +39,7 @@ from pynteracta_dtm._session_store import (
     open_store,
     translate_errors,
 )
+from pynteracta_dtm.config import load_config, resolve_profile
 from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 if TYPE_CHECKING:
@@ -72,6 +74,9 @@ _EMAIL_SCOPES = frozenset({"email", "https://www.googleapis.com/auth/userinfo.em
 _PROBE_TIMEOUT = 30.0
 _DEFAULT_LIFETIME = 3600
 _EXPIRY_MARGIN = timedelta(seconds=60)
+# google-auth rifiuta una scadenza a meno di 3 minuti e 45 secondi: sotto questa durata, margine
+# compreso, il token non si potrebbe usare.
+_MIN_LIFETIME = timedelta(minutes=5)
 _USER_AGENT = f"pynteracta-dtm/{__version__}"
 
 _log = structlog.get_logger("pynteracta_dtm.auth")
@@ -136,7 +141,8 @@ class SessionInfo:
         session: se la sessione c'è; ``None`` se la custodia non è leggibile.
         account: email dell'account, se nota.
         login_at: data e ora del login, ISO 8601 in UTC.
-        problem: perché la custodia non è leggibile, oppure ``None``.
+        problem: perché la custodia non è leggibile, o perché la sessione risulta assente pur
+            essendoci un contenuto non valido; altrimenti ``None``.
         check: esito del controllo con la rete, se chiesto.
     """
 
@@ -159,12 +165,15 @@ class LogoutResult:
         removed: la sessione c'era ed è stata tolta.
         revoked: Google ha revocato la sessione.
         client_secret_removed: il client secret custodito è stato tolto.
+        client_secret_shared_with: altri profili che usano lo stesso client OAuth con il
+            portachiavi. Il secret sta in una sola voce per client, quindi è stato lasciato.
     """
 
     profile: str
     removed: bool
     revoked: bool
     client_secret_removed: bool
+    client_secret_shared_with: tuple[str, ...] = ()
 
 
 # --- Parti comuni -----------------------------------------------------------------------------
@@ -240,11 +249,14 @@ def _probe_dataset(project: str, dataset: str, credentials: Any) -> None:
     where = f"dataset '{dataset}' of project '{project}'"
     try:
         client = bigquery.Client(project=project, credentials=credentials)
-        client.get_dataset(
-            f"{project}.{dataset}",
-            retry=bigquery.DEFAULT_RETRY.with_timeout(_PROBE_TIMEOUT),
-            timeout=_PROBE_TIMEOUT,
-        )
+        try:
+            client.get_dataset(
+                f"{project}.{dataset}",
+                retry=bigquery.DEFAULT_RETRY.with_timeout(_PROBE_TIMEOUT),
+                timeout=_PROBE_TIMEOUT,
+            )
+        finally:
+            client.close()
     except (AuthenticationError, ConfigurationError):
         raise
     except api_exceptions.Forbidden:
@@ -454,7 +466,12 @@ class _RefreshHandler:
     def __call__(self, request: object, scopes: object = None) -> tuple[str, datetime]:
         with _transport() as transport:
             tokens = self._store.renew(transport, self._client_id)
-        lifetime = timedelta(seconds=tokens.expires_in or _DEFAULT_LIFETIME)
+        seconds = _DEFAULT_LIFETIME if tokens.expires_in is None else tokens.expires_in
+        lifetime = timedelta(seconds=seconds)
+        if lifetime < _MIN_LIFETIME:
+            raise BigQueryError(
+                f"Google returned an access token that expires too soon ({seconds} seconds)"
+            )
         # google-auth confronta la scadenza con un datetime UTC senza fuso.
         expiry = datetime.now(tz=UTC).replace(tzinfo=None) + lifetime - _EXPIRY_MARGIN
         _log.debug("auth.token_refreshed", profile=self._profile, store=self._store.kind)
@@ -476,8 +493,13 @@ def credentials(resolved: ResolvedProfile) -> Credentials:
     """
     client_id: str = resolved.require("google_client_id")
     store = open_store(resolved)
-    if store.read_session() is None or store.read_client_secret(client_id) is None:
+    if store.read_session() is None:
         raise AuthenticationError(f"{NO_SESSION} for profile '{resolved.name}'.")
+    if store.read_client_secret(client_id) is None:
+        raise AuthenticationError(
+            f"the client secret of the OAuth client '{client_id}' is not saved for profile "
+            f"'{resolved.name}'"
+        )
     return Credentials(
         token=None,
         scopes=list(SCOPES),
@@ -513,7 +535,8 @@ def _check(resolved: ResolvedProfile) -> CheckResult:
     _, project, dataset = _required(resolved)
     try:
         creds = credentials(resolved)
-        creds.refresh(Request())
+        with requests.Session() as http:
+            creds.refresh(Request(http))
         _probe_dataset(project, dataset, creds)
     except AuthenticationError as exc:
         return CheckResult(ok=False, error="session", message=str(exc))
@@ -554,8 +577,30 @@ def session_status(resolved: ResolvedProfile, *, check: bool = False) -> Session
         session=session is not None,
         account=session.email if session is not None else None,
         login_at=(session.login_at or None) if session is not None else None,
+        problem=store.content_problem() if session is None else None,
         check=_check(resolved) if check else None,
     )
+
+
+def _profiles_sharing_secret(resolved: ResolvedProfile, client_id: str) -> tuple[str, ...]:
+    """Gli altri profili del file che userebbero la stessa voce del secret nel portachiavi.
+
+    I profili si risolvono come farebbe un comando senza opzioni (file e ambiente); un profilo
+    che non si risolve non conta.
+    """
+    names = sorted(load_config(resolved.config_file).profiles)
+    sharing = []
+    for name in names:
+        if name == resolved.name:
+            continue
+        try:
+            other = resolve_profile(name, config_file=resolved.config_file)
+        except ConfigurationError:
+            continue
+        settings = other.settings
+        if settings.session_store == "keychain" and settings.google_client_id == client_id:
+            sharing.append(name)
+    return tuple(sharing)
 
 
 def logout(
@@ -567,7 +612,9 @@ def logout(
     anche presso Google: la revoca annulla il consenso dato al client OAuth, quindi fa decadere
     anche le sessioni dello stesso account con lo stesso client tenute da altri strumenti
     (``pynteracta`` compreso) o su altre postazioni. Il client secret resta, salvo
-    ``forget_client_secret``.
+    ``forget_client_secret``. Nel portachiavi il secret sta in una voce per client OAuth, non
+    per profilo: se un altro profilo usa lo stesso client con il portachiavi, il secret resta
+    e quei profili sono in ``client_secret_shared_with``.
 
     Raises:
         ConfigurationError: custodia non utilizzabile; ``google_client_id`` mancante con
@@ -588,7 +635,14 @@ def logout(
             failure = str(exc)
     elif removed:
         store.delete_session()
-    secret_removed = store.delete_client_secret(client_id) if client_id is not None else False
+    shared_with: tuple[str, ...] = ()
+    if client_id is not None and store.kind == "keychain":
+        shared_with = _profiles_sharing_secret(resolved, client_id)
+    secret_removed = (
+        store.delete_client_secret(client_id)
+        if client_id is not None and not shared_with
+        else False
+    )
     _log.info("auth.session_removed", profile=resolved.name, store=store.kind, revoked=revoked)
     if failure is not None:
         raise BigQueryError(
@@ -600,4 +654,5 @@ def logout(
         removed=removed,
         revoked=revoked,
         client_secret_removed=secret_removed,
+        client_secret_shared_with=shared_with,
     )

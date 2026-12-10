@@ -3,6 +3,7 @@
 
 import sys
 import urllib.parse
+from datetime import UTC, datetime, timedelta
 
 import google.auth
 import google.auth._default
@@ -166,3 +167,45 @@ def test_library_never_writes_stdout_nor_reads_stdin(resolve, fakes, capsys, mon
     auth.bigquery_client(resolve())
 
     assert capsys.readouterr().out == ""
+
+
+# --- Scadenza breve e secret mancante -----------------------------------------------------------
+
+
+@pytest.mark.criterio("03-C14")
+@pytest.mark.parametrize("expires_in", [120, 290])
+def test_too_short_token_lifetime_is_a_bigquery_error(resolve, store_kind, google, expires_in):
+    _stored(resolve)
+    google.post(gf.TOKEN_URL).mock(return_value=gf.token_response(expires_in=expires_in))
+
+    with pytest.raises(BigQueryError, match="expires too soon"):
+        auth.credentials(resolve()).refresh(Request())
+
+
+@pytest.mark.criterio("03-C14")
+def test_missing_expiry_uses_one_hour(resolve, google):
+    _stored(resolve)
+    google.post(gf.TOKEN_URL).mock(return_value=gf.token_response(expires_in=None))
+    credentials = auth.credentials(resolve())
+
+    credentials.refresh(Request())
+
+    remaining = credentials.expiry - datetime.now(tz=UTC).replace(tzinfo=None)
+    assert timedelta(minutes=55) < remaining <= timedelta(hours=1)
+
+
+@pytest.mark.criterio("03-C14")
+def test_missing_client_secret_is_not_called_a_missing_session(resolve, store_kind, google):
+    store = _stored(resolve)
+    if store_kind == "keychain":
+        store.delete_client_secret(gf.CLIENT_ID)
+        resolved = resolve()
+    else:
+        resolved = resolve(google_client_id=gf.OTHER_CLIENT_ID)
+
+    with pytest.raises(AuthenticationError) as raised:
+        auth.credentials(resolved)
+
+    assert "client secret" in str(raised.value)
+    assert "No saved Google session" not in str(raised.value)
+    assert not google.calls

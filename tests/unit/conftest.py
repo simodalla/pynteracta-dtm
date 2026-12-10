@@ -158,15 +158,16 @@ def fakes(
 
 @pytest.fixture
 def config_file(tmp_path: Path) -> Path:
-    """Un ``config.toml`` con i profili ``example`` (corrente) e ``other``, valori finti."""
+    """Un ``config.toml`` con i profili ``example`` (corrente) e ``other``, valori finti.
+
+    I due profili usano client OAuth diversi: il secret di uno non è anche dell'altro.
+    """
     path = tmp_path / "config.toml"
-    profile = (
-        f'project = "{google_fakes.PROJECT}"\n'
-        f'read_dataset = "{google_fakes.READ_DATASET}"\n'
-        f'google_client_id = "{google_fakes.CLIENT_ID}"\n'
-    )
-    text = f'current_profile = "example"\n\n[profiles.example]\n{profile}\n'
-    path.write_text(f"{text}[profiles.other]\n{profile}", encoding="utf-8")
+    profile = f'project = "{google_fakes.PROJECT}"\nread_dataset = "{google_fakes.READ_DATASET}"\n'
+    example = f'{profile}google_client_id = "{google_fakes.CLIENT_ID}"\n'
+    other = f'{profile}google_client_id = "{google_fakes.OTHER_CLIENT_ID}"\n'
+    text = f'current_profile = "example"\n\n[profiles.example]\n{example}\n'
+    path.write_text(f"{text}[profiles.other]\n{other}", encoding="utf-8")
     return path
 
 

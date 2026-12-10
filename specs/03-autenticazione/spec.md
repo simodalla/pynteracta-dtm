@@ -137,7 +137,9 @@ Con `--output json` lo stato è un documento JSON con gli stessi campi.
 
 `pynteracta-dtm auth logout` toglie la sessione del profilo da dove è custodita, senza rete. Il
 client secret resta, così il login successivo non lo chiede di nuovo; `--forget-client-secret`
-toglie anche quello.
+toglie anche quello. Nel portachiavi il secret sta in una voce per client OAuth, condivisa dai
+profili che usano lo stesso client: se un altro profilo del file usa lo stesso client con il
+portachiavi, il secret resta e il comando dice quali profili lo usano.
 
 `auth logout --revoke` revoca presso Google ed elimina comunque la sessione, anche se la revoca
 fallisce (in quel caso lo dice ed esce con 5). La revoca annulla il consenso dato al client OAuth:
@@ -175,7 +177,8 @@ configurazione):
 ### Log
 
 La CLI configura i log (anche quelli di `pynteracta`) sullo standard error, livello `WARNING`
-salvo l'opzione globale `--log-level` o la variabile `PYNTERACTA_DTM_LOG_LEVEL`. Lo standard
+salvo l'opzione globale `--log-level` o la variabile `PYNTERACTA_DTM_LOG_LEVEL` (una variabile non
+valida non impedisce `--help` dei sottocomandi). Lo standard
 output resta per i dati: con `--output json` contiene solo il documento JSON. La libreria non
 configura i log all'importazione (RNF-011). I log riportano eventi, nomi di profilo e di voce,
 esiti; mai token, secret, codici, indirizzi di consenso o di ritorno, email (RNF-001, RNF-007).
@@ -337,6 +340,7 @@ manuale.
 | Custodia su file: un file `<profilo>.json` con sessione e client, cartella creata `0700`, permessi controllati a ogni accesso e mai corretti | Sessione e secret in file separati | Un solo file da custodire sul server; correggere i permessi in silenzio nasconderebbe un'esposizione già avvenuta (RNF-002) |
 | Un login riuscito sostituisce la sessione senza chiedere; un login fallito non la tocca | Conferma prima di sostituire | Nessun passo interattivo in più; la sessione buona non si perde per un tentativo fallito |
 | `structlog` entra ora: log su stderr, `WARNING`, `--log-level` e `PYNTERACTA_DTM_LOG_LEVEL` | Log silenziati | `pynteracta` scrive log con `structlog` che, senza configurazione, finirebbero sullo standard output e romperebbero l'uscita JSON; serve comunque per RNF-007 |
+| `--forget-client-secret` lascia il secret del portachiavi se un altro profilo usa lo stesso client OAuth (emersa in revisione, dopo l'approvazione) | Toglierlo comunque; una voce del secret per profilo | La voce del secret è per client, come in `pynteracta`: toglierla chiuderebbe in silenzio le sessioni degli altri profili. Una voce per profilo richiederebbe di aggirare le funzioni pubbliche di `pynteracta` (RNF-012) |
 | Nessun ADR | ADR per lo scope o per RF-004 | Le sezioni del PRD toccate sono ancora da confermare: la spec le conferma precisandole, come la spec 02 con RF-001 |
 
 ## Verifica manuale

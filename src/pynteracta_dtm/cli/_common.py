@@ -90,29 +90,36 @@ def config_errors() -> Generator[None]:
 
 
 def login_command(state: CliState) -> str:
-    """Il comando per rifare il login, con ``--profile`` se il profilo non è quello corrente."""
-    chosen = state.profile or os.environ.get(PROFILE_ENV, "").strip()
-    if chosen:
-        try:
-            current = load_config(state.config_file).current_profile
-        except ConfigurationError:
-            current = None
-        if chosen != current:
-            return f"pynteracta-dtm --profile {chosen} auth login"
+    """Il comando per rifare il login, con ``--profile`` se senza l'opzione il profilo cambia.
+
+    Senza ``--profile`` il profilo viene da ``PYNTERACTA_DTM_PROFILE``, poi dal file: l'opzione
+    serve quando il profilo del comando fallito è diverso da quello.
+    """
+    try:
+        current: str | None = load_config(state.config_file).current_profile
+    except ConfigurationError:
+        current = None
+    default = os.environ.get(PROFILE_ENV, "").strip() or current
+    chosen = state.profile or default
+    if chosen and chosen != default:
+        return f"pynteracta-dtm --profile {chosen} auth login"
     return "pynteracta-dtm auth login"
 
 
 @contextmanager
-def auth_errors(state: CliState) -> Generator[None]:
+def auth_errors(state: CliState, *, login_hint: bool = True) -> Generator[None]:
     """Traduce gli errori dell'autenticazione e di BigQuery nei codici di uscita 3, 4 e 5.
 
-    Per un errore di sessione o di login il messaggio aggiunge il comando per rifare il login.
+    Per un errore di sessione il messaggio aggiunge il comando per rifare il login, salvo
+    ``login_hint=False``: lo usa ``auth login``, dove il comando è quello appena lanciato.
     """
     try:
         yield
     except ConfigurationError as exc:
         raise fail(str(exc), EXIT_CONFIG) from None
     except AuthenticationError as exc:
+        if not login_hint:
+            raise fail(str(exc), EXIT_AUTH) from None
         message = str(exc).rstrip(".")
         raise fail(f"{message}. Run '{login_command(state)}'.", EXIT_AUTH) from None
     except BigQueryError as exc:

@@ -136,6 +136,42 @@ def test_unreadable_content_counts_as_no_session(tmp_path, content, secret):
 
     assert store.read_session() is None
     assert store.read_client_secret("a") == secret
+    # La sessione manca, ma la custodia dice perché: il file c'è e non si legge.
+    problem = store.content_problem()
+    assert str(path) in problem
+    assert "sign in again" in problem
+    assert content not in problem
+
+
+@pytest.mark.criterio("03-C08")
+def test_missing_or_valid_file_has_no_content_problem(session_dir, saved):
+    assert saved.content_problem() is None
+    saved.delete_session()
+    assert saved.content_problem() is None
+    saved.delete_client_secret(CLIENT_ID)
+    assert saved.content_problem() is None
+
+
+@pytest.mark.criterio("03-C13")
+def test_forgetting_the_secret_of_another_client_keeps_the_file(session_dir, saved):
+    other = "111111111111-other.apps.googleusercontent.com"
+
+    assert saved.delete_client_secret(other) is False
+    assert (session_dir / "example.json").exists()
+    assert saved.read_client_secret(CLIENT_ID) == SECRET
+    assert saved.read_session() == SESSION
+
+
+@pytest.mark.criterio("03-C13")
+def test_forgetting_the_secret_removes_an_unreadable_file(tmp_path):
+    directory = tmp_path / "sessions"
+    directory.mkdir(mode=0o700)
+    path = directory / "example.json"
+    path.write_text("not json", encoding="utf-8")
+    path.chmod(0o600)
+
+    assert FileStore(directory, "example").delete_client_secret(CLIENT_ID) is True
+    assert not path.exists()
 
 
 def _assert_refused(action, path, found):

@@ -8,9 +8,10 @@ qui. Le opzioni globali stanno prima del sottocomando e finiscono in uno stato c
 
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
+from typer.core import TyperGroup
 
 from pynteracta_dtm import __version__
 from pynteracta_dtm.cli import auth as _auth_cli
@@ -18,7 +19,25 @@ from pynteracta_dtm.cli import config as _config_cli
 from pynteracta_dtm.cli._common import EXIT_CONFIG, CliState, LogLevel, OutputFormat, fail
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
+_HELP = "--help"
+_HELP_REQUESTED = "pynteracta_dtm.help_requested"
+
+
+class _RootGroup(TyperGroup):
+    """Il gruppo radice: annota se la riga di comando chiede l'aiuto di un sottocomando.
+
+    Il callback radice gira prima che il sottocomando legga il proprio ``--help``, quando gli
+    argomenti non sono più nel contesto: si guardano qui, mentre il gruppo li legge.
+    """
+
+    # Il tipo del contesto è quello della copia di Click interna a Typer, che è privata.
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        ctx.meta[_HELP_REQUESTED] = _HELP in args
+        return super().parse_args(ctx, args)
+
+
 app = typer.Typer(
+    cls=_RootGroup,
     name="pynteracta-dtm",
     help="Unofficial command-line client for the Interacta™ BigQuery datamart.",
 )
@@ -29,13 +48,19 @@ _PROFILE_PANEL = "Profile overrides"
 LOG_LEVEL_ENV = "PYNTERACTA_DTM_LOG_LEVEL"
 
 
-def _setup_logging(option: LogLevel | None) -> None:
-    """Configura i log: opzione, poi variabile d'ambiente, poi ``warning``."""
+def _setup_logging(option: LogLevel | None, *, help_requested: bool = False) -> None:
+    """Configura i log: opzione, poi variabile d'ambiente, poi ``warning``.
+
+    Una variabile non valida è un errore di configurazione, salvo quando si chiede solo
+    l'aiuto di un sottocomando: allora si usa ``warning``, perché l'aiuto resti leggibile.
+    """
     if option is not None:
         level = option.value
     else:
         level = os.environ.get(LOG_LEVEL_ENV, "").strip().lower() or "warning"
-        if level not in LOG_LEVELS:
+        if level not in LOG_LEVELS and help_requested:
+            level = "warning"
+        elif level not in LOG_LEVELS:
             raise fail(
                 f"invalid value for {LOG_LEVEL_ENV}: use one of {', '.join(LOG_LEVELS)}",
                 EXIT_CONFIG,
@@ -140,7 +165,7 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
         ),
     ] = None,
 ) -> None:
-    _setup_logging(log_level)
+    _setup_logging(log_level, help_requested=bool(ctx.meta.get(_HELP_REQUESTED)))
     ctx.obj = CliState(
         profile=profile,
         config_file=config_file,

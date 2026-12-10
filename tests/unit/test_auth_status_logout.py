@@ -439,3 +439,119 @@ def _store_options(store_kind, config_file):
     if store_kind == "file":
         return ["--session-store", "file", "--session-dir", str(config_file.parent / "sessions")]
     return []
+
+
+# --- Secret condiviso fra profili e profilo del suggerimento di login ---------------------------
+
+
+@pytest.fixture
+def shared_config(config_file):
+    """Tre profili: ``example`` e ``shared`` con lo stesso client, ``other`` con un altro."""
+    with config_file.open("a", encoding="utf-8") as handle:
+        handle.write(
+            f'\n[profiles.shared]\nproject = "{gf.PROJECT}"\n'
+            f'read_dataset = "{gf.READ_DATASET}"\ngoogle_client_id = "{gf.CLIENT_ID}"\n'
+        )
+    return config_file
+
+
+@pytest.mark.criterio("03-C13")
+@pytest.mark.usefixtures("google")
+def test_forget_keeps_a_keychain_secret_shared_with_another_profile(shared_config, resolve):
+    store = _stored(resolve)
+    shared = _stored(resolve, "shared")
+
+    result = auth.logout(resolve(), forget_client_secret=True)
+
+    assert result.removed is True
+    assert result.client_secret_removed is False
+    assert result.client_secret_shared_with == ("shared",)
+    assert store.read_session() is None
+    assert shared.read_session() is not None
+    assert shared.read_client_secret(gf.CLIENT_ID) == gf.CLIENT_SECRET
+
+
+@pytest.mark.criterio("03-C13")
+@pytest.mark.parametrize("store_kind", ["file"])
+@pytest.mark.usefixtures("google")
+def test_forget_removes_a_file_secret_even_if_another_profile_has_the_same_client(
+    shared_config, resolve, store_kind
+):
+    store = _stored(resolve)
+
+    result = auth.logout(resolve(), forget_client_secret=True)
+
+    assert result.client_secret_removed is True
+    assert result.client_secret_shared_with == ()
+    assert store.read_client_secret(gf.CLIENT_ID) is None
+
+
+@pytest.mark.criterio("03-C13")
+@pytest.mark.usefixtures("google")
+def test_cli_forget_says_the_shared_secret_was_kept(shared_config, resolve):
+    _stored(resolve)
+
+    result = _cli(shared_config, "auth", "logout", "--forget-client-secret")
+
+    assert result.exit_code == 0, result.output
+    assert "Client secret kept" in result.stdout
+    assert "'shared'" in result.stdout
+    assert "Client secret removed." not in result.stdout
+
+
+@pytest.mark.criterio("03-C14")
+@pytest.mark.usefixtures("resolve", "google", "bigquery_probe")
+def test_cli_login_hint_names_the_profile_when_the_environment_picks_another(
+    config_file, monkeypatch
+):
+    monkeypatch.setenv("PYNTERACTA_DTM_PROFILE", "other")
+
+    chosen = _cli(config_file, "--profile", "example", "auth", "status", "--check")
+    from_env = _cli(config_file, "auth", "status", "--check")
+
+    assert chosen.exit_code == EXIT_AUTH
+    assert "pynteracta-dtm --profile example auth login" in chosen.stderr
+    assert from_env.exit_code == EXIT_AUTH
+    assert "Run 'pynteracta-dtm auth login'" in from_env.stderr
+
+
+# --- Contenuto non leggibile e chiusura dei client ------------------------------------------
+
+
+@pytest.mark.criterio("03-C11")
+def test_status_says_why_an_unreadable_session_is_missing(resolve, store_kind, tmp_path):
+    store = _stored(resolve)
+    if store_kind == "file":
+        (tmp_path / "sessions" / "example.json").write_text("not json", encoding="utf-8")
+    else:
+        store.keychain.set(store.entry, "not json")
+
+    info = auth.session_status(resolve())
+
+    assert info.session is False
+    assert "sign in again" in info.problem
+    assert "not json" not in info.problem
+
+
+@pytest.mark.criterio("03-C12")
+def test_check_closes_the_http_session_and_the_bigquery_client(resolve, google, monkeypatch):
+    import requests  # noqa: PLC0415
+    from google.cloud import bigquery  # noqa: PLC0415
+
+    _stored(resolve)
+    closed = []
+    monkeypatch.setattr(bigquery.Client, "get_dataset", lambda self, *a, **k: None)
+    monkeypatch.setattr(bigquery.Client, "close", lambda self: closed.append("bigquery"))
+    real_close = requests.Session.close
+
+    def session_close(self):
+        closed.append("requests")
+        real_close(self)
+
+    monkeypatch.setattr(requests.Session, "close", session_close)
+
+    info = auth.session_status(resolve(), check=True)
+
+    assert info.check.ok is True
+    assert "bigquery" in closed
+    assert "requests" in closed

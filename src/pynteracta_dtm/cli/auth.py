@@ -75,7 +75,7 @@ def login(
     state = get_state(ctx)
     with config_errors():
         resolved = state.resolve()
-    with auth_errors(state):
+    with auth_errors(state, login_hint=False):
         if no_browser:
             manual = auth.begin_manual_login(
                 resolved,
@@ -171,7 +171,13 @@ def logout(
     ] = False,
     forget_client_secret: Annotated[
         bool,
-        typer.Option("--forget-client-secret", help="Also remove the saved client secret."),
+        typer.Option(
+            "--forget-client-secret",
+            help=(
+                "Also remove the saved client secret. In the keychain it is kept when another "
+                "profile uses the same OAuth client."
+            ),
+        ),
     ] = False,
 ) -> None:
     """Remove the profile's session from where it is kept."""
@@ -188,3 +194,9 @@ def logout(
         typer.echo("Session revoked at Google.")
     if result.client_secret_removed:
         typer.echo("Client secret removed.")
+    elif result.client_secret_shared_with:
+        names = ", ".join(f"'{name}'" for name in result.client_secret_shared_with)
+        typer.echo(
+            f"Client secret kept: the same OAuth client is used by profile(s) {names}, "
+            "which share the keychain entry of the secret."
+        )

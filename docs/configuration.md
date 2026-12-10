@@ -105,7 +105,8 @@ pynteracta-dtm --profile example --output json config show
 - `--output table|json`: format of the commands that print data (default `table`);
 - `--log-level LEVEL`: level of the logs on standard error, one of `debug`, `info`, `warning`
   (default), `error`, `critical`; without the option, the environment variable
-  `PYNTERACTA_DTM_LOG_LEVEL` sets it, and an invalid value there is a configuration error;
+  `PYNTERACTA_DTM_LOG_LEVEL` sets it, and an invalid value there is a configuration error
+  (except for `--help`, which still works);
 - one option per profile key: `--project`, `--read-dataset`, `--custom-dataset`,
   `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
   `--content-dir`, `--pynteracta-profile`.

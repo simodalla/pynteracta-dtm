@@ -99,6 +99,8 @@ class SessionStore(Protocol):
 
     def read_session(self) -> StoredSession | None: ...
 
+    def content_problem(self) -> str | None: ...
+
     def save(self, session: StoredSession, client_id: str, client_secret: str) -> None: ...
 
     def delete_session(self) -> bool: ...
@@ -230,6 +232,22 @@ class FileStore:
         data = self._read()
         return None if data is None else _session_from(data.get("session"))
 
+    def content_problem(self) -> str | None:
+        """Perché la sessione risulta assente pur essendoci il file, o ``None``.
+
+        Il messaggio nomina il file, non ne riporta il contenuto.
+        """
+        if not self._path.exists():
+            return None
+        data = self._read()
+        if data is None:
+            problem = "not a valid session file"
+        elif data.get("session") is not None and _session_from(data["session"]) is None:
+            problem = "the session in the file is not valid"
+        else:
+            return None
+        return f"{self._path}: {problem}; sign in again to replace it"
+
     def save(self, session: StoredSession, client_id: str, client_secret: str) -> None:
         """Scrive sessione e client al posto di quelli presenti."""
         self._write(
@@ -272,9 +290,16 @@ class FileStore:
         return secret
 
     def delete_client_secret(self, client_id: str) -> bool:
-        """Elimina il file, con sessione e client; ``True`` se c'era."""
+        """Elimina il file, con sessione e client, se è di ``client_id``; ``True`` se c'era.
+
+        Un file di un altro client resta. Un file illeggibile, di cui non si sa il client, si
+        elimina: non serve a nessun profilo.
+        """
         self._check()
         if not self._path.exists():
+            return False
+        data = self._read()
+        if data is not None and data["client_id"] != client_id:
             return False
         self._path.unlink()
         return True
@@ -290,9 +315,13 @@ class FileStore:
             BigQueryError: timeout o rete.
         """
         session = self.read_session()
-        secret = self.read_client_secret(client_id)
-        if session is None or secret is None:
+        if session is None:
             raise AuthenticationError(f"{NO_SESSION}.")
+        secret = self.read_client_secret(client_id)
+        if secret is None:
+            raise AuthenticationError(
+                f"the client secret of the OAuth client '{client_id}' is not saved"
+            )
         with translate_errors():
             tokens = google_oauth.refresh_access_token(
                 transport,
@@ -357,6 +386,18 @@ class KeychainStore:
         return StoredSession(
             refresh_token=session.refresh_token, email=session.email, login_at=session.login_at
         )
+
+    def content_problem(self) -> str | None:
+        """Perché la sessione risulta assente pur essendoci la voce, o ``None``.
+
+        Il messaggio nomina la voce, non ne riporta il contenuto.
+        """
+        with translate_errors():
+            raw = self.keychain.get(self.entry)
+            session = google_session.read_session(self.keychain, self.entry)
+        if raw is None or session is not None:
+            return None
+        return f"{self.location}: not a valid session entry; sign in again to replace it"
 
     def save(self, session: StoredSession, client_id: str, client_secret: str) -> None:
         """Salva client secret e sessione; la data del login è quella del salvataggio."""

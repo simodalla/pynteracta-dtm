@@ -121,7 +121,8 @@ pynteracta-dtm auth status
 
 shows, without using the network, the profile, the store and its location, whether a session
 exists, the account and when you signed in. It also says when the keychain cannot be read or the
-session file has wrong permissions. It always exits with 0: it describes, it does not judge.
+session file has wrong permissions, and when the saved session is there but cannot be read, so
+you need to sign in again. It always exits with 0: it describes, it does not judge.
 
 ```bash
 pynteracta-dtm auth status --check
@@ -168,6 +169,9 @@ pynteracta-dtm auth logout
 
 removes the session of the profile from where it is kept, without using the network. The client
 secret stays, so the next login does not ask for it; `--forget-client-secret` removes it too.
+In the keychain the secret is stored once per OAuth client, so profiles with the same
+`google_client_id` share it: if another profile uses the same client with the keychain, the
+secret is kept and the command names that profile.
 Without a session, `logout` says so and exits with 0.
 
 ```bash

@@ -481,14 +481,16 @@ def test_cli_replace_client_secret_asks_again(config_file, memory_keychain):
 
 @pytest.mark.criterio("03-C03")
 @pytest.mark.usefixtures("memory_keychain")
-def test_cli_insufficient_scopes_exit_4_with_login_hint(config_file, ok):
+def test_cli_insufficient_scopes_exit_4_and_say_what_to_allow(config_file, ok):
     ok.post(gf.TOKEN_URL).mock(return_value=gf.token_response(scope="email"))
 
     result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
 
     assert result.exit_code == EXIT_AUTH
     assert "scope" in result.stderr
-    assert "pynteracta-dtm auth login" in result.stderr
+    assert "allow access to BigQuery" in result.stderr
+    # Chi ha appena lanciato il login non riceve l'invito a lanciarlo.
+    assert "Run 'pynteracta-dtm" not in result.stderr
 
 
 @pytest.mark.criterio("03-C04")
