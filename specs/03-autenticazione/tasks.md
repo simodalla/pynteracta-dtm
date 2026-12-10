@@ -67,7 +67,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      `FileStore`, con il controllo dei permessi e del proprietario e la scrittura atomica
      (`umask`, `mkstemp`, `fsync`, `os.replace`).
 
-### [ ] T04 – Custodia nel portachiavi e scelta della custodia
+### [x] T04 – Custodia nel portachiavi e scelta della custodia
 
 - Criteri: 03-C10 (a livello di custodia), 03-C13 (le sessioni degli altri profili restano)
 - Dipende da: T03

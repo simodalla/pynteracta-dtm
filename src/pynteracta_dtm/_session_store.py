@@ -19,17 +19,63 @@ import os
 import stat
 import sys
 import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from pynteracta_dtm.exceptions import ConfigurationError
+from pynteracta import exceptions as pynteracta_errors
+from pynteracta import google_session
+from pynteracta import keychain as pynteracta_keychain
+from pynteracta.google_oauth import LoginHints
+from pynteracta.google_session import GoogleSignIn
+
+from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
+
+if TYPE_CHECKING:
+    from pynteracta_dtm.config import ResolvedProfile
+
+KEYCHAIN_SERVICE = "pynteracta-dtm"
+"""Il servizio del portachiavi in cui stanno sessioni e client secret di ``pynteracta-dtm``."""
 
 FILE_FORMAT = 1
 _DIR_MODE = 0o700
 _FILE_MODE = 0o600
 
 StoreKind = Literal["keychain", "file"]
+
+HINTS = LoginHints(
+    replace_secret="run 'pynteracta-dtm auth login --replace-client-secret'.",
+    install_keyring="reinstall pynteracta-dtm, which needs the keyring package.",
+    no_keychain=(
+        "set session_store = 'file' and session_dir in the profile to keep the session "
+        "in a file with owner-only permissions."
+    ),
+)
+"""Suggerimenti di ``pynteracta-dtm`` nei messaggi d'errore di ``pynteracta``.
+
+Manca quello del login: l'invito a rifare il login lo aggiunge la CLI, che conosce il profilo.
+"""
+
+
+@contextmanager
+def translate_errors() -> Generator[None]:
+    """Traduce gli errori di ``pynteracta`` nelle eccezioni di ``pynteracta-dtm``.
+
+    I messaggi di ``pynteracta`` non contengono token, segreti né l'indirizzo incollato
+    (spec 19 di ``pynteracta``): si riportano così come sono. La catena si interrompe, così
+    l'eccezione originale non accompagna quella nuova.
+    """
+    try:
+        yield
+    except pynteracta_errors.ConfigurationError as exc:
+        raise ConfigurationError(str(exc)) from None
+    except pynteracta_errors.AuthenticationError as exc:
+        raise AuthenticationError(str(exc)) from None
+    except pynteracta_errors.InteractaError as exc:
+        # Trasporto (timeout, rete) e risposte 5xx di Google.
+        raise BigQueryError(f"Google did not respond correctly: {exc}") from None
 
 
 @dataclass(frozen=True)
@@ -224,3 +270,74 @@ class FileStore:
             return False
         self._path.unlink()
         return True
+
+
+class KeychainStore:
+    """Sessione e client secret nel portachiavi di sistema, servizio ``pynteracta-dtm``.
+
+    La sessione sta alla voce ``google-session:<profilo>``, il client secret nella voce legata
+    all'id del client; formato e portachiavi accettati sono quelli di ``pynteracta``.
+
+    Raises:
+        ConfigurationError: ``keyring`` non installato o portachiavi non accettato, con il
+            suggerimento di usare la custodia su file in modo esplicito. Nessun ripiego.
+    """
+
+    kind: StoreKind = "keychain"
+
+    def __init__(self, profile: str) -> None:
+        self.entry = f"google-session:{profile}"
+        self.location = f"{KEYCHAIN_SERVICE} / {self.entry}"
+        with translate_errors():
+            self.keychain = pynteracta_keychain.open_service_keychain(
+                KEYCHAIN_SERVICE,
+                install_hint=HINTS.install_keyring,
+                unavailable_hint=HINTS.no_keychain,
+            )
+
+    def read_session(self) -> StoredSession | None:
+        """La sessione custodita, o ``None``."""
+        with translate_errors():
+            session = google_session.read_session(self.keychain, self.entry)
+        if session is None:
+            return None
+        return StoredSession(
+            refresh_token=session.refresh_token, email=session.email, login_at=session.login_at
+        )
+
+    def save(self, session: StoredSession, client_id: str, client_secret: str) -> None:
+        """Salva client secret e sessione; la data del login è quella del salvataggio."""
+        signed_in = GoogleSignIn(
+            access_token="", refresh_token=session.refresh_token, email=session.email
+        )
+        with translate_errors():
+            google_session.save_client_secret(self.keychain, client_id, client_secret)
+            google_session.save_session(self.keychain, self.entry, signed_in)
+
+    def delete_session(self) -> bool:
+        """Toglie la sessione e lascia il client secret; ``True`` se c'era."""
+        with translate_errors():
+            return google_session.delete_session(self.keychain, self.entry)
+
+    def read_client_secret(self, client_id: str) -> str | None:
+        """Il secret custodito per ``client_id``, o ``None``."""
+        with translate_errors():
+            return google_session.read_client_secret(self.keychain, client_id)
+
+    def delete_client_secret(self, client_id: str) -> bool:
+        """Elimina il secret di ``client_id``; ``True`` se c'era."""
+        with translate_errors():
+            return google_session.delete_client_secret(self.keychain, client_id)
+
+
+def open_store(resolved: ResolvedProfile) -> KeychainStore | FileStore:
+    """La custodia indicata da ``session_store`` del profilo.
+
+    Raises:
+        ConfigurationError: portachiavi non utilizzabile, oppure custodia su file su Windows.
+    """
+    settings = resolved.settings
+    if settings.session_store == "file":
+        assert settings.session_dir is not None  # garantito dalle regole del profilo
+        return FileStore(settings.session_dir, resolved.name)
+    return KeychainStore(resolved.name)
