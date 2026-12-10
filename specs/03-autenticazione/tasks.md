@@ -126,7 +126,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   2. Aggiungere a `auth.py` `ManualLogin`, `begin_manual_login()` e `complete_manual_login()`,
      che riusano i controlli, gli scope, la prova e il salvataggio di `login()`.
 
-### [ ] T07 – Credenziali, rinnovo e client BigQuery
+### [x] T07 – Credenziali, rinnovo e client BigQuery
 
 - Criteri: 03-C14 (a livello di libreria), 03-C17 (parte)
 - Dipende da: T05

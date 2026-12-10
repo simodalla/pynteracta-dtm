@@ -26,18 +26,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pynteracta import exceptions as pynteracta_errors
-from pynteracta import google_session
+from pynteracta import google_oauth, google_session
 from pynteracta import keychain as pynteracta_keychain
-from pynteracta.google_oauth import LoginHints
+from pynteracta.google_oauth import GoogleTokens, LoginHints
 from pynteracta.google_session import GoogleSignIn
 
 from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 if TYPE_CHECKING:
+    from pynteracta.transport import HttpTransport
+
     from pynteracta_dtm.config import ResolvedProfile
 
 KEYCHAIN_SERVICE = "pynteracta-dtm"
 """Il servizio del portachiavi in cui stanno sessioni e client secret di ``pynteracta-dtm``."""
+
+NO_SESSION = "No saved Google session"
 
 FILE_FORMAT = 1
 _DIR_MODE = 0o700
@@ -102,6 +106,8 @@ class SessionStore(Protocol):
     def read_client_secret(self, client_id: str) -> str | None: ...
 
     def delete_client_secret(self, client_id: str) -> bool: ...
+
+    def renew(self, transport: HttpTransport, client_id: str) -> GoogleTokens: ...
 
 
 def _session_from(data: object) -> StoredSession | None:
@@ -271,6 +277,32 @@ class FileStore:
         self._path.unlink()
         return True
 
+    def renew(self, transport: HttpTransport, client_id: str) -> GoogleTokens:
+        """Un access token nuovo dalla sessione (una richiesta, nessun nuovo tentativo).
+
+        Se Google restituisce un refresh token nuovo, il file è aggiornato.
+
+        Raises:
+            AuthenticationError: sessione o secret assenti (nessuna richiesta), sessione o
+                client rifiutati da Google.
+            BigQueryError: timeout o rete.
+        """
+        session = self.read_session()
+        secret = self.read_client_secret(client_id)
+        if session is None or secret is None:
+            raise AuthenticationError(f"{NO_SESSION}.")
+        with translate_errors():
+            tokens = google_oauth.refresh_access_token(
+                transport,
+                refresh_token=session.refresh_token,
+                client_id=client_id,
+                client_secret=secret,
+                hints=HINTS,
+            )
+        if tokens.refresh_token is not None and tokens.refresh_token != session.refresh_token:
+            self.update_refresh_token(tokens.refresh_token)
+        return tokens
+
 
 class KeychainStore:
     """Sessione e client secret nel portachiavi di sistema, servizio ``pynteracta-dtm``.
@@ -328,6 +360,19 @@ class KeychainStore:
         """Elimina il secret di ``client_id``; ``True`` se c'era."""
         with translate_errors():
             return google_session.delete_client_secret(self.keychain, client_id)
+
+    def renew(self, transport: HttpTransport, client_id: str) -> GoogleTokens:
+        """Un access token nuovo dalla sessione; un refresh token ruotato è salvato.
+
+        Raises:
+            AuthenticationError: sessione o secret assenti (nessuna richiesta), sessione o
+                client rifiutati da Google.
+            BigQueryError: timeout o rete.
+        """
+        with translate_errors():
+            return google_session.renew_session(
+                transport, self.keychain, self.entry, client_id=client_id, hints=HINTS
+            )
 
 
 def open_store(resolved: ResolvedProfile) -> KeychainStore | FileStore:

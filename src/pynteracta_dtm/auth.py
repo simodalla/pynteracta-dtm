@@ -14,7 +14,7 @@ CLI fa prompt e stampa. I log non contengono token, segreti, indirizzi di consen
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,7 @@ from pynteracta_dtm import __version__
 from pynteracta_dtm._session_store import (
     HINTS,
     KEYCHAIN_SERVICE,
+    NO_SESSION,
     FileStore,
     KeychainStore,
     StoredSession,
@@ -51,7 +52,9 @@ __all__ = [
     "LoginResult",
     "ManualLogin",
     "begin_manual_login",
+    "bigquery_client",
     "complete_manual_login",
+    "credentials",
     "login",
 ]
 
@@ -61,6 +64,8 @@ SCOPES: tuple[str, ...] = (BIGQUERY_SCOPE, "email")
 
 _EMAIL_SCOPES = frozenset({"email", "https://www.googleapis.com/auth/userinfo.email"})
 _PROBE_TIMEOUT = 30.0
+_DEFAULT_LIFETIME = 3600
+_EXPIRY_MARGIN = timedelta(seconds=60)
 _USER_AGENT = f"pynteracta-dtm/{__version__}"
 
 _log = structlog.get_logger("pynteracta_dtm.auth")
@@ -365,3 +370,64 @@ def complete_manual_login(
         project=project,
         dataset=dataset,
     )
+
+
+# --- Credenziali per BigQuery -----------------------------------------------------------------
+
+
+class _RefreshHandler:
+    """Il ``refresh_handler`` delle credenziali: rinnova attraverso ``pynteracta``.
+
+    Il refresh token non entra mai nelle credenziali di ``google-auth``: sta nella custodia, e
+    il rinnovo passa dal trasporto di ``pynteracta``, che registra le chiamate senza i corpi.
+    """
+
+    def __init__(self, store: KeychainStore | FileStore, client_id: str, profile: str) -> None:
+        self._store = store
+        self._client_id = client_id
+        self._profile = profile
+
+    def __call__(self, request: object, scopes: object = None) -> tuple[str, datetime]:
+        with _transport() as transport:
+            tokens = self._store.renew(transport, self._client_id)
+        lifetime = timedelta(seconds=tokens.expires_in or _DEFAULT_LIFETIME)
+        # google-auth confronta la scadenza con un datetime UTC senza fuso.
+        expiry = datetime.now(tz=UTC).replace(tzinfo=None) + lifetime - _EXPIRY_MARGIN
+        _log.debug("auth.token_refreshed", profile=self._profile, store=self._store.kind)
+        return tokens.access_token, expiry
+
+
+def credentials(resolved: ResolvedProfile) -> Credentials:
+    """Le credenziali ``google-auth`` della sessione del profilo.
+
+    Nascono senza access token: il primo uso lo ottiene rinnovando la sessione custodita, e
+    ogni rinnovo successivo avviene da sé alla scadenza. Non c'è ripiego su altre credenziali
+    (``gcloud``, credenziali predefinite dell'ambiente).
+
+    Raises:
+        ConfigurationError: ``google_client_id`` mancante, custodia non utilizzabile.
+        AuthenticationError: nessuna sessione custodita (senza richieste); al rinnovo, sessione
+            o client rifiutati da Google.
+        BigQueryError: al rinnovo, timeout o rete.
+    """
+    client_id: str = resolved.require("google_client_id")
+    store = open_store(resolved)
+    if store.read_session() is None or store.read_client_secret(client_id) is None:
+        raise AuthenticationError(f"{NO_SESSION} for profile '{resolved.name}'.")
+    return Credentials(
+        token=None,
+        scopes=list(SCOPES),
+        refresh_handler=_RefreshHandler(store, client_id, resolved.name),
+    )
+
+
+def bigquery_client(resolved: ResolvedProfile) -> bigquery.Client:
+    """Un client BigQuery del progetto del profilo, autenticato con la sua sessione.
+
+    Raises:
+        ConfigurationError: ``project`` o ``google_client_id`` mancanti, custodia non
+            utilizzabile.
+        AuthenticationError: nessuna sessione custodita.
+    """
+    project: str = resolved.require("project")
+    return bigquery.Client(project=project, credentials=credentials(resolved))

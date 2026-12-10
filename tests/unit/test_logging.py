@@ -102,7 +102,9 @@ def test_invalid_environment_variable_is_a_configuration_error():
 
 
 @pytest.mark.criterio("03-C16")
-@pytest.mark.parametrize("module", ["pynteracta_dtm", "pynteracta_dtm.logging"])
+@pytest.mark.parametrize(
+    "module", ["pynteracta_dtm", "pynteracta_dtm.logging", "pynteracta_dtm.auth"]
+)
 def test_importing_the_library_does_not_configure_logging(module):
     code = f"import {module}, structlog; print(structlog.is_configured())"
     result = subprocess.run(
