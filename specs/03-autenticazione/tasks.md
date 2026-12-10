@@ -84,7 +84,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      `pynteracta.google_session`) e `open_store`, con la traduzione degli errori di
      `pynteracta` e i suggerimenti (`LoginHints`).
 
-### [ ] T05 – Login dal browser nella libreria
+### [x] T05 – Login dal browser nella libreria
 
 - Criteri: 03-C01…03-C06 (a livello di libreria), 03-C17 (parte)
 - Dipende da: T04

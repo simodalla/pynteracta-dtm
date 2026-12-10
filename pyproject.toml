@@ -116,6 +116,8 @@ testpaths = ["tests"]
 strict = true
 # `pytester` serve ai test che lanciano un pytest annidato con questa stessa configurazione.
 addopts = ["--import-mode=importlib", "-p", "pytester"]
+# Moduli di supporto dei test unitari (per esempio le simulazioni di Google), importabili per nome.
+pythonpath = ["tests/unit"]
 markers = [
     "criterio(id): acceptance criterion of a spec demonstrated by the test, e.g. 01-C04",
     "integration: uses a real BigQuery project (opt-in, never part of the normal run)",
