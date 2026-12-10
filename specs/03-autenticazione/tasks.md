@@ -198,7 +198,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   2. Aggiungere a `cli/auth.py` `status` (`--check`) e `logout` (`--revoke`,
      `--forget-client-secret`).
 
-### [ ] T11 – Segreti fuori dalle uscite e rete chiusa
+### [x] T11 – Segreti fuori dalle uscite e rete chiusa
 
 - Criteri: 03-C15, 03-C19
 - Dipende da: T10

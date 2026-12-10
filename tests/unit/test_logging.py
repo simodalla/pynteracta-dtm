@@ -38,6 +38,26 @@ def _show(*options, env=None):
 
 
 @pytest.mark.criterio("03-C16")
+@pytest.mark.parametrize("before", [True, False], ids=["google-first", "ours-first"])
+def test_google_logs_still_reach_stderr_after_google_api_core_setup(capsys, monkeypatch, before):
+    import logging  # noqa: PLC0415
+
+    from google.api_core import client_logging  # noqa: PLC0415
+
+    monkeypatch.setattr(client_logging, "_LOGGING_INITIALIZED", False)
+    google = logging.getLogger("google")
+    monkeypatch.setattr(google, "propagate", True)
+    monkeypatch.setattr(google, "level", logging.NOTSET)
+    if before:
+        client_logging.initialize_logging()
+    configure_logging("info")
+    client_logging.initialize_logging()
+    logging.getLogger("google.example").warning("stdlib event")
+
+    assert "stdlib event" in capsys.readouterr().err
+
+
+@pytest.mark.criterio("03-C16")
 def test_levels_are_the_documented_ones():
     assert LOG_LEVELS == ("debug", "info", "warning", "error", "critical")
 

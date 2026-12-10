@@ -103,8 +103,11 @@ def _isolated_config(
 def _reset_logging() -> Iterator[None]:
     """Annulla dopo ogni test la configurazione dei log fatta dalla CLI."""
     root = logging.getLogger()
-    level = root.level
+    google = logging.getLogger("google")
+    level, google_level, google_propagate = root.level, google.level, google.propagate
     yield
+    google.setLevel(google_level)
+    google.propagate = google_propagate
     structlog.reset_defaults()
     if dtm_logging._handler is not None:
         root.removeHandler(dtm_logging._handler)

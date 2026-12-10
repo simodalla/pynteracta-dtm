@@ -45,6 +45,9 @@ class _StderrLoggerFactory:
 _handler: _StderrHandler | None = None
 
 
+_GOOGLE_LOGGER = "google"
+
+
 def configure_logging(level: str = "warning") -> None:
     """Manda i log sullo standard error, dal livello ``level`` in su.
 
@@ -69,6 +72,11 @@ def configure_logging(level: str = "warning") -> None:
     _handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
     root.addHandler(_handler)
     root.setLevel(numeric)
+    # Al primo uso, google-api-core toglie la propagazione al logger "google" se lo trova
+    # senza configurazione, e i suoi avvisi non arriverebbero più qui: lo si configura prima.
+    google = logging.getLogger(_GOOGLE_LOGGER)
+    google.setLevel(numeric)
+    google.propagate = True
 
     structlog.configure(
         processors=[
