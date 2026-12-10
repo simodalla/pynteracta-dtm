@@ -250,6 +250,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
 
 - Criteri: verifica manuale della spec (punti 1–4)
 - Chi: maintainer
+- Comandi passo per passo: [`prove-manuali.md`](prove-manuali.md)
 - Cosa fare:
   1. macOS, custodia nel portachiavi: `auth login --client-file …`, `auth status`,
      `auth status --check`, `auth logout`; poi controllare che la sessione di `pynteracta`
