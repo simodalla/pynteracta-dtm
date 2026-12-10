@@ -214,7 +214,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   2. Se un test trova un segreto, correggere il codice che lo espone (messaggi, `repr`,
      `from None`).
 
-### [ ] T12 – Test di integrazione dell'autenticazione
+### [x] T12 – Test di integrazione dell'autenticazione
 
 - Criteri: verifica manuale della spec (parte ripetibile)
 - Dipende da: T10

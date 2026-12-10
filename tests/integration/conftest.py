@@ -6,6 +6,15 @@ Ogni test di questa cartella riceve da solo il marker ``integration`` (lo assegn
 rete non lo riguarda. Si lanciano solo su richiesta esplicita, con ``pytest -m integration``, e
 prendono progetto e dataset da variabili d'ambiente non versionate (RNF-009).
 
-La cartella nasce vuota: fixture e variabili d'ambiente arrivano con la spec che scrive il primo
-test di integrazione.
+Variabili d'ambiente (senza, i test saltano). Non hanno il prefisso ``PYNTERACTA_DTM_``, che
+``tests/conftest.py`` toglie dall'ambiente di ogni test:
+
+- ``DTM_IT_PROFILE``: nome del profilo con la sessione Google già aperta nel portachiavi
+  (``pynteracta-dtm --profile <nome> auth login``);
+- ``DTM_IT_PROJECT``: progetto BigQuery del profilo;
+- ``DTM_IT_READ_DATASET``: dataset di lettura del profilo;
+- ``DTM_IT_CLIENT_ID``: id del client OAuth con cui è stata aperta la sessione.
+
+I test ricostruiscono il profilo in un file di configurazione temporaneo, perché la
+configurazione di chi li lancia è isolata; la sessione invece si legge dal portachiavi reale.
 """

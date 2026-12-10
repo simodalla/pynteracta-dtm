@@ -91,9 +91,30 @@ the CI. They run only on request:
 uv run pytest -m integration
 ```
 
-The folder is empty for now. Project and dataset names will come from environment variables that
-are not versioned; never commit identifiers, credentials or data of a real organisation, in tests,
-examples or documentation. Example values must be fake and recognisable as such.
+They read the profile from environment variables that are not versioned, and skip when any is
+missing:
+
+| Variable | Value |
+| --- | --- |
+| `DTM_IT_PROFILE` | name of a profile whose Google session is already open in the system keychain |
+| `DTM_IT_PROJECT` | BigQuery project of that profile |
+| `DTM_IT_READ_DATASET` | read dataset of that profile |
+| `DTM_IT_CLIENT_ID` | id of the OAuth client used to open the session |
+
+Open the session first, then run the tests:
+
+```bash
+uv run pynteracta-dtm --profile <name> auth login
+```
+
+```bash
+DTM_IT_PROFILE=<name> DTM_IT_PROJECT=<project> DTM_IT_READ_DATASET=<dataset> \
+  DTM_IT_CLIENT_ID=<client-id> uv run pytest -m integration
+```
+
+The tests only read: they renew the session and look up the read dataset. Never commit
+identifiers, credentials or data of a real organisation, in tests, examples or documentation.
+Example values must be fake and recognisable as such.
 
 ## Building the package
 
