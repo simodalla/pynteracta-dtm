@@ -147,7 +147,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   2. Aggiungere a `auth.py` `_RefreshHandler`, `credentials()` e `bigquery_client()`;
      `__all__` completo.
 
-### [ ] T08 – Stato e logout nella libreria
+### [x] T08 – Stato e logout nella libreria
 
 - Criteri: 03-C11, 03-C12, 03-C13 (a livello di libreria)
 - Dipende da: T07

@@ -109,6 +109,8 @@ class SessionStore(Protocol):
 
     def renew(self, transport: HttpTransport, client_id: str) -> GoogleTokens: ...
 
+    def revoke(self, transport: HttpTransport) -> bool: ...
+
 
 def _session_from(data: object) -> StoredSession | None:
     if not isinstance(data, dict) or not isinstance(data.get("refresh_token"), str):
@@ -303,6 +305,25 @@ class FileStore:
             self.update_refresh_token(tokens.refresh_token)
         return tokens
 
+    def revoke(self, transport: HttpTransport) -> bool:
+        """Revoca presso Google e toglie comunque la sessione dal file.
+
+        Returns:
+            ``True`` se Google ha revocato; ``False``, senza richieste, se la sessione manca.
+
+        Raises:
+            AuthenticationError, BigQueryError: la revoca è fallita; la sessione è già tolta.
+        """
+        session = self.read_session()
+        if session is None:
+            return False
+        try:
+            with translate_errors():
+                google_oauth.revoke(transport, session.refresh_token, hints=HINTS)
+        finally:
+            self.delete_session()
+        return True
+
 
 class KeychainStore:
     """Sessione e client secret nel portachiavi di sistema, servizio ``pynteracta-dtm``.
@@ -373,6 +394,18 @@ class KeychainStore:
             return google_session.renew_session(
                 transport, self.keychain, self.entry, client_id=client_id, hints=HINTS
             )
+
+    def revoke(self, transport: HttpTransport) -> bool:
+        """Revoca presso Google e toglie comunque la sessione dal portachiavi.
+
+        Returns:
+            ``True`` se Google ha revocato; ``False``, senza richieste, se la sessione manca.
+
+        Raises:
+            AuthenticationError, BigQueryError: la revoca è fallita; la sessione è già tolta.
+        """
+        with translate_errors():
+            return google_session.revoke_session(transport, self.keychain, self.entry, hints=HINTS)
 
 
 def open_store(resolved: ResolvedProfile) -> KeychainStore | FileStore:

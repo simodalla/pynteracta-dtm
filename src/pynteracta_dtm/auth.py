@@ -16,10 +16,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 from google.api_core import exceptions as api_exceptions
+from google.auth.transport.requests import Request
 from google.cloud import bigquery
 from google.oauth2.credentials import Credentials
 from pynteracta import google_oauth, google_session
@@ -49,13 +50,18 @@ if TYPE_CHECKING:
 __all__ = [
     "KEYCHAIN_SERVICE",
     "SCOPES",
+    "CheckResult",
     "LoginResult",
+    "LogoutResult",
     "ManualLogin",
+    "SessionInfo",
     "begin_manual_login",
     "bigquery_client",
     "complete_manual_login",
     "credentials",
     "login",
+    "logout",
+    "session_status",
 ]
 
 BIGQUERY_SCOPE = "https://www.googleapis.com/auth/bigquery"
@@ -101,6 +107,64 @@ class ManualLogin:
     _sign_in: ManualSignIn = field(repr=False)
     _client_id: str = field(repr=False)
     _client_secret: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """Esito del controllo della sessione con la rete.
+
+    Attributes:
+        ok: rinnovo e prova su BigQuery riusciti.
+        error: ``session`` (sessione assente o rifiutata: rifare il login) o ``bigquery``
+            (BigQuery o la rete); ``None`` se ``ok``.
+        message: il motivo, senza segreti; ``None`` se ``ok``.
+    """
+
+    ok: bool
+    error: Literal["session", "bigquery"] | None = None
+    message: str | None = None
+
+
+@dataclass(frozen=True)
+class SessionInfo:
+    """Lo stato della sessione di un profilo; l'email dell'account non compare in ``repr``.
+
+    Attributes:
+        profile: nome del profilo.
+        store: ``keychain`` o ``file``.
+        location: servizio e voce del portachiavi, o percorso del file.
+        session: se la sessione c'è; ``None`` se la custodia non è leggibile.
+        account: email dell'account, se nota.
+        login_at: data e ora del login, ISO 8601 in UTC.
+        problem: perché la custodia non è leggibile, oppure ``None``.
+        check: esito del controllo con la rete, se chiesto.
+    """
+
+    profile: str
+    store: StoreKind
+    location: str
+    session: bool | None
+    account: str | None = field(default=None, repr=False)
+    login_at: str | None = None
+    problem: str | None = None
+    check: CheckResult | None = None
+
+
+@dataclass(frozen=True)
+class LogoutResult:
+    """Esito di una chiusura.
+
+    Attributes:
+        profile: nome del profilo.
+        removed: la sessione c'era ed è stata tolta.
+        revoked: Google ha revocato la sessione.
+        client_secret_removed: il client secret custodito è stato tolto.
+    """
+
+    profile: str
+    removed: bool
+    revoked: bool
+    client_secret_removed: bool
 
 
 # --- Parti comuni -----------------------------------------------------------------------------
@@ -431,3 +495,109 @@ def bigquery_client(resolved: ResolvedProfile) -> bigquery.Client:
     """
     project: str = resolved.require("project")
     return bigquery.Client(project=project, credentials=credentials(resolved))
+
+
+# --- Stato e chiusura -------------------------------------------------------------------------
+
+
+def _location(resolved: ResolvedProfile) -> str:
+    """Dove sta (o starebbe) la sessione, anche quando la custodia non si apre."""
+    settings = resolved.settings
+    if settings.session_store == "file" and settings.session_dir is not None:
+        return str(settings.session_dir / f"{resolved.name}.json")
+    return f"{KEYCHAIN_SERVICE} / google-session:{resolved.name}"
+
+
+def _check(resolved: ResolvedProfile) -> CheckResult:
+    """Rinnova l'access token e ripete la prova su BigQuery del login."""
+    _, project, dataset = _required(resolved)
+    try:
+        creds = credentials(resolved)
+        creds.refresh(Request())
+        _probe_dataset(project, dataset, creds)
+    except AuthenticationError as exc:
+        return CheckResult(ok=False, error="session", message=str(exc))
+    except BigQueryError as exc:
+        return CheckResult(ok=False, error="bigquery", message=str(exc))
+    return CheckResult(ok=True)
+
+
+def session_status(resolved: ResolvedProfile, *, check: bool = False) -> SessionInfo:
+    """Lo stato della sessione del profilo.
+
+    Senza ``check`` non fa richieste di rete e non solleva per una custodia non leggibile: il
+    motivo è in ``problem``. Con ``check`` rinnova l'access token e prova BigQuery; l'esito è
+    in ``check``.
+
+    Raises:
+        ConfigurationError: solo con ``check``: campo del profilo mancante o custodia non
+            utilizzabile.
+    """
+    kind: StoreKind = resolved.settings.session_store
+    try:
+        store = open_store(resolved)
+        session = store.read_session()
+    except ConfigurationError as exc:
+        if check:
+            raise
+        return SessionInfo(
+            profile=resolved.name,
+            store=kind,
+            location=_location(resolved),
+            session=None,
+            problem=str(exc),
+        )
+    return SessionInfo(
+        profile=resolved.name,
+        store=store.kind,
+        location=store.location,
+        session=session is not None,
+        account=session.email if session is not None else None,
+        login_at=(session.login_at or None) if session is not None else None,
+        check=_check(resolved) if check else None,
+    )
+
+
+def logout(
+    resolved: ResolvedProfile, *, revoke: bool = False, forget_client_secret: bool = False
+) -> LogoutResult:
+    """Chiude la sessione del profilo.
+
+    Senza ``revoke`` toglie la sessione dalla custodia, senza rete. Con ``revoke`` la revoca
+    anche presso Google: la revoca annulla il consenso dato al client OAuth, quindi fa decadere
+    anche le sessioni dello stesso account con lo stesso client tenute da altri strumenti
+    (``pynteracta`` compreso) o su altre postazioni. Il client secret resta, salvo
+    ``forget_client_secret``.
+
+    Raises:
+        ConfigurationError: custodia non utilizzabile; ``google_client_id`` mancante con
+            ``forget_client_secret``.
+        BigQueryError: la revoca è fallita; la sessione è comunque tolta (e il secret, se
+            chiesto).
+    """
+    client_id: str | None = resolved.require("google_client_id") if forget_client_secret else None
+    store = open_store(resolved)
+    removed = store.read_session() is not None
+    revoked = False
+    failure: str | None = None
+    if revoke and removed:
+        try:
+            with _transport() as transport:
+                revoked = store.revoke(transport)
+        except (AuthenticationError, BigQueryError) as exc:
+            failure = str(exc)
+    elif removed:
+        store.delete_session()
+    secret_removed = store.delete_client_secret(client_id) if client_id is not None else False
+    _log.info("auth.session_removed", profile=resolved.name, store=store.kind, revoked=revoked)
+    if failure is not None:
+        raise BigQueryError(
+            "the session was removed, but the revocation at Google may not have happened: "
+            f"{failure}"
+        )
+    return LogoutResult(
+        profile=resolved.name,
+        removed=removed,
+        revoked=revoked,
+        client_secret_removed=secret_removed,
+    )
