@@ -9,7 +9,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
 
 ## Elenco
 
-### [ ] T01 – Dipendenze, eccezioni e protezione del portachiavi nei test
+### [x] T01 – Dipendenze, eccezioni e protezione del portachiavi nei test
 
 - Criteri: 02-C15 (prova riscritta, criterio invariato), 03-C17 (famiglia delle eccezioni)
 - Dipende da: nessuno
