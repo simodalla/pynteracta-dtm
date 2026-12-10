@@ -323,3 +323,71 @@ def test_network_error_at_the_token_endpoint_is_a_bigquery_error(resolve, ok, me
         _login(resolve)
 
     assert memory_keychain.entries == {}
+
+
+# --- 03-C07: login senza browser --------------------------------------------------------------
+
+
+def _begin(resolve):
+    return auth.begin_manual_login(resolve(), ask_client_secret=lambda: gf.CLIENT_SECRET)
+
+
+@pytest.mark.criterio("03-C07")
+def test_begin_manual_login_makes_no_request_and_hides_the_url(resolve, google, monkeypatch):
+    def no_bind(*_):
+        raise AssertionError("nothing may listen")
+
+    monkeypatch.setattr(socket.socket, "bind", no_bind)
+
+    manual = _begin(resolve)
+
+    params = gf.consent_params(manual.auth_url)
+    assert params["scope"] == f"{gf.BIGQUERY_SCOPE} email"
+    assert params["redirect_uri"].startswith("http://127.0.0.1:")
+    assert manual.auth_url not in repr(manual)
+    assert params["state"] not in repr(manual)
+    assert not google.calls
+
+
+@pytest.mark.criterio("03-C07")
+def test_valid_pasted_url_completes_the_login(resolve, store_kind, google, bigquery_probe):
+    manual = _begin(resolve)
+    params = gf.consent_params(manual.auth_url)
+    pasted = gf.pasted_redirect(params["redirect_uri"], state=params["state"])
+
+    result = auth.complete_manual_login(resolve(), manual, f"  {pasted}\n")
+
+    assert result.account == gf.EMAIL
+    assert result.store == store_kind
+    assert _read_store(resolve)[0].refresh_token == gf.REFRESH_TOKEN
+    form = urllib.parse.parse_qs(google.calls[0].request.content.decode())
+    assert form["code"] == [gf.AUTH_CODE]
+    assert form["redirect_uri"] == [params["redirect_uri"]]
+
+
+@pytest.mark.criterio("03-C07")
+@pytest.mark.parametrize("case", ["state", "port", "error", "text", "code-only"])
+def test_invalid_pasted_url_fails_without_requests_or_echo(
+    resolve, store_kind, google, bigquery_probe, case
+):
+    manual = _begin(resolve)
+    params = gf.consent_params(manual.auth_url)
+    redirect = params["redirect_uri"]
+    pasted = {
+        "state": gf.pasted_redirect(redirect, state="other-state-SECRET"),
+        "port": gf.pasted_redirect("http://127.0.0.1:1", state=params["state"]),
+        "error": gf.pasted_redirect(
+            redirect, state=params["state"], code=None, error="access_denied"
+        ),
+        "text": "PASTED-SECRET-anything",
+        "code-only": gf.AUTH_CODE,
+    }[case]
+
+    with pytest.raises(AuthenticationError) as raised:
+        auth.complete_manual_login(resolve(), manual, pasted)
+
+    assert pasted not in str(raised.value)
+    assert "SECRET" not in str(raised.value)
+    assert not google.calls
+    assert _read_store(resolve)[0] is None
+    assert bigquery_probe.calls == []

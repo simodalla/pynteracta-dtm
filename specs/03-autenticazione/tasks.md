@@ -110,7 +110,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   3. Creare `src/pynteracta_dtm/auth.py`: `KEYCHAIN_SERVICE`, `SCOPES`, `LoginResult`,
      `login()`, `_client_secret`, `_check_scopes`, `_probe` e la traduzione degli errori.
 
-### [ ] T06 – Login senza browser nella libreria
+### [x] T06 – Login senza browser nella libreria
 
 - Criteri: 03-C07 (a livello di libreria), 03-C17 (parte)
 - Dipende da: T05

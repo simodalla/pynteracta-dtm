@@ -23,7 +23,7 @@ from google.api_core import exceptions as api_exceptions
 from google.cloud import bigquery
 from google.oauth2.credentials import Credentials
 from pynteracta import google_oauth, google_session
-from pynteracta.google_session import GoogleSignIn
+from pynteracta.google_session import GoogleSignIn, ManualSignIn
 
 from pynteracta_dtm import __version__
 from pynteracta_dtm._session_store import (
@@ -49,6 +49,9 @@ __all__ = [
     "KEYCHAIN_SERVICE",
     "SCOPES",
     "LoginResult",
+    "ManualLogin",
+    "begin_manual_login",
+    "complete_manual_login",
     "login",
 ]
 
@@ -78,6 +81,21 @@ class LoginResult:
     account: str | None = field(repr=False)
     store: StoreKind
     location: str
+
+
+@dataclass(frozen=True)
+class ManualLogin:
+    """Un login senza browser appena avviato, da concludere con :func:`complete_manual_login`.
+
+    Attributes:
+        auth_url: indirizzo di consenso da aprire nel browser di un'altra macchina. Contiene lo
+            ``state`` del login, quindi resta fuori dal ``repr``.
+    """
+
+    auth_url: str = field(repr=False)
+    _sign_in: ManualSignIn = field(repr=False)
+    _client_id: str = field(repr=False)
+    _client_secret: str = field(repr=False)
 
 
 # --- Parti comuni -----------------------------------------------------------------------------
@@ -260,6 +278,90 @@ def login(  # noqa: PLR0913
         signed,
         client_id=client_id,
         client_secret=secret,
+        project=project,
+        dataset=dataset,
+    )
+
+
+# --- Login senza browser ----------------------------------------------------------------------
+
+
+def begin_manual_login(
+    resolved: ResolvedProfile,
+    *,
+    client_file: str | Path | None = None,
+    ask_client_secret: Callable[[], str] | None = None,
+    replace_client_secret: bool = False,
+) -> ManualLogin:
+    """Avvia un login senza browser: nessuna rete, nessun ascolto, nessuna scrittura.
+
+    Chi chiama mostra ``auth_url`` alla persona, che lo apre nel browser di un'altra macchina e
+    dà il consenso; il browser non riesce a caricare la pagina di ritorno, e la persona ne
+    copia l'indirizzo dalla barra. Il login si conclude con :func:`complete_manual_login`.
+
+    Args:
+        resolved: il profilo risolto, come per :func:`login`.
+        client_file: il file JSON del client "Desktop".
+        ask_client_secret: come per :func:`login`.
+        replace_client_secret: non usare il secret custodito.
+
+    Raises:
+        ConfigurationError: come :func:`login`, prima di ogni altro passo.
+    """
+    client_id, _, _ = _required(resolved)
+    store = open_store(resolved)
+    secret = _client_secret(
+        store,
+        client_id,
+        client_file=client_file,
+        ask=ask_client_secret,
+        replace=replace_client_secret,
+    )
+    with translate_errors():
+        sign_in = google_session.begin_manual_sign_in(client_id=client_id, scopes=SCOPES)
+    return ManualLogin(
+        auth_url=sign_in.auth_url, _sign_in=sign_in, _client_id=client_id, _client_secret=secret
+    )
+
+
+def complete_manual_login(
+    resolved: ResolvedProfile, manual: ManualLogin, pasted_url: str
+) -> LoginResult:
+    """Conclude un login senza browser con l'indirizzo di ritorno incollato dalla persona.
+
+    L'indirizzo deve essere quello di ritorno atteso, con lo ``state`` di questo login e il
+    codice; spazi e a capo intorno sono ignorati. Poi il login prosegue come quello dal
+    browser: scambio del codice, scope, prova su BigQuery, salvataggio.
+
+    Raises:
+        AuthenticationError: indirizzo non valido (senza richieste e senza riportarne il
+            testo), consenso negato, client rifiutato, scope insufficienti.
+        BigQueryError: la prova sul dataset di lettura fallisce, o la rete non risponde.
+        ConfigurationError: campo del profilo mancante, custodia non utilizzabile.
+    """
+    _, project, dataset = _required(resolved)
+    store = open_store(resolved)
+    sign_in = manual._sign_in
+    with translate_errors():
+        code = google_oauth.read_redirect_url(
+            pasted_url, redirect_uri=sign_in.redirect_uri, state=sign_in.pkce.state
+        )
+    with translate_errors(), _transport() as transport:
+        signed = google_session.complete_sign_in(
+            transport,
+            code=code,
+            verifier=sign_in.pkce.verifier,
+            client_id=manual._client_id,
+            client_secret=manual._client_secret,
+            redirect_uri=sign_in.redirect_uri,
+            hints=HINTS,
+        )
+    return _finish(
+        resolved,
+        store,
+        signed,
+        client_id=manual._client_id,
+        client_secret=manual._client_secret,
         project=project,
         dataset=dataset,
     )
