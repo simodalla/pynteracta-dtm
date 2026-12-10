@@ -6,6 +6,7 @@ qui. Le opzioni globali stanno prima del sottocomando e finiscono in uno stato c
 (``ctx.obj``) che i comandi leggono.
 """
 
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -13,7 +14,8 @@ import typer
 
 from pynteracta_dtm import __version__
 from pynteracta_dtm.cli import config as _config_cli
-from pynteracta_dtm.cli._common import CliState, OutputFormat
+from pynteracta_dtm.cli._common import EXIT_CONFIG, CliState, LogLevel, OutputFormat, fail
+from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
 app = typer.Typer(
     name="pynteracta-dtm",
@@ -22,6 +24,21 @@ app = typer.Typer(
 app.add_typer(_config_cli.app, name="config")
 
 _PROFILE_PANEL = "Profile overrides"
+LOG_LEVEL_ENV = "PYNTERACTA_DTM_LOG_LEVEL"
+
+
+def _setup_logging(option: LogLevel | None) -> None:
+    """Configura i log: opzione, poi variabile d'ambiente, poi ``warning``."""
+    if option is not None:
+        level = option.value
+    else:
+        level = os.environ.get(LOG_LEVEL_ENV, "").strip().lower() or "warning"
+        if level not in LOG_LEVELS:
+            raise fail(
+                f"invalid value for {LOG_LEVEL_ENV}: use one of {', '.join(LOG_LEVELS)}",
+                EXIT_CONFIG,
+            )
+    configure_logging(level)
 
 
 def _version_callback(value: bool) -> None:
@@ -51,6 +68,15 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
     output: Annotated[
         OutputFormat, typer.Option("--output", help="Output format on screen.")
     ] = OutputFormat.TABLE,
+    log_level: Annotated[
+        LogLevel | None,
+        typer.Option(
+            "--log-level",
+            metavar="LEVEL",
+            help="Log level on stderr: debug, info, warning (default), error, critical.",
+            case_sensitive=False,
+        ),
+    ] = None,
     project: Annotated[
         str | None,
         typer.Option("--project", help="BigQuery project id.", rich_help_panel=_PROFILE_PANEL),
@@ -112,6 +138,7 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
         ),
     ] = None,
 ) -> None:
+    _setup_logging(log_level)
     ctx.obj = CliState(
         profile=profile,
         config_file=config_file,

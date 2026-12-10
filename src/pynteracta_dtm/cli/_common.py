@@ -24,6 +24,16 @@ EXIT_USAGE = 2  # errore d'uso: lo produce Typer (comando, opzione o valore non 
 EXIT_CONFIG = 3
 
 
+class LogLevel(StrEnum):
+    """Livello dei log della CLI, dall'opzione globale ``--log-level``."""
+
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
+
+
 class OutputFormat(StrEnum):
     """Formato dell'uscita a video dei comandi che stampano dati."""
 

@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fixture e regole comuni a tutti i test.
 
-Quattro cose, valide per ogni test del progetto:
+Cinque cose, valide per ogni test del progetto:
 
 - l'output della CLI non dipende dal terminale di chi lancia i test;
 - nessun test legge o scrive la configurazione vera di chi lo lancia: ``HOME`` e
   ``XDG_CONFIG_HOME`` puntano a cartelle temporanee e le variabili ``PYNTERACTA_DTM_*`` sono tolte;
+- la configurazione dei log fatta dalla CLI (``structlog`` e gestore sullo standard error) non
+  passa da un test all'altro;
 - i test sotto ``tests/integration/`` ricevono da soli il marker ``integration``, così il giro
   normale (``-m "not integration"``) li esclude anche se chi li scrive dimentica il marker;
 - nel giro normale la rete è chiusa: un test che risolve un nome non locale o si connette a un
@@ -13,13 +15,17 @@ Quattro cose, valide per ogni test del progetto:
 """
 
 import ipaddress
+import logging
 import os
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+import structlog
+
+from pynteracta_dtm import logging as dtm_logging
 
 TERMINAL_WIDTH = "100"
 INTEGRATION_DIR = Path(__file__).parent / "integration"
@@ -91,6 +97,19 @@ def _isolated_config(
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+
+
+@pytest.fixture(autouse=True)
+def _reset_logging() -> Iterator[None]:
+    """Annulla dopo ogni test la configurazione dei log fatta dalla CLI."""
+    root = logging.getLogger()
+    level = root.level
+    yield
+    structlog.reset_defaults()
+    if dtm_logging._handler is not None:
+        root.removeHandler(dtm_logging._handler)
+        dtm_logging._handler = None
+    root.setLevel(level)
 
 
 @pytest.hookimpl(tryfirst=True)

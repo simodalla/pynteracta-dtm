@@ -29,7 +29,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      fallisce a ogni accesso, e la fixture `memory_keychain` (un `pynteracta.keychain.Keychain`
      con backend in memoria al posto di `open_service_keychain`).
 
-### [ ] T02 – Log su standard error e `--log-level`
+### [x] T02 – Log su standard error e `--log-level`
 
 - Criteri: 03-C16
 - Dipende da: T01
