@@ -48,7 +48,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      callback; chiamata a `configure_logging`.
   4. Controllare che `test_cli.py` e `test_cli_config.py` restino verdi.
 
-### [ ] T03 – Custodia su file
+### [x] T03 – Custodia su file
 
 - Criteri: 03-C08, 03-C09 (a livello di custodia)
 - Dipende da: T01
