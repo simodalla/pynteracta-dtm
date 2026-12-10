@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Login Google verso BigQuery, dalla libreria e dalla CLI (spec 03)."""
 
+import dataclasses
 import json
 import socket
 import urllib.parse
@@ -11,8 +12,12 @@ import httpx
 import pytest
 from google.api_core import exceptions as api_exceptions
 from google.cloud import bigquery
+from pynteracta import google_oauth
+from typer.testing import CliRunner
 
 from pynteracta_dtm import _session_store, auth
+from pynteracta_dtm.cli import app
+from pynteracta_dtm.cli._common import EXIT_AUTH, EXIT_BIGQUERY, EXIT_CONFIG
 from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 
@@ -391,3 +396,215 @@ def test_invalid_pasted_url_fails_without_requests_or_echo(
     assert not google.calls
     assert _read_store(resolve)[0] is None
     assert bigquery_probe.calls == []
+
+
+# --- Dalla CLI ------------------------------------------------------------------------------
+
+
+runner = CliRunner()
+FIXED_STATE = "STATE-SECRET-0001"
+FIXED_REDIRECT = "http://127.0.0.1:53124"
+
+
+def _cli(config_file, *args, input=None):
+    return runner.invoke(app, ["--config-file", str(config_file), *args], input=input)
+
+
+@pytest.fixture
+def fixed_manual(monkeypatch):
+    """Rende prevedibili ``state`` e indirizzo di ritorno del login senza browser."""
+    real = google_oauth.new_pkce
+
+    def new_pkce():
+        return dataclasses.replace(real(), state=FIXED_STATE)
+
+    monkeypatch.setattr(google_oauth, "new_pkce", new_pkce)
+    monkeypatch.setattr(google_oauth, "loopback_redirect_uri", lambda port=None: FIXED_REDIRECT)
+
+
+@pytest.mark.criterio("03-C01")
+@pytest.mark.usefixtures("memory_keychain", "ok")
+def test_cli_login_prints_account_and_profile(config_file):
+    result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+
+    assert result.exit_code == 0, result.output
+    assert gf.EMAIL in result.stdout
+    assert "'example'" in result.stdout
+    assert "pynteracta-dtm / google-session:example" in result.stdout
+
+
+@pytest.mark.criterio("03-C02")
+@pytest.mark.usefixtures("memory_keychain", "ok")
+def test_cli_prompted_secret_is_not_echoed(config_file):
+    result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+
+    assert result.exit_code == 0, result.output
+    assert gf.CLIENT_SECRET not in result.output
+    assert "Client secret" in result.stderr
+
+
+@pytest.mark.criterio("03-C02")
+@pytest.mark.usefixtures("memory_keychain")
+def test_cli_client_file_of_another_client_exits_3(config_file, ok, browser, tmp_path):
+    other = gf.write_client_file(
+        tmp_path / "client.json", client_id="111111111111-other.apps.googleusercontent.com"
+    )
+
+    result = _cli(config_file, "auth", "login", "--client-file", str(other))
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "google_client_id" in result.stderr
+    assert browser.urls == []
+
+
+@pytest.mark.criterio("03-C02")
+@pytest.mark.usefixtures("ok")
+def test_cli_replace_client_secret_asks_again(config_file, memory_keychain):
+    _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+    again = _cli(config_file, "auth", "login", "--timeout", "10")
+    replaced = _cli(
+        config_file,
+        "auth",
+        "login",
+        "--replace-client-secret",
+        "--timeout",
+        "10",
+        input="CS-SECRET-0002\n",
+    )
+
+    assert again.exit_code == 0, again.output
+    assert "Client secret" not in again.stderr
+    assert replaced.exit_code == 0, replaced.output
+    key = ("pynteracta-dtm", f"google-client-secret:{gf.CLIENT_ID}")
+    assert memory_keychain.entries[key] == "CS-SECRET-0002"
+
+
+@pytest.mark.criterio("03-C03")
+@pytest.mark.usefixtures("memory_keychain")
+def test_cli_insufficient_scopes_exit_4_with_login_hint(config_file, ok):
+    ok.post(gf.TOKEN_URL).mock(return_value=gf.token_response(scope="email"))
+
+    result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+
+    assert result.exit_code == EXIT_AUTH
+    assert "scope" in result.stderr
+    assert "pynteracta-dtm auth login" in result.stderr
+
+
+@pytest.mark.criterio("03-C04")
+@pytest.mark.usefixtures("memory_keychain", "ok")
+def test_cli_failed_probe_exits_5(config_file, bigquery_probe):
+    bigquery_probe.error = BigQueryError(
+        f"BigQuery denied access to the dataset '{gf.READ_DATASET}' of project '{gf.PROJECT}'"
+    )
+
+    result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+
+    assert result.exit_code == EXIT_BIGQUERY
+    assert gf.PROJECT in result.stderr
+
+
+@pytest.mark.criterio("03-C05")
+@pytest.mark.usefixtures("memory_keychain")
+def test_cli_missing_field_exits_3_before_the_browser(tmp_path, google, browser):
+    path = tmp_path / "config.toml"
+    path.write_text(f'[profiles.default]\nproject = "{gf.PROJECT}"\n', "utf-8")
+
+    result = _cli(path, "auth", "login")
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "google_client_id" in result.stderr
+    assert browser.urls == []
+    assert not google.calls
+
+
+@pytest.mark.criterio("03-C06")
+@pytest.mark.usefixtures("memory_keychain")
+def test_cli_denied_consent_exits_4(config_file, ok, browser):
+    browser.query = {"error": "access_denied"}
+
+    result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+
+    assert result.exit_code == EXIT_AUTH
+
+
+@pytest.mark.criterio("03-C01")
+@pytest.mark.usefixtures("memory_keychain", "ok")
+def test_cli_prints_the_consent_url_when_the_browser_does_not_open(config_file, browser):
+    browser.opens = False
+
+    result = _cli(config_file, "auth", "login", "--timeout", "10", input=f"{gf.CLIENT_SECRET}\n")
+
+    assert result.exit_code == 0, result.output
+    assert "https://accounts.google.com/" in result.stderr
+    assert "accounts.google.com" not in result.stdout
+
+
+@pytest.mark.criterio("03-C07")
+@pytest.mark.parametrize("store_kind", ["keychain", "file"])
+@pytest.mark.usefixtures("fixed_manual", "bigquery_probe")
+def test_cli_no_browser_login(config_file, google, tmp_path, store_kind, request):
+    args = ["auth", "login", "--no-browser"]
+    if store_kind == "keychain":
+        request.getfixturevalue("memory_keychain")
+    else:
+        args = ["--session-store", "file", "--session-dir", str(tmp_path / "s"), *args]
+    pasted = gf.pasted_redirect(FIXED_REDIRECT, state=FIXED_STATE)
+
+    result = _cli(config_file, *args, input=f"{gf.CLIENT_SECRET}\n{pasted}\n")
+
+    assert result.exit_code == 0, result.output
+    assert "https://accounts.google.com/" in result.stderr
+    assert pasted not in result.output
+    assert gf.EMAIL in result.stdout
+
+
+@pytest.mark.criterio("03-C07")
+@pytest.mark.parametrize(
+    "pasted",
+    [
+        gf.pasted_redirect(FIXED_REDIRECT, state="other-state"),
+        "PASTED-SECRET-anything",
+    ],
+    ids=["state", "text"],
+)
+@pytest.mark.usefixtures("fixed_manual", "memory_keychain", "bigquery_probe")
+def test_cli_no_browser_with_an_invalid_url_exits_4(config_file, google, pasted):
+    result = _cli(
+        config_file, "auth", "login", "--no-browser", input=f"{gf.CLIENT_SECRET}\n{pasted}\n"
+    )
+
+    assert result.exit_code == EXIT_AUTH
+    assert pasted not in result.output
+    assert not google.calls
+
+
+@pytest.mark.criterio("03-C09")
+@pytest.mark.usefixtures("ok")
+def test_cli_login_with_wrong_permissions_exits_3(config_file, tmp_path):
+    sessions = tmp_path / "s"
+    sessions.mkdir(mode=0o755)
+    sessions.chmod(0o755)
+
+    result = _cli(
+        config_file,
+        "--session-store",
+        "file",
+        "--session-dir",
+        str(sessions),
+        "auth",
+        "login",
+    )
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "0755" in result.stderr
+
+
+@pytest.mark.criterio("03-C10")
+def test_cli_login_with_an_unusable_keychain_exits_3(config_file, google, browser, tmp_path):
+    result = _cli(config_file, "auth", "login")
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "session_store" in result.stderr
+    assert browser.urls == []
+    assert not list(tmp_path.rglob("*.json"))

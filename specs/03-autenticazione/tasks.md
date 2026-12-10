@@ -164,7 +164,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   2. Aggiungere a `auth.py` `SessionInfo`, `CheckResult`, `LogoutResult`, `session_status()` e
      `logout()`.
 
-### [ ] T09 – Comando `auth login`
+### [x] T09 – Comando `auth login`
 
 - Criteri: 03-C01…03-C07, 03-C09, 03-C10 (dalla CLI)
 - Dipende da: T06, T02

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -15,13 +16,15 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from pynteracta_dtm.config import ResolvedProfile, resolve_profile
-from pynteracta_dtm.exceptions import ConfigurationError
+from pynteracta_dtm.config import PROFILE_ENV, ResolvedProfile, load_config, resolve_profile
+from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 EXIT_SUCCESS = 0
 EXIT_GENERIC = 1
 EXIT_USAGE = 2  # errore d'uso: lo produce Typer (comando, opzione o valore non previsti)
 EXIT_CONFIG = 3
+EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
+EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
 
 
 class LogLevel(StrEnum):
@@ -84,6 +87,36 @@ def config_errors() -> Generator[None]:
         yield
     except ConfigurationError as exc:
         raise fail(str(exc), EXIT_CONFIG) from None
+
+
+def login_command(state: CliState) -> str:
+    """Il comando per rifare il login, con ``--profile`` se il profilo non è quello corrente."""
+    chosen = state.profile or os.environ.get(PROFILE_ENV, "").strip()
+    if chosen:
+        try:
+            current = load_config(state.config_file).current_profile
+        except ConfigurationError:
+            current = None
+        if chosen != current:
+            return f"pynteracta-dtm --profile {chosen} auth login"
+    return "pynteracta-dtm auth login"
+
+
+@contextmanager
+def auth_errors(state: CliState) -> Generator[None]:
+    """Traduce gli errori dell'autenticazione e di BigQuery nei codici di uscita 3, 4 e 5.
+
+    Per un errore di sessione o di login il messaggio aggiunge il comando per rifare il login.
+    """
+    try:
+        yield
+    except ConfigurationError as exc:
+        raise fail(str(exc), EXIT_CONFIG) from None
+    except AuthenticationError as exc:
+        message = str(exc).rstrip(".")
+        raise fail(f"{message}. Run '{login_command(state)}'.", EXIT_AUTH) from None
+    except BigQueryError as exc:
+        raise fail(str(exc), EXIT_BIGQUERY) from None
 
 
 def print_json(data: Any) -> None:
