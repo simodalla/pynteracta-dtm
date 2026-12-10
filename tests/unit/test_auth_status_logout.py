@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Stato e chiusura della sessione, dalla libreria e dalla CLI (spec 03)."""
 
+import json
+
 import google_fakes as gf
 import httpx
 import pytest
 from google.api_core import exceptions as api_exceptions
+from typer.testing import CliRunner
 
 from pynteracta_dtm import _session_store, auth
+from pynteracta_dtm.cli import app
+from pynteracta_dtm.cli._common import EXIT_AUTH, EXIT_BIGQUERY, EXIT_CONFIG
 from pynteracta_dtm.config import resolve_profile
 from pynteracta_dtm.exceptions import BigQueryError, ConfigurationError
 
@@ -231,3 +236,206 @@ def test_logout_without_a_session(resolve, store_kind, google, revoke):
     assert result.removed is False
     assert result.revoked is False
     assert not google.calls
+
+
+# --- Dalla CLI --------------------------------------------------------------------------------
+
+
+runner = CliRunner()
+STATUS_KEYS = {"profile", "store", "location", "session", "account", "login_at", "problem", "check"}
+
+
+def _cli(config_file, *args):
+    return runner.invoke(app, ["--config-file", str(config_file), *args])
+
+
+@pytest.mark.criterio("03-C11")
+def test_cli_status_table(config_file, resolve, store_kind, google):
+    store = _stored(resolve)
+    extra = _store_options(store_kind, config_file)
+
+    result = _cli(config_file, *extra, "auth", "status")
+
+    assert result.exit_code == 0, result.output
+    for text in ("example", store_kind, gf.EMAIL, "yes"):
+        assert text in result.stdout
+    # Un percorso lungo va a capo nella tabella: la posizione si controlla nel JSON.
+    if store_kind == "keychain":
+        assert store.location in result.stdout
+    assert not google.calls
+
+
+@pytest.mark.criterio("03-C11")
+def test_cli_status_json(config_file, resolve, store_kind, google):
+    store = _stored(resolve)
+    extra = _store_options(store_kind, config_file)
+
+    result = _cli(config_file, *extra, "--output", "json", "auth", "status")
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert set(data) == STATUS_KEYS
+    assert data["session"] is True
+    assert data["account"] == gf.EMAIL
+    assert data["location"] == store.location
+    assert data["check"] is None
+
+
+@pytest.mark.criterio("03-C11")
+def test_cli_status_with_unusable_keychain_exits_0(config_file, google):
+    result = _cli(config_file, "--output", "json", "auth", "status")
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert data["session"] is None
+    assert "session_store" in data["problem"]
+
+
+@pytest.mark.criterio("03-C09")
+@pytest.mark.parametrize("store_kind", ["file"])
+def test_cli_status_with_wrong_permissions(config_file, resolve, store_kind, tmp_path):
+    _stored(resolve)
+    (tmp_path / "sessions" / "example.json").chmod(0o644)
+    extra = _store_options(store_kind, config_file)
+
+    plain = _cli(config_file, *extra, "auth", "status")
+    checked = _cli(config_file, *extra, "auth", "status", "--check")
+
+    assert plain.exit_code == 0
+    assert "0644" in plain.stdout
+    assert checked.exit_code == EXIT_CONFIG
+    assert "0644" in checked.stderr
+
+
+@pytest.mark.criterio("03-C12")
+def test_cli_status_check_ok(config_file, resolve, google, bigquery_probe):
+    _stored(resolve)
+
+    table = _cli(config_file, "auth", "status", "--check")
+    as_json = _cli(config_file, "--output", "json", "auth", "status", "--check")
+
+    assert table.exit_code == 0, table.output
+    assert "ok" in table.stdout
+    assert json.loads(as_json.stdout)["check"] == {"ok": True, "error": None, "message": None}
+
+
+@pytest.mark.criterio("03-C12")
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [
+        ("missing", EXIT_AUTH),
+        ("invalid_grant", EXIT_AUTH),
+        ("forbidden", EXIT_BIGQUERY),
+        ("network", EXIT_BIGQUERY),
+    ],
+)
+def test_cli_status_check_failures(config_file, resolve, fakes, failure, code):
+    google, bigquery_probe = fakes.google, fakes.probe
+    if failure != "missing":
+        _stored(resolve)
+    if failure == "invalid_grant":
+        google.post(gf.TOKEN_URL).mock(return_value=gf.error_response("invalid_grant"))
+    elif failure == "forbidden":
+        bigquery_probe.error = BigQueryError("BigQuery denied access")
+    elif failure == "network":
+        google.post(gf.TOKEN_URL).mock(side_effect=httpx.ConnectError("down"))
+
+    result = _cli(config_file, "--output", "json", "auth", "status", "--check")
+
+    assert result.exit_code == code
+    assert json.loads(result.stdout)["check"]["ok"] is False
+    if code == EXIT_AUTH:
+        assert "Run 'pynteracta-dtm auth login'" in result.stderr
+
+
+@pytest.mark.criterio("03-C14")
+def test_cli_session_error_names_a_profile_that_is_not_the_current_one(
+    config_file, resolve, google, bigquery_probe
+):
+    result = _cli(config_file, "--profile", "other", "auth", "status", "--check")
+
+    assert result.exit_code == EXIT_AUTH
+    assert "pynteracta-dtm --profile other auth login" in result.stderr
+
+
+@pytest.mark.criterio("03-C14")
+def test_cli_session_error_for_the_current_profile_has_no_profile_option(
+    config_file, resolve, google, bigquery_probe
+):
+    result = _cli(config_file, "--profile", "example", "auth", "status", "--check")
+
+    assert result.exit_code == EXIT_AUTH
+    assert "Run 'pynteracta-dtm auth login'" in result.stderr
+
+
+@pytest.mark.criterio("03-C13")
+def test_cli_logout(config_file, resolve, store_kind, google):
+    store = _stored(resolve)
+    extra = _store_options(store_kind, config_file)
+
+    result = _cli(config_file, *extra, "auth", "logout")
+    again = _cli(config_file, *extra, "auth", "logout")
+
+    assert result.exit_code == 0, result.output
+    assert "Signed out of profile 'example'." in result.stdout
+    assert store.read_session() is None
+    assert store.read_client_secret(gf.CLIENT_ID) == gf.CLIENT_SECRET
+    assert again.exit_code == 0
+    assert "No session for profile 'example'." in again.stdout
+    assert not google.calls
+
+
+@pytest.mark.criterio("03-C13")
+def test_cli_logout_revoke_and_forget(config_file, resolve, store_kind, google):
+    store = _stored(resolve)
+    extra = _store_options(store_kind, config_file)
+
+    result = _cli(config_file, *extra, "auth", "logout", "--revoke", "--forget-client-secret")
+
+    assert result.exit_code == 0, result.output
+    assert "Session revoked at Google." in result.stdout
+    assert "Client secret removed." in result.stdout
+    assert store.read_client_secret(gf.CLIENT_ID) is None
+
+
+@pytest.mark.criterio("03-C13")
+def test_cli_failed_revocation_exits_5(config_file, resolve, store_kind, google):
+    store = _stored(resolve)
+    google.post(gf.REVOKE_URL).mock(return_value=httpx.Response(500))
+    extra = _store_options(store_kind, config_file)
+
+    result = _cli(config_file, *extra, "auth", "logout", "--revoke")
+
+    assert result.exit_code == EXIT_BIGQUERY
+    assert "revocation" in result.stderr
+    assert store.read_session() is None
+
+
+@pytest.mark.criterio("03-C09")
+@pytest.mark.parametrize("store_kind", ["file"])
+def test_cli_logout_with_wrong_permissions_exits_3(config_file, resolve, store_kind, tmp_path):
+    _stored(resolve)
+    (tmp_path / "sessions").chmod(0o750)
+    try:
+        result = _cli(config_file, *_store_options(store_kind, config_file), "auth", "logout")
+    finally:
+        (tmp_path / "sessions").chmod(0o700)
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "0750" in result.stderr
+
+
+@pytest.mark.criterio("03-C13")
+def test_cli_revoke_help_warns_about_other_sessions():
+    result = runner.invoke(app, ["auth", "logout", "--help"])
+
+    assert result.exit_code == 0
+    text = " ".join(result.stdout.split())
+    assert "pynteracta" in text
+    assert "same OAuth client" in text
+
+
+def _store_options(store_kind, config_file):
+    if store_kind == "file":
+        return ["--session-store", "file", "--session-dir", str(config_file.parent / "sessions")]
+    return []

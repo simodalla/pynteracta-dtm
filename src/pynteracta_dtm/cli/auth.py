@@ -3,13 +3,25 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from pynteracta_dtm import auth
-from pynteracta_dtm.cli._common import auth_errors, config_errors, get_state
+from pynteracta_dtm.cli._common import (
+    EXIT_AUTH,
+    EXIT_BIGQUERY,
+    OutputFormat,
+    auth_errors,
+    config_errors,
+    fail,
+    get_state,
+    login_command,
+    print_json,
+    print_table,
+)
 
 app = typer.Typer(
     help="Sign in to Google for BigQuery, check and close the session.", no_args_is_help=True
@@ -90,3 +102,89 @@ def login(
     typer.echo(
         f"Signed in as {account} on profile '{result.profile}' ({result.store}: {result.location})."
     )
+
+
+def _yes_no(value: bool | None) -> str:
+    return "unknown" if value is None else ("yes" if value else "no")
+
+
+def _check_text(check: auth.CheckResult | None) -> str | None:
+    if check is None:
+        return None
+    return "ok" if check.ok else f"failed: {check.message}"
+
+
+@app.command("status")
+def status(
+    ctx: typer.Context,
+    check: Annotated[
+        bool,
+        typer.Option(
+            "--check",
+            help="Also renew the session and test access to BigQuery (needs the network).",
+        ),
+    ] = False,
+) -> None:
+    """Show where the session is kept, for which account and since when."""
+    state = get_state(ctx)
+    with config_errors():
+        resolved = state.resolve()
+    with auth_errors(state):
+        info = auth.session_status(resolved, check=check)
+    if state.output is OutputFormat.JSON:
+        print_json(dataclasses.asdict(info))
+    else:
+        print_table(
+            ["Key", "Value"],
+            [
+                ("Profile", info.profile),
+                ("Store", info.store),
+                ("Location", info.location),
+                ("Session", _yes_no(info.session)),
+                ("Account", info.account),
+                ("Signed in at", info.login_at),
+                ("Problem", info.problem),
+                ("Check", _check_text(info.check)),
+            ],
+            title=f"Google session of profile '{info.profile}'",
+        )
+    if info.check is not None and not info.check.ok:
+        if info.check.error == "session":
+            message = (info.check.message or "").rstrip(".")
+            raise fail(f"{message}. Run '{login_command(state)}'.", EXIT_AUTH)
+        raise fail(info.check.message or "BigQuery check failed", EXIT_BIGQUERY)
+
+
+@app.command("logout")
+def logout(
+    ctx: typer.Context,
+    revoke: Annotated[
+        bool,
+        typer.Option(
+            "--revoke",
+            help=(
+                "Also revoke the session at Google. This revokes the consent given to the "
+                "same OAuth client, so sessions of the same account with the same OAuth client "
+                "end too, including those of pynteracta and on other machines."
+            ),
+        ),
+    ] = False,
+    forget_client_secret: Annotated[
+        bool,
+        typer.Option("--forget-client-secret", help="Also remove the saved client secret."),
+    ] = False,
+) -> None:
+    """Remove the profile's session from where it is kept."""
+    state = get_state(ctx)
+    with config_errors():
+        resolved = state.resolve()
+    with auth_errors(state):
+        result = auth.logout(resolved, revoke=revoke, forget_client_secret=forget_client_secret)
+    if result.removed:
+        typer.echo(f"Signed out of profile '{result.profile}'.")
+    else:
+        typer.echo(f"No session for profile '{result.profile}'.")
+    if result.revoked:
+        typer.echo("Session revoked at Google.")
+    if result.client_secret_removed:
+        typer.echo("Client secret removed.")

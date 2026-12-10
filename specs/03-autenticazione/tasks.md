@@ -182,7 +182,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   3. Creare `cli/auth.py` con il comando `login` (`--client-file`, `--replace-client-secret`,
      `--no-browser`, `--timeout`) e registrare il gruppo `auth` in `cli/__init__.py`.
 
-### [ ] T10 – Comandi `auth status` e `auth logout`
+### [x] T10 – Comandi `auth status` e `auth logout`
 
 - Criteri: 03-C11, 03-C12, 03-C13, 03-C14, 03-C09 (dalla CLI)
 - Dipende da: T08, T09
