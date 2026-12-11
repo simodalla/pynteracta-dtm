@@ -19,6 +19,34 @@ uv run pynteracta-dtm --profile <profilo> config set read_dataset <dataset-di-le
 uv run pynteracta-dtm --profile <profilo> config set google_client_id <id-client>.apps.googleusercontent.com
 ```
 
+### Dove trovare il `google_client_id`
+
+È l'id del client OAuth "Desktop" dell'ente: non è un segreto (il client secret sì) e finisce in
+`.apps.googleusercontent.com`. Basta una delle tre fonti:
+
+1. il profilo di `pynteracta`, se lì si fa già il login Google: la chiave ha lo stesso nome e
+   `pynteracta-dtm` può usare lo stesso client;
+
+   ```bash
+   pynteracta --profile <profilo-pynteracta> config get google_client_id
+   ```
+
+2. il file JSON del client, lo stesso da passare a `--client-file` (campo `client_id` della
+   sezione `installed`);
+
+   ```bash
+   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["installed"]["client_id"])' <percorso del JSON del client>
+   ```
+
+3. la console di Google Cloud, nel progetto in cui l'ente ha creato il client (non per forza
+   quello del datamart): "API e servizi" → "Credenziali" → sezione "ID client OAuth 2.0", client
+   di tipo "App desktop", colonna "ID client". Da lì si scarica anche il JSON per
+   `--client-file`.
+
+Senza accesso alla console, file e id li fornisce chi gestisce il client per l'ente. Il login
+controlla che l'id del file passato con `--client-file` coincida con quello del profilo; se no,
+si ferma con un errore di configurazione prima di aprire il browser.
+
 ## 1. macOS, sessione nel portachiavi
 
 1. Login dal browser con il file del client:
@@ -77,6 +105,17 @@ uv run pynteracta-dtm --profile <profilo> config set google_client_id <id-client
    Atteso: il controllo riesce ancora. Non provare qui `--revoke`, che farebbe decadere anche la
    sessione di `pynteracta` con lo stesso client e account.
 
+8. Test di integrazione, dal repository e con la sessione nel portachiavi (rifare il login del
+   passo 1 se il passo 6 l'ha chiusa):
+
+   ```bash
+   DTM_IT_PROFILE=<profilo> DTM_IT_PROJECT=<id-progetto> DTM_IT_READ_DATASET=<dataset-di-lettura> \
+     DTM_IT_CLIENT_ID=<id-client>.apps.googleusercontent.com uv run pytest -m integration -v
+   ```
+
+   Atteso: `1 passed`. Il test ricostruisce il profilo senza `session_store`, quindi legge solo
+   la sessione nel portachiavi.
+
 ## 2. Linux (server), sessione su file
 
 1. Copia sul server. Se il branch non è sul remoto, si costruisce il pacchetto sul Mac:
@@ -91,6 +130,10 @@ uv run pynteracta-dtm --profile <profilo> config set google_client_id <id-client
    ```bash
    uv tool install /tmp/pynteracta_dtm-*.whl
    ```
+
+   Il comando finisce in `~/.local/bin`, che in una sessione SSH non interattiva può mancare dal
+   `PATH`: in quel caso si usa `~/.local/bin/pynteracta-dtm`, oppure si aggiunge la cartella al
+   `PATH` con `uv tool update-shell`.
 
 2. Profilo su file, con gli stessi `config set` della preparazione e in più:
 
@@ -156,14 +199,13 @@ uv run pynteracta-dtm --profile <profilo> config set google_client_id <id-client
 
    Atteso: `status=0/SUCCESS`. Il timer serve anche alla prova 4.
 
-7. Test di integrazione, dove ci sono il repository e una sessione nel portachiavi (prova 1):
+7. Il test di integrazione non si lancia sul server: il wheel non contiene i test né `pytest`, e
+   il test cerca la sessione nel portachiavi. Si lancia sul Mac (prova 1, passo 8). Sul server la
+   stessa verifica la fa il comando del passo 6:
 
    ```bash
-   DTM_IT_PROFILE=<profilo> DTM_IT_PROJECT=<id-progetto> DTM_IT_READ_DATASET=<dataset-di-lettura> \
-     DTM_IT_CLIENT_ID=<id-client>.apps.googleusercontent.com uv run pytest -m integration -v
+   ~/.local/bin/pynteracta-dtm --profile <profilo> auth status --check; echo "uscita: $?"
    ```
-
-   Atteso: `1 passed`.
 
 ## 3. Account senza accesso al progetto
 

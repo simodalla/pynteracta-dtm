@@ -254,10 +254,11 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
 - Cosa fare:
   1. macOS, custodia nel portachiavi: `auth login --client-file …`, `auth status`,
      `auth status --check`, `auth logout`; poi controllare che la sessione di `pynteracta`
-     funzioni ancora.
+     funzioni ancora; poi `pytest -m integration` con le variabili `DTM_IT_*`, che legge la
+     sessione nel portachiavi.
   2. Linux (server), `session_store = "file"`: `auth login --no-browser`, controllo dei permessi
      di cartella e file, rifiuto dopo `chmod 0644` sul file, `auth status --check` lanciato da
-     un timer; poi `pytest -m integration` con le variabili `DTM_IT_*`.
+     un timer.
   3. Login con un account senza accesso al progetto: uscita 5, nulla salvato.
   4. `auth status --check` dopo almeno 24 ore dal login e, se l'ente la prevede, dopo il periodo
      di riautenticazione.

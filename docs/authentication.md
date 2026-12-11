@@ -8,6 +8,31 @@ or the default credentials of the environment.
 Each [profile](configuration.md) has its own session. Signing in once is enough: the session is
 kept and renewed by itself until it is revoked or expires.
 
+## Why an OAuth client is needed
+
+In an OAuth sign-in Google always wants to know which application asks for access, not only
+which person. The application is identified by an OAuth client: `google_client_id` is its public
+name, the client secret its password.
+
+- **At sign-in**, the consent address carries the client id. Google shows the consent page of
+  that client, with your organisation's name, and applies the rules your Google Workspace
+  administrator set for it: whether it is trusted and which scopes it may ask for.
+- **When the authorization code is exchanged**, the tool presents the client id and secret to
+  get the tokens.
+- **At every renewal**, the session belongs to the client that obtained it: renewing it needs the
+  same client id and secret, otherwise Google refuses. This is why a saved session works only
+  with its client, and why the login checks that the file given with `--client-file` belongs to
+  the client of the profile.
+
+`pynteracta-dtm` is an unofficial project and has no OAuth client of its own to hand out. Each
+organisation uses its own, created in its own Google Cloud project and approved by its own
+administrator. The client id is not a secret and lives in the profile; the client secret is kept
+only in the system keychain or in the session file with owner-only permissions. The same client
+can be shared with `pynteracta`, so one client approved by your organisation serves both tools.
+
+There is no fallback to `gcloud` credentials or to the default credentials of the environment: the
+session is always the one of the person who signed in, through the client of the organisation.
+
 ## Before you start
 
 You need, in the profile:
