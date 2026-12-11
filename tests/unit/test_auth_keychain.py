@@ -24,9 +24,14 @@ SESSION = StoredSession(refresh_token="RT-SECRET-example", email="user@example.c
 
 
 class UnknownKeyring(keyring.backend.KeyringBackend):
-    """Un backend di un modulo che ``pynteracta`` non accetta."""
+    """Un backend di un modulo che ``pynteracta`` non accetta.
+
+    Non è ``viable``: si imposta solo a mano, e ``keyring`` non deve sceglierlo da sé (vedi
+    ``RecordingKeyring`` nel conftest).
+    """
 
     priority = 1
+    viable = False
 
     def get_password(self, service, username):
         return None

@@ -45,9 +45,15 @@ class MemoryBackend:
 
 
 class RecordingKeyring(keyring.backend.KeyringBackend):
-    """Backend di ``keyring`` che registra ogni accesso e non conserva nulla."""
+    """Backend di ``keyring`` che registra ogni accesso e non conserva nulla.
+
+    Si imposta solo a mano (fixture ``recording_keyring``). Non è ``viable``: se ``keyring`` lo
+    trovasse da sé, accanto a quello del sistema sceglierebbe il backend a catena, che
+    ``pynteracta`` rifiuta, e i test di integrazione non vedrebbero il portachiavi.
+    """
 
     priority = 1
+    viable = False
 
     def __init__(self) -> None:
         super().__init__()

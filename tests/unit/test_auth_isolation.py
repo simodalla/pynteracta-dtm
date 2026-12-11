@@ -73,3 +73,21 @@ def test_status_check_without_simulation_is_blocked(config_file, resolve):
 def test_bigquery_through_requests_is_blocked():
     with pytest.raises(BigQueryError, match="NetworkAccessBlocked"):
         auth._probe_dataset(gf.PROJECT, gf.READ_DATASET, Credentials(token="fake-token"))
+
+
+@pytest.mark.criterio("03-C19")
+def test_test_keyrings_never_change_the_automatic_choice():
+    # I backend dei test si impostano solo a mano: se keyring li trovasse da sé, accanto a
+    # quello del sistema sceglierebbe il backend a catena, che pynteracta rifiuta, e i test di
+    # integrazione (la cui raccolta importa anche i moduli dei test unitari) non vedrebbero il
+    # portachiavi.
+    import keyring.backend  # noqa: PLC0415
+
+    # Per modulo: pytest può importare conftest e test con nomi di modulo suoi.
+    from_tests = [
+        type(ring).__name__
+        for ring in keyring.backend.get_all_keyring()
+        if not type(ring).__module__.startswith("keyring.")
+    ]
+
+    assert from_tests == []

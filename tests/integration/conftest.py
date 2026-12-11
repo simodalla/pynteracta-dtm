@@ -17,4 +17,20 @@ Variabili d'ambiente (senza, i test saltano). Non hanno il prefisso ``PYNTERACTA
 
 I test ricostruiscono il profilo in un file di configurazione temporaneo, perché la
 configurazione di chi li lancia è isolata; la sessione invece si legge dal portachiavi reale.
+Per questo qui l'isolamento lascia ``HOME`` com'è: su macOS il portachiavi dell'utente si
+trova a partire da ``HOME``, e con una cartella temporanea la sessione non si vedrebbe.
 """
+
+import os
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _isolated_config(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Come in ``tests/conftest.py``, ma senza spostare ``HOME``: serve al portachiavi reale."""
+    for name in [name for name in os.environ if name.startswith("PYNTERACTA_DTM_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
