@@ -264,6 +264,31 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      di riautenticazione.
 - Esito: da riportare qui e nella sezione "Verifica manuale" della spec, senza token, codici,
   secret né email.
+  - 2026-12-12, punto 1, macOS: `auth login --client-file …` dal browser riuscito; `auth status`
+    mostra sessione, account e data del login; `auth status --check` esce con 0. Secondo
+    `auth login` riuscito senza che il client secret venga chiesto. `auth logout` riuscito
+    ("Signed out of profile …"), poi `auth status` con sessione "no" e nessun problema. Dopo il
+    logout, `pynteracta auth status --check` sul profilo con lo stesso client OAuth e lo stesso
+    account esce con 0 ("check ok"): la sua sessione, precedente, non è stata toccata. Punto 1
+    completo.
+  - 2026-12-12, punto 2, Linux (server, wheel installato con `uv tool`), sessione su file: con
+    il file a `0644`, `auth status` esce con 0, sessione "unknown" e problema che nomina il file,
+    "permissions 0644" ed "expected 0600"; `auth status --check` esce con 3 con lo stesso
+    messaggio. Permessi rimessi a `0600`. Timer systemd utente con `auth status --check`
+    ogni ora: esecuzioni riuscite l'11 alle 20:38 (avvio manuale) e il 12 alle 09:00, circa
+    12 ore e mezza dopo il login, nessuna fallita. Con `Linger=no` il timer gira solo mentre
+    root è collegato: per la prova delle 24 ore va abilitato il linger. Linger abilitato
+    (`Linger=yes`) e timer riavviato. Punto 2 completo.
+  - 2026-12-12, punto 3, macOS: login con un account senza accesso al datamart, uscita 5 con
+    "BigQuery denied access to the dataset … of project …"; `auth status` dopo mostra sessione
+    "no": nulla salvato.
+  - 2026-12-11, punto 2: `auth login --no-browser` con il file del client riuscito; cartella
+    `drwx------` e file `-rw-------`, entrambi di root (visti anche da Claude con comandi di
+    sola lettura).
+  - 2026-12-11, punto 1, test di integrazione: riuscito (`1 passed`) su macOS, con la sessione
+    del profilo di prova nel portachiavi: rinnovo presso Google e lettura dei metadati del
+    dataset di lettura. Il primo tentativo aveva mostrato due difetti dei test, corretti in
+    573ab74: backend finti di `keyring` scelti da soli e `HOME` spostata.
 
 ### [ ] T15 – Chiusura: PRD, `CLAUDE.md` e documenti
 
