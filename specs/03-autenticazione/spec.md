@@ -1,6 +1,6 @@
 # 03 – Autenticazione
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_03_autenticazione`
 Requisiti del PRD: RF-002, RF-003, RF-004, RF-005; toccati RF-014, RF-023, RF-023a, RNF-001,
 RNF-002, RNF-003, RNF-007, RNF-009, RNF-011, RNF-012; questioni aperte "Scope OAuth" e "Durata
@@ -95,7 +95,8 @@ decide solo il profilo.
    riportato da Google) e prosegue dal passo 4 del login dal browser.
 
 Un indirizzo che non supera i controlli fa fallire il login, senza richieste a Google e senza
-riportare il testo incollato.
+riportare il testo incollato. Il tempo massimo di attesa (`--timeout`, predefinito 300 secondi)
+vale solo per il ritorno dal browser: insieme a `--no-browser` è un errore d'uso (uscita 2).
 
 ### Custodia nel portachiavi
 
@@ -135,9 +136,11 @@ Con `--output json` lo stato è un documento JSON con gli stessi campi.
 
 ### Chiusura
 
-`pynteracta-dtm auth logout` toglie la sessione del profilo da dove è custodita, senza rete. Il
-client secret resta, così il login successivo non lo chiede di nuovo; `--forget-client-secret`
-toglie anche quello. Nel portachiavi il secret sta in una voce per client OAuth, condivisa dai
+`pynteracta-dtm auth logout` toglie la sessione del profilo da dove è custodita, senza rete,
+anche quando il suo contenuto non è valido e lo stato invita a rifare il login. Il client secret
+resta, così il login successivo non lo chiede di nuovo; `--forget-client-secret` toglie anche
+quello. Con la custodia su file toglie il file, purché sia dello stesso client: un file di un
+altro client, o scritto in un formato di un'altra versione, resta; uno illeggibile si elimina. Nel portachiavi il secret sta in una voce per client OAuth, condivisa dai
 profili che usano lo stesso client: se un altro profilo del file usa lo stesso client con il
 portachiavi, il secret resta e il comando dice quali profili lo usano.
 
@@ -156,7 +159,10 @@ dall'ente), lo strumento:
 
 - solleva dalla libreria un'eccezione dedicata alla sessione;
 - nella CLI stampa che la sessione del profilo non è valida e va rifatto il login, con il comando
-  `pynteracta-dtm auth login` (più `--profile` se il profilo non è quello corrente), ed esce con 4.
+  `pynteracta-dtm auth login` ed esce con 4. Il comando agisce sulla stessa configurazione di
+  quello fallito: ha `--profile` se il profilo non è quello corrente, `--config-file` se il file
+  non è quello che si userebbe senza l'opzione, e le opzioni del profilo date sulla riga di
+  comando.
 
 Non c'è ripiego su altre credenziali: né quelle di `gcloud`, né le credenziali predefinite
 dell'ambiente, né un'altra sessione.
@@ -253,7 +259,10 @@ In inglese, con valori finti e riconoscibili (RNF-003):
   modificati a mano → rifiuto, uscita 3 (03-C09).
 - `session_dir` è un file e non una cartella, o non si può creare → uscita 3 (03-C09).
 - Contenuto del file della sessione o della voce del portachiavi non leggibile → la sessione
-  risulta assente: lo stato lo dice, i comandi che la usano escono con 4 (03-C11, 03-C14).
+  risulta assente: lo stato lo dice, i comandi che la usano escono con 4 (03-C11, 03-C14);
+  `logout` la toglie comunque (03-C13).
+- File della sessione scritto da una versione con un altro formato → la sessione risulta assente;
+  `logout --forget-client-secret` non lo elimina (03-C13).
 - Sessione revocata da `pynteracta` (stesso client, stesso account) o dall'amministratore →
   `invalid_grant` al rinnovo, uscita 4 con invito al login (03-C12, 03-C14).
 - Riautenticazione periodica imposta dalle politiche dell'ente → Google rifiuta il rinnovo, uscita
@@ -341,6 +350,7 @@ manuale.
 | Un login riuscito sostituisce la sessione senza chiedere; un login fallito non la tocca | Conferma prima di sostituire | Nessun passo interattivo in più; la sessione buona non si perde per un tentativo fallito |
 | `structlog` entra ora: log su stderr, `WARNING`, `--log-level` e `PYNTERACTA_DTM_LOG_LEVEL` | Log silenziati | `pynteracta` scrive log con `structlog` che, senza configurazione, finirebbero sullo standard output e romperebbero l'uscita JSON; serve comunque per RNF-007 |
 | `--forget-client-secret` lascia il secret del portachiavi se un altro profilo usa lo stesso client OAuth (emersa in revisione, dopo l'approvazione) | Toglierlo comunque; una voce del secret per profilo | La voce del secret è per client, come in `pynteracta`: toglierla chiuderebbe in silenzio le sessioni degli altri profili. Una voce per profilo richiederebbe di aggirare le funzioni pubbliche di `pynteracta` (RNF-012) |
+| Correzioni della seconda revisione (emerse dopo l'approvazione): invito al login con `--config-file` e le opzioni del profilo date; `logout` che toglie anche una sessione non valida; `--timeout` rifiutato con `--no-browser`; file di un altro formato lasciato da `--forget-client-secret` | Invito con il solo `--profile`; sessione non valida lasciata; `--timeout` ignorato in silenzio; file illeggibile sempre eliminato | Il comando suggerito deve funzionare così com'è; lo stato invita a rifare il login, ma la chiusura deve poter togliere la voce; un'opzione senza effetto inganna chi scrive i timer; un file di una versione più recente contiene una sessione valida |
 | Prova di durata (punto 4 della verifica manuale) rinviata come debito dopo la chiusura (decisa durante T14, dopo l'approvazione) | Tenere aperta la spec per almeno 24 ore | Non copre criteri: l'uscita 4 su sessione decaduta è provata dai test (03-C14); risponde solo alla questione aperta del PRD, che resta aperta fino all'esito |
 | Nessun ADR | ADR per lo scope o per RF-004 | Le sezioni del PRD toccate sono ancora da confermare: la spec le conferma precisandole, come la spec 02 con RF-001 |
 

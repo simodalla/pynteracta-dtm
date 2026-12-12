@@ -93,7 +93,8 @@ migrare.
 ```
 
 - `session` è `null` dopo un `logout` senza `--forget-client-secret`: il client resta.
-- `logout --forget-client-secret` elimina il file.
+- `logout --forget-client-secret` elimina il file se è dello stesso client, o se è illeggibile;
+  lo lascia se è di un altro client o ha un `format` diverso (seconda revisione).
 - Un file illeggibile (non JSON, `format` sconosciuto, campi mancanti) vale come sessione
   assente.
 - Se `client_id` è diverso da `google_client_id` del profilo, il secret custodito non vale per
@@ -189,14 +190,16 @@ logout(resolved, *, revoke=False, forget_client_secret=False)
   store = open_store(resolved)                            # permessi sbagliati → ConfigurationError (3)
   revoke: google_session.revoke_session (keychain) / google_oauth.revoke + delete (file)
           fallimento della revoca: sessione già tolta, poi BigQueryError (5) con "revocation may not have happened"
-  altrimenti: store.delete_session()                      # nessuna rete
+  altrimenti: store.delete_session()                      # nessuna rete; anche una sessione non valida
   forget_client_secret: store.delete_client_secret()
 ```
 
 CLI: ogni comando di `auth` gira in `auth_errors(state)`. Per `AuthenticationError` il messaggio
-aggiunge `Run 'pynteracta-dtm auth login'.` e, quando il profilo è stato scelto da `--profile` o da
-`PYNTERACTA_DTM_PROFILE` ed è diverso da `current_profile`, aggiunge `--profile <nome>` prima di
-`auth`. `status` usa `config_errors()` solo per la risoluzione del profilo: il resto dei problemi
+aggiunge `Run 'pynteracta-dtm auth login'.` (non in `auth login`), con le opzioni che servono a
+ritrovare la stessa configurazione (`login_command`, seconda revisione): `--config-file` se il
+file è diverso da quello che si userebbe senza l'opzione; `--profile <nome>` se, senza l'opzione,
+il profilo sarebbe un altro (`PYNTERACTA_DTM_PROFILE`, poi `current_profile`); le opzioni del
+profilo date sulla riga di comando. I valori sono tra apici quando serve. `status` usa `config_errors()` solo per la risoluzione del profilo: il resto dei problemi
 finisce nel risultato, non nel codice di uscita. Con `--check` il codice viene da `CheckResult`.
 
 ## Interfaccia
@@ -205,7 +208,7 @@ Comandi, con aiuto in inglese:
 
 | Comando | Opzioni | Uscita |
 |---|---|---|
-| `auth login` | `--client-file PATH`, `--replace-client-secret`, `--no-browser`, `--timeout SECONDS` (predefinito 300) | `Signed in as <account> on profile '<p>' (keychain: pynteracta-dtm / google-session:<p>).` oppure `(file: <path>)`; con il browser che non si apre, `Open this URL in a browser: …` su stderr |
+| `auth login` | `--client-file PATH`, `--replace-client-secret`, `--no-browser`, `--timeout SECONDS` (predefinito 300; con `--no-browser` errore d'uso, uscita 2) | `Signed in as <account> on profile '<p>' (keychain: pynteracta-dtm / google-session:<p>).` oppure `(file: <path>)`; con il browser che non si apre, `Open this URL in a browser: …` su stderr |
 | `auth status` | `--check` | table: righe Profile, Store, Location, Session, Account, Signed in at, Problem, Check; json: i campi di `SessionInfo`, con `check` `null` senza `--check` |
 | `auth logout` | `--revoke`, `--forget-client-secret` | `Signed out of profile '<p>'.` / `No session for profile '<p>'.`, più `Session revoked at Google.` e `Client secret removed.` quando serve |
 
