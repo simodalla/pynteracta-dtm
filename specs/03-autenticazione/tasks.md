@@ -294,7 +294,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
     dataset di lettura. Il primo tentativo aveva mostrato due difetti dei test, corretti in
     573ab74: backend finti di `keyring` scelti da soli e `HOME` spostata.
 
-### [ ] T15 – Chiusura: PRD, `CLAUDE.md` e documenti
+### [x] T15 – Chiusura: PRD, `CLAUDE.md` e documenti
 
 - Criteri: nessuno nuovo (requisiti nuovi della spec)
 - Dipende da: T13, T14
