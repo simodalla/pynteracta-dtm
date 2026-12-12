@@ -246,7 +246,7 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      `PYNTERACTA_DTM_LOG_LEVEL`), `README.md` e `docs/index.md`.
   4. `uv run mkdocs build --strict` verde.
 
-### [ ] T14 – Prove con Google e il datamart reali (manuale)
+### [x] T14 – Prove con Google e il datamart reali (manuale)
 
 - Criteri: verifica manuale della spec (punti 1–4)
 - Chi: maintainer
@@ -282,6 +282,10 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
   - 2026-12-12, punto 3, macOS: login con un account senza accesso al datamart, uscita 5 con
     "BigQuery denied access to the dataset … of project …"; `auth status` dopo mostra sessione
     "no": nulla salvato.
+  - Punto 4, durata della sessione: rinviato come debito, da verificare dopo la chiusura della
+    spec. Il timer del server, con il linger abilitato, continua a lanciare `auth status --check`
+    ogni ora; il controllo riuscito più lontano dal login finora è a circa 12 ore e mezza.
+    L'esito va riportato nella questione aperta del PRD sulla durata della sessione.
   - 2026-12-11, punto 2: `auth login --no-browser` con il file del client riuscito; cartella
     `drwx------` e file `-rw-------`, entrambi di root (visti anche da Claude con comandi di
     sola lettura).
@@ -302,7 +306,8 @@ fallire. Ogni test porta `@pytest.mark.criterio("<id>")` del criterio che dimost
      - RF-005 confermato;
      - aggiunti RF-023b (codici 4 e 5) e RF-025 (log);
      - §5 con `google-cloud-bigquery`;
-     - chiusa la questione "Scope OAuth"; esito della prova di durata nella questione aperta;
+     - chiusa la questione "Scope OAuth"; la questione sulla durata della sessione resta aperta,
+       con l'esito parziale (circa 12 ore e mezza) e il rinvio della prova di 24 ore (T14);
      - riga nella storia del documento.
   2. `CLAUDE.md`, sezione Stack: `pynteracta`, `google-cloud-bigquery`, `google-auth` e
      `structlog` sono entrati con la spec 03; resta `pydantic-settings`.

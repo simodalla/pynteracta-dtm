@@ -341,6 +341,7 @@ manuale.
 | Un login riuscito sostituisce la sessione senza chiedere; un login fallito non la tocca | Conferma prima di sostituire | Nessun passo interattivo in più; la sessione buona non si perde per un tentativo fallito |
 | `structlog` entra ora: log su stderr, `WARNING`, `--log-level` e `PYNTERACTA_DTM_LOG_LEVEL` | Log silenziati | `pynteracta` scrive log con `structlog` che, senza configurazione, finirebbero sullo standard output e romperebbero l'uscita JSON; serve comunque per RNF-007 |
 | `--forget-client-secret` lascia il secret del portachiavi se un altro profilo usa lo stesso client OAuth (emersa in revisione, dopo l'approvazione) | Toglierlo comunque; una voce del secret per profilo | La voce del secret è per client, come in `pynteracta`: toglierla chiuderebbe in silenzio le sessioni degli altri profili. Una voce per profilo richiederebbe di aggirare le funzioni pubbliche di `pynteracta` (RNF-012) |
+| Prova di durata (punto 4 della verifica manuale) rinviata come debito dopo la chiusura (decisa durante T14, dopo l'approvazione) | Tenere aperta la spec per almeno 24 ore | Non copre criteri: l'uscita 4 su sessione decaduta è provata dai test (03-C14); risponde solo alla questione aperta del PRD, che resta aperta fino all'esito |
 | Nessun ADR | ADR per lo scope o per RF-004 | Le sezioni del PRD toccate sono ancora da confermare: la spec le conferma precisandole, come la spec 02 con RF-001 |
 
 ## Verifica manuale
@@ -360,6 +361,15 @@ portachiavi del sistema e dai permessi del progetto:
    decade, l'uscita è 4 con invito al login (questione aperta del PRD).
 
 Gli esiti si riportano qui, senza token, codici, secret né email.
+
+Esiti (dettagli in `tasks.md`, T14):
+
+- Punto 1, 2026-12-11 e 2026-12-12: riuscito, compreso il test di integrazione.
+- Punto 2, 2026-12-11 e 2026-12-12: riuscito sul server, con il pacchetto installato dal wheel;
+  timer con esecuzioni riuscite fino a circa 12 ore e mezza dopo il login.
+- Punto 3, 2026-12-12: riuscito, uscita 5 e nulla salvato.
+- Punto 4: rinviato come debito dopo la chiusura della spec. Il timer del server resta attivo; la
+  questione aperta del PRD sulla durata della sessione resta aperta finché non c'è l'esito.
 
 ## Domande aperte
 
