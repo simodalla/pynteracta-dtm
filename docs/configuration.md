@@ -103,6 +103,10 @@ pynteracta-dtm --profile example --output json config show
 
 - `--profile NAME` and `--config-file PATH`;
 - `--output table|json`: format of the commands that print data (default `table`);
+- `--log-level LEVEL`: level of the logs on standard error, one of `debug`, `info`, `warning`
+  (default), `error`, `critical`; without the option, the environment variable
+  `PYNTERACTA_DTM_LOG_LEVEL` sets it, and an invalid value there is a configuration error
+  (except for `--help`, which still works);
 - one option per profile key: `--project`, `--read-dataset`, `--custom-dataset`,
   `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
   `--content-dir`, `--pynteracta-profile`.
@@ -187,7 +191,9 @@ The real `show` output lists every key.
 | 0 | success |
 | 1 | `config get` of a key that is not set in the file |
 | 2 | usage error: unknown command or option, or an `--output` value other than `table` and `json` |
-| 3 | configuration error: unreadable TOML, unknown key, invalid value from any source, profile not found, profile already existing in `add-profile` |
+| 3 | configuration error: unreadable TOML, unknown key, invalid value from any source, profile not found, profile already existing in `add-profile`; unusable keychain or wrong permissions of the session file |
+| 4 | Google session missing, expired or revoked, or login failed; see [authentication](authentication.md#exit-codes) |
+| 5 | BigQuery error or network error towards Google or BigQuery |
 
 Error messages go to standard error and say what to fix: the file and, when known, the profile,
 the key, the environment variable or the option the wrong value comes from.

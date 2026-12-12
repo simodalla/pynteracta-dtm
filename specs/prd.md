@@ -54,7 +54,7 @@ Da confermare.
 ## 3. Requisiti funzionali
 
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
-02. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+02, e RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -72,13 +72,18 @@ Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintain
   con la provenienza di ogni valore (predefinito, file, variabile d'ambiente, opzione della CLI).
 - RF-002. Login Google dal browser, sulle postazioni: lo stesso flusso di `pynteracta` (PKCE,
   ritorno su loopback, client OAuth "Desktop" dell'ente) con lo scope necessario a BigQuery. La
-  sessione è distinta da quella di Interacta e sta nel portachiavi di sistema.
+  sessione è distinta da quella di Interacta e sta nel portachiavi di sistema. Il login chiede gli
+  scope `bigquery` ed `email`, controlla che siano concessi e prova la sessione su BigQuery prima
+  di salvarla; un login fallito non tocca la sessione precedente (spec 03).
 - RF-003. Login senza browser, sul server: lo strumento stampa l'indirizzo di consenso; la
   persona lo apre altrove e incolla nel terminale l'indirizzo a cui Google la rimanda. La sessione
   nasce sul server e sta in un file a permessi stretti, solo se il profilo lo chiede in modo
-  esplicito (RNF-002).
+  esplicito (RNF-002). Il login senza browser vale con tutte e due le custodie: dove sta la
+  sessione lo decide solo il profilo (spec 03).
 - RF-004. Stato e chiusura della sessione: mostrare con quale account si è collegati e se la
-  sessione è valida; chiuderla revocando il token e togliendolo da dove è salvato.
+  sessione è valida; chiuderla togliendola da dove è salvata, senza rete. La revoca presso Google
+  è un'opzione esplicita, perché fa decadere il consenso al client anche per altri strumenti e
+  postazioni (spec 03).
 - RF-005. Sessione scaduta o revocata: lo strumento la riconosce (compresa la scadenza imposta
   dalle politiche di riautenticazione dell'ente), lo dice con un messaggio che indica di rifare il
   login ed esce con un codice dedicato (RF-023). Nessun ripiego su altre credenziali.
@@ -143,6 +148,12 @@ Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintain
   che un timer possa fermare i comandi successivi e uno script esterno possa leggere l'esito.
 - RF-023a. Codici di uscita già fissati: 0 riuscita, 1 errore generico, 2 uso sbagliato della
   CLI, 3 errore di configurazione. I codici successivi di RF-023 non riusano questi (spec 02).
+- RF-023b. Codici di uscita dell'autenticazione e di BigQuery: 4 sessione assente, scaduta o
+  revocata, o login non riuscito; 5 errore di BigQuery o di rete. I codici successivi di RF-023
+  non riusano 0–5 (spec 03).
+- RF-025. Log della CLI sullo standard error, livello predefinito `WARNING`, con opzione globale
+  `--log-level` e variabile `PYNTERACTA_DTM_LOG_LEVEL`; lo standard output resta per i dati
+  (spec 03).
 
 ### Agente
 
@@ -207,7 +218,7 @@ Da confermare.
 
 | Sistema | Uso | Come si collega |
 |---|---|---|
-| BigQuery (datamart di Interacta) | metadati, query, creazione di viste e scrittura di tabelle nel dataset personalizzato | libreria client di Google per Python, con le credenziali dell'utente (la scelta della libreria si conferma nella prima spec) |
+| BigQuery (datamart di Interacta) | metadati, query, creazione di viste e scrittura di tabelle nel dataset personalizzato | libreria `google-cloud-bigquery`, con le credenziali dell'utente (scelta confermata con la spec 03) |
 | Google OAuth | login dell'utente e rinnovo della sessione | flusso di `pynteracta`, con il client OAuth "Desktop" fornito dall'ente |
 | Portachiavi di sistema | custodia della sessione sulle postazioni | tramite `pynteracta` |
 | Interacta | etichette dei campi, facoltative | libreria `pynteracta`, con un suo profilo |
@@ -259,11 +270,11 @@ Da confermare.
 
 Da chiudere prima o durante le prime spec.
 
-- Scope OAuth: il più stretto che consenta query e creazione di viste; da fissare nella spec
-  dell'autenticazione.
 - Durata reale della sessione: verificare con una prova di almeno 24 ore che il refresh token
   ottenuto con il client dell'ente non sia soggetto alla riautenticazione periodica prevista per
-  la console e gli strumenti di Google Cloud.
+  la console e gli strumenti di Google Cloud. Esito parziale della spec 03: sessione ancora valida
+  circa 12 ore e mezza dopo il login; la prova di 24 ore è rinviata come debito dopo la chiusura
+  della spec. Se la sessione decade, lo strumento esce con 4 e invita al login (RF-005, RF-023b).
 - Aggiornamento del datamart: orario del caricamento, momento fino a cui arrivano i dati e fuso
   delle colonne di data. Sono da chiedere a chi fornisce il datamart, e decidono a che ora ha
   senso pianificare i comandi.
@@ -285,3 +296,7 @@ Da chiudere prima o durante le prime spec.
 - 2026-12-09: spec 02 (profili e configurazione). Confermati RF-001, RF-014 e precisato RF-001
   con file, variabili, opzioni e predefiniti; aggiunti e confermati RF-001a (profilo risolto con
   la provenienza dei valori) e RF-023a (codici di uscita 0–3).
+- 2026-12-12: spec 03 (autenticazione). Confermati RF-002…RF-005, con le precisazioni su scope,
+  login senza browser e chiusura senza revoca; aggiunti e confermati RF-023b (codici di uscita 4 e
+  5) e RF-025 (log su standard error); §5 con `google-cloud-bigquery`. Chiusa la questione "Scope
+  OAuth" (`bigquery` ed `email`); la durata della sessione resta aperta, con un esito parziale.

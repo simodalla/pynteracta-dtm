@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Fixture dei test unitari che riguardano il portachiavi (spec 03).
+
+Ogni test parte con un portachiavi che non si può usare: ``keyring`` ha come backend quello
+``fail``, che ``pynteracta`` rifiuta. Così un test che dimentica di simulare il portachiavi non
+legge né scrive mai quello vero di chi lancia i test. I test che servono un portachiavi usano
+``memory_keychain``.
+"""
+
+from __future__ import annotations
+
+import webbrowser
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import google_fakes
+import httpx
+import keyring
+import keyring.backend
+import keyring.backends.fail
+import pytest
+import respx
+from pynteracta import keychain as pynteracta_keychain
+from pynteracta.keychain import Keychain
+
+from pynteracta_dtm.config import ResolvedProfile, resolve_profile
+
+
+class MemoryBackend:
+    """Backend di ``keyring`` in memoria: voci per ``(servizio, voce)``."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.entries.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.entries[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        self.entries.pop((service, username), None)
+
+
+class RecordingKeyring(keyring.backend.KeyringBackend):
+    """Backend di ``keyring`` che registra ogni accesso e non conserva nulla.
+
+    Si imposta solo a mano (fixture ``recording_keyring``). Non è ``viable``: se ``keyring`` lo
+    trovasse da sé, accanto a quello del sistema sceglierebbe il backend a catena, che
+    ``pynteracta`` rifiuta, e i test di integrazione non vedrebbero il portachiavi.
+    """
+
+    priority = 1
+    viable = False
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[str] = []
+
+    def get_password(self, service: str, username: str) -> str | None:
+        self.calls.append(f"get {service}")
+        return None
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.calls.append(f"set {service}")
+
+    def delete_password(self, service: str, username: str) -> None:
+        self.calls.append(f"delete {service}")
+
+
+@pytest.fixture(autouse=True)
+def _no_system_keychain() -> Iterator[None]:
+    """Mette ``keyring`` sul backend ``fail`` per la durata del test, poi ripristina."""
+    previous = keyring.get_keyring()
+    keyring.set_keyring(keyring.backends.fail.Keyring())
+    try:
+        yield
+    finally:
+        keyring.set_keyring(previous)
+
+
+@pytest.fixture
+def memory_keychain(monkeypatch: pytest.MonkeyPatch) -> MemoryBackend:
+    """Un portachiavi in memoria al posto di quello di sistema, per ogni servizio."""
+    backend = MemoryBackend()
+
+    def open_service_keychain(service: str, **_: object) -> Keychain:
+        return Keychain(backend, service)
+
+    monkeypatch.setattr(pynteracta_keychain, "open_service_keychain", open_service_keychain)
+    return backend
+
+
+@pytest.fixture
+def recording_keyring() -> RecordingKeyring:
+    """Un backend di ``keyring`` che registra gli accessi, al posto di quello ``fail``."""
+    backend = RecordingKeyring()
+    keyring.set_keyring(backend)
+    return backend
+
+
+# --- Google, browser e BigQuery simulati (spec 03) -------------------------------------------
+
+
+@pytest.fixture
+def google() -> Iterator[respx.MockRouter]:
+    """Gli endpoint OAuth di Google simulati; una richiesta non prevista fa fallire il test."""
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as router:
+        router.post(google_fakes.TOKEN_URL).mock(return_value=google_fakes.token_response())
+        router.get(google_fakes.USERINFO_URL).mock(return_value=google_fakes.userinfo_response())
+        router.post(google_fakes.REVOKE_URL).mock(return_value=httpx.Response(200))
+        yield router
+
+
+@pytest.fixture
+def browser(monkeypatch: pytest.MonkeyPatch) -> google_fakes.FakeBrowser:
+    """Il browser simulato: dà il consenso e segue il ritorno su loopback."""
+    fake = google_fakes.FakeBrowser()
+    monkeypatch.setattr(webbrowser, "open", fake)
+    return fake
+
+
+@dataclass
+class ProbeRecorder:
+    """Al posto della prova su BigQuery: registra le chiamate e solleva ``error`` se c'è."""
+
+    calls: list[tuple[str, str, str | None]] = field(default_factory=list)
+    error: Exception | None = None
+
+    def __call__(self, project: str, dataset: str, credentials: Any) -> None:
+        self.calls.append((project, dataset, credentials.token))
+        if self.error is not None:
+            raise self.error
+
+
+@pytest.fixture
+def bigquery_probe(monkeypatch: pytest.MonkeyPatch) -> ProbeRecorder:
+    """La prova sui metadati del dataset di lettura, sostituita."""
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    recorder = ProbeRecorder()
+    monkeypatch.setattr(auth, "_probe_dataset", recorder)
+    return recorder
+
+
+@dataclass
+class Fakes:
+    """Google, browser e prova su BigQuery simulati, insieme."""
+
+    google: respx.MockRouter
+    browser: google_fakes.FakeBrowser
+    probe: ProbeRecorder
+
+
+@pytest.fixture
+def fakes(
+    google: respx.MockRouter, browser: google_fakes.FakeBrowser, bigquery_probe: ProbeRecorder
+) -> Fakes:
+    """Le tre simulazioni del login, in un solo argomento."""
+    return Fakes(google=google, browser=browser, probe=bigquery_probe)
+
+
+@pytest.fixture
+def config_file(tmp_path: Path) -> Path:
+    """Un ``config.toml`` con i profili ``example`` (corrente) e ``other``, valori finti.
+
+    I due profili usano client OAuth diversi: il secret di uno non è anche dell'altro.
+    """
+    path = tmp_path / "config.toml"
+    profile = f'project = "{google_fakes.PROJECT}"\nread_dataset = "{google_fakes.READ_DATASET}"\n'
+    example = f'{profile}google_client_id = "{google_fakes.CLIENT_ID}"\n'
+    other = f'{profile}google_client_id = "{google_fakes.OTHER_CLIENT_ID}"\n'
+    text = f'current_profile = "example"\n\n[profiles.example]\n{example}\n'
+    path.write_text(f"{text}[profiles.other]\n{other}", encoding="utf-8")
+    return path
+
+
+@pytest.fixture(params=["keychain", "file"])
+def store_kind(request: pytest.FixtureRequest) -> str:
+    """Parametrizza un test sulle due custodie."""
+    return request.param
+
+
+@pytest.fixture
+def resolve(
+    request: pytest.FixtureRequest, config_file: Path, tmp_path: Path
+) -> Callable[..., ResolvedProfile]:
+    """Risolve un profilo del ``config_file``, con la custodia di ``store_kind`` se usato.
+
+    Con la custodia nel portachiavi attiva ``memory_keychain``; con quella su file usa la
+    cartella ``tmp_path/sessions``.
+    """
+    kind = (
+        request.getfixturevalue("store_kind")
+        if "store_kind" in request.fixturenames
+        else ("keychain")
+    )
+    if kind == "keychain":
+        request.getfixturevalue("memory_keychain")
+
+    def _resolve(profile: str = "example", **overrides: object) -> ResolvedProfile:
+        if kind == "file":
+            overrides = {
+                "session_store": "file",
+                "session_dir": str(tmp_path / "sessions"),
+                **overrides,
+            }
+        return resolve_profile(profile, config_file=config_file, overrides=overrides)
+
+    return _resolve

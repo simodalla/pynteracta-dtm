@@ -106,3 +106,49 @@ def test_configuration_examples_use_only_fake_values():
 
     assert values
     assert [value for value in values if not value.startswith("example")] == []
+
+
+AUTHENTICATION_PAGE = REPO_ROOT / "docs" / "authentication.md"
+# Valori negli esempi della pagina di autenticazione: profili, percorsi delle sessioni, account,
+# id del client, oltre a progetto e dataset.
+AUTH_EXAMPLE_VALUES = [
+    *EXAMPLE_VALUES,
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r'(?m)^\s*google_client_id\s*=\s*"([^"]+)"'),
+    re.compile(r"([\w.+-]+@[\w.-]+)"),
+]
+
+
+@pytest.mark.criterio("03-C18")
+@pytest.mark.parametrize("page", ["authentication/index.html", "api/auth/index.html"])
+def test_site_has_authentication_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("03-C18")
+def test_api_page_documents_the_authentication_module(site):
+    html = (site / "api" / "auth" / "index.html").read_text(encoding="utf-8")
+
+    for name in ("login", "session_status", "bigquery_client", "AuthenticationError"):
+        assert name in html
+
+
+@pytest.mark.criterio("03-C18")
+def test_authentication_examples_use_only_fake_values():
+    blocks = FENCE.findall(AUTHENTICATION_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in AUTH_EXAMPLE_VALUES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    fake = ("example", "000000000000-example.apps.googleusercontent.com", "user@example.com")
+    assert [value for value in values if not value.startswith(fake)] == []
+
+
+@pytest.mark.criterio("03-C18")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_the_login(page):
+    assert "auth login" in (REPO_ROOT / page).read_text(encoding="utf-8")

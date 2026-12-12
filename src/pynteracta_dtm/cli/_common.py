@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shlex
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -15,13 +17,31 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from pynteracta_dtm.config import ResolvedProfile, resolve_profile
-from pynteracta_dtm.exceptions import ConfigurationError
+from pynteracta_dtm.config import (
+    PROFILE_ENV,
+    ResolvedProfile,
+    config_file_path,
+    load_config,
+    resolve_profile,
+)
+from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 EXIT_SUCCESS = 0
 EXIT_GENERIC = 1
 EXIT_USAGE = 2  # errore d'uso: lo produce Typer (comando, opzione o valore non previsti)
 EXIT_CONFIG = 3
+EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
+EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
+
+
+class LogLevel(StrEnum):
+    """Livello dei log della CLI, dall'opzione globale ``--log-level``."""
+
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
 
 
 class OutputFormat(StrEnum):
@@ -74,6 +94,49 @@ def config_errors() -> Generator[None]:
         yield
     except ConfigurationError as exc:
         raise fail(str(exc), EXIT_CONFIG) from None
+
+
+def login_command(state: CliState) -> str:
+    """Il comando per rifare il login sulla stessa configurazione del comando fallito.
+
+    Ripete ``--config-file`` se il file è diverso da quello che si userebbe senza l'opzione,
+    ``--profile`` se senza l'opzione il profilo cambia (viene da ``PYNTERACTA_DTM_PROFILE``,
+    poi dal file) e gli override del profilo dati sulla riga di comando.
+    """
+    parts = ["pynteracta-dtm"]
+    if state.config_file is not None and config_file_path(state.config_file) != config_file_path():
+        parts += ["--config-file", shlex.quote(str(state.config_file))]
+    try:
+        current: str | None = load_config(state.config_file).current_profile
+    except ConfigurationError:
+        current = None
+    default = os.environ.get(PROFILE_ENV, "").strip() or current
+    chosen = state.profile or default
+    if chosen and chosen != default:
+        parts += ["--profile", shlex.quote(chosen)]
+    for name, value in state.overrides().items():
+        parts += [f"--{name.replace('_', '-')}", shlex.quote(value)]
+    return " ".join([*parts, "auth", "login"])
+
+
+@contextmanager
+def auth_errors(state: CliState, *, login_hint: bool = True) -> Generator[None]:
+    """Traduce gli errori dell'autenticazione e di BigQuery nei codici di uscita 3, 4 e 5.
+
+    Per un errore di sessione il messaggio aggiunge il comando per rifare il login, salvo
+    ``login_hint=False``: lo usa ``auth login``, dove il comando è quello appena lanciato.
+    """
+    try:
+        yield
+    except ConfigurationError as exc:
+        raise fail(str(exc), EXIT_CONFIG) from None
+    except AuthenticationError as exc:
+        if not login_hint:
+            raise fail(str(exc), EXIT_AUTH) from None
+        message = str(exc).rstrip(".")
+        raise fail(f"{message}. Run '{login_command(state)}'.", EXIT_AUTH) from None
+    except BigQueryError as exc:
+        raise fail(str(exc), EXIT_BIGQUERY) from None
 
 
 def print_json(data: Any) -> None:

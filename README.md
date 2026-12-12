@@ -11,10 +11,15 @@ for the Interacta REST API.
 
 ## Status
 
-Early stage. The current version provides the `pynteracta-dtm` command with `--version`, `--help`
-and the `config` commands, which manage configuration profiles (BigQuery project, datasets, OAuth
-client, cap on the bytes billed); see the
-[configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/). The planned
+Early stage. The current version provides the `pynteracta-dtm` command with `--version`, `--help`,
+the `config` commands, which manage configuration profiles (BigQuery project, datasets, OAuth
+client, cap on the bytes billed), and the `auth` commands: `auth login` signs in to Google with
+your organisation's OAuth client and keeps the session in the system keychain (on a server, in a
+file with strict permissions if the profile asks for it), `auth status` and `auth logout` check
+and close it. From Python, the library gives an authenticated BigQuery client for a profile. See
+the
+[configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/) and the
+[authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/). The planned
 features — browsing the datamart, read-only
 queries with a cap on the bytes billed, custom views kept as SQL files, exports — arrive one at a
 time.
