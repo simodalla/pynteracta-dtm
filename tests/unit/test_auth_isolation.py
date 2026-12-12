@@ -81,13 +81,18 @@ def test_test_keyrings_never_change_the_automatic_choice():
     # quello del sistema sceglierebbe il backend a catena, che pynteracta rifiuta, e i test di
     # integrazione (la cui raccolta importa anche i moduli dei test unitari) non vedrebbero il
     # portachiavi.
+    import inspect  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
     import keyring.backend  # noqa: PLC0415
 
-    # Per modulo: pytest può importare conftest e test con nomi di modulo suoi.
+    # Per file, non per nome di modulo: pytest importa conftest e test con nomi suoi, e i
+    # backend di altri pacchetti installati (per esempio keyrings.alt) non riguardano i test.
+    tests_dir = Path(__file__).resolve().parents[1]
     from_tests = [
         type(ring).__name__
         for ring in keyring.backend.get_all_keyring()
-        if not type(ring).__module__.startswith("keyring.")
+        if Path(inspect.getfile(type(ring))).resolve().is_relative_to(tests_dir)
     ]
 
     assert from_tests == []

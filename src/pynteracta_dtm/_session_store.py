@@ -273,9 +273,9 @@ class FileStore:
         self._write(data)
 
     def delete_session(self) -> bool:
-        """Toglie la sessione e lascia il client; ``True`` se c'era."""
+        """Toglie la sessione, anche se non valida, e lascia il client; ``True`` se c'era."""
         data = self._read()
-        if data is None or _session_from(data.get("session")) is None:
+        if data is None or data.get("session") is None:
             return False
         data["session"] = None
         self._write(data)
@@ -292,17 +292,27 @@ class FileStore:
     def delete_client_secret(self, client_id: str) -> bool:
         """Elimina il file, con sessione e client, se è di ``client_id``; ``True`` se c'era.
 
-        Un file di un altro client resta. Un file illeggibile, di cui non si sa il client, si
-        elimina: non serve a nessun profilo.
+        Un file di un altro client resta, e così uno in un formato di un'altra versione. Un file
+        illeggibile, di cui non si sa il client, si elimina: non serve a nessun profilo.
         """
         self._check()
         if not self._path.exists():
             return False
         data = self._read()
+        if data is None and self._other_format():
+            return False
         if data is not None and data["client_id"] != client_id:
             return False
         self._path.unlink()
         return True
+
+    def _other_format(self) -> bool:
+        """Il file è un oggetto JSON con un ``format`` diverso da quello di questa versione."""
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return isinstance(raw, dict) and "format" in raw and bool(raw["format"] != FILE_FORMAT)
 
     def renew(self, transport: HttpTransport, client_id: str) -> GoogleTokens:
         """Un access token nuovo dalla sessione (una richiesta, nessun nuovo tentativo).
@@ -342,6 +352,8 @@ class FileStore:
 
         Raises:
             AuthenticationError, BigQueryError: la revoca è fallita; la sessione è già tolta.
+            ConfigurationError: il file non si può aggiornare; se anche la revoca è fallita, il
+                messaggio lo dice.
         """
         session = self.read_session()
         if session is None:
@@ -349,8 +361,16 @@ class FileStore:
         try:
             with translate_errors():
                 google_oauth.revoke(transport, session.refresh_token, hints=HINTS)
-        finally:
-            self.delete_session()
+        except (AuthenticationError, BigQueryError) as failure:
+            try:
+                self.delete_session()
+            except ConfigurationError as exc:
+                # Non si nasconde la revoca fallita dietro l'errore della custodia.
+                raise ConfigurationError(
+                    f"{exc}; the revocation at Google may not have happened either: {failure}"
+                ) from None
+            raise
+        self.delete_session()
         return True
 
 
@@ -453,10 +473,13 @@ def open_store(resolved: ResolvedProfile) -> KeychainStore | FileStore:
     """La custodia indicata da ``session_store`` del profilo.
 
     Raises:
-        ConfigurationError: portachiavi non utilizzabile, oppure custodia su file su Windows.
+        ConfigurationError: portachiavi non utilizzabile, custodia su file su Windows o senza
+            ``session_dir``.
     """
     settings = resolved.settings
     if settings.session_store == "file":
-        assert settings.session_dir is not None  # garantito dalle regole del profilo
+        # Le regole del profilo lo garantiscono già; il controllo resta anche con ``python -O``.
+        if settings.session_dir is None:
+            raise ConfigurationError("session_store = 'file' needs session_dir in the profile")
         return FileStore(settings.session_dir, resolved.name)
     return KeychainStore(resolved.name)

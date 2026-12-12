@@ -162,7 +162,7 @@ class LogoutResult:
 
     Attributes:
         profile: nome del profilo.
-        removed: la sessione c'era ed è stata tolta.
+        removed: la sessione c'era, anche non valida, ed è stata tolta.
         revoked: Google ha revocato la sessione.
         client_secret_removed: il client secret custodito è stato tolto.
         client_secret_shared_with: altri profili che usano lo stesso client OAuth con il
@@ -560,6 +560,7 @@ def session_status(resolved: ResolvedProfile, *, check: bool = False) -> Session
     try:
         store = open_store(resolved)
         session = store.read_session()
+        problem = store.content_problem() if session is None else None
     except ConfigurationError as exc:
         if check:
             raise
@@ -577,7 +578,7 @@ def session_status(resolved: ResolvedProfile, *, check: bool = False) -> Session
         session=session is not None,
         account=session.email if session is not None else None,
         login_at=(session.login_at or None) if session is not None else None,
-        problem=store.content_problem() if session is None else None,
+        problem=problem,
         check=_check(resolved) if check else None,
     )
 
@@ -624,17 +625,19 @@ def logout(
     """
     client_id: str | None = resolved.require("google_client_id") if forget_client_secret else None
     store = open_store(resolved)
-    removed = store.read_session() is not None
+    valid = store.read_session() is not None
+    removed = valid
     revoked = False
     failure: str | None = None
-    if revoke and removed:
+    if revoke and valid:
         try:
             with _transport() as transport:
                 revoked = store.revoke(transport)
         except (AuthenticationError, BigQueryError) as exc:
             failure = str(exc)
-    elif removed:
-        store.delete_session()
+    else:
+        # Anche una sessione non valida si toglie: senza refresh token non c'è nulla da revocare.
+        removed = store.delete_session()
     shared_with: tuple[str, ...] = ()
     if client_id is not None and store.kind == "keychain":
         shared_with = _profiles_sharing_secret(resolved, client_id)

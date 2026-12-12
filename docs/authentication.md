@@ -82,7 +82,8 @@ the address on standard error. After the consent it:
    profile.
 
 If any step fails, nothing is saved and the previous session, if any, stays as it was. The
-command waits for the consent for 300 seconds; `--timeout SECONDS` changes it.
+command waits for the consent for 300 seconds; `--timeout SECONDS` changes it. The option does
+not apply to `--no-browser`, which waits for you to paste the address.
 
 For a profile other than the current one:
 
@@ -197,7 +198,8 @@ secret stays, so the next login does not ask for it; `--forget-client-secret` re
 In the keychain the secret is stored once per OAuth client, so profiles with the same
 `google_client_id` share it: if another profile uses the same client with the keychain, the
 secret is kept and the command names that profile.
-Without a session, `logout` says so and exits with 0.
+A session that `auth status` reports as not valid is removed too. Without a session, `logout`
+says so and exits with 0.
 
 ```bash
 pynteracta-dtm auth logout --revoke

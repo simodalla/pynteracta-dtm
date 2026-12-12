@@ -16,6 +16,16 @@ from pynteracta_dtm.config import resolve_profile
 from pynteracta_dtm.exceptions import BigQueryError, ConfigurationError
 
 
+@pytest.fixture(autouse=True)
+def _config_file_in_use(config_file, monkeypatch):
+    """Il file dei profili di prova è quello in uso anche senza ``--config-file``.
+
+    Così l'invito al login, che ripete ``--config-file`` solo per un file diverso da quello in
+    uso, resta ``pynteracta-dtm auth login`` nei test che passano l'opzione.
+    """
+    monkeypatch.setenv("PYNTERACTA_DTM_CONFIG_FILE", str(config_file))
+
+
 def _stored(resolve, profile="example"):
     store = _session_store.open_store(resolve(profile))
     store.save(
@@ -555,3 +565,99 @@ def test_check_closes_the_http_session_and_the_bigquery_client(resolve, google, 
     assert info.check.ok is True
     assert "bigquery" in closed
     assert "requests" in closed
+
+
+@pytest.mark.criterio("03-C14")
+@pytest.mark.usefixtures("resolve", "google", "bigquery_probe")
+def test_cli_login_hint_repeats_the_config_file_and_the_profile_options(config_file, tmp_path):
+    # Il comando suggerito deve agire sulla stessa configurazione del comando fallito: file di
+    # configurazione e override del profilo dati sulla riga di comando si ripetono.
+    elsewhere = tmp_path / "elsewhere.toml"
+    elsewhere.write_text(config_file.read_text(encoding="utf-8"), encoding="utf-8")
+    sessions = tmp_path / "my sessions"
+
+    result = _cli(
+        elsewhere,
+        "--session-store",
+        "file",
+        "--session-dir",
+        str(sessions),
+        "auth",
+        "status",
+        "--check",
+    )
+
+    assert result.exit_code == EXIT_AUTH
+    hint = result.stderr.split("Run '", 1)[1].split("'.", 1)[0]
+    assert hint.startswith(f"pynteracta-dtm --config-file {elsewhere} ")
+    assert "--session-store file" in hint
+    assert f"--session-dir '{sessions}'" in hint
+    assert hint.endswith(" auth login")
+
+
+@pytest.mark.criterio("03-C14")
+@pytest.mark.usefixtures("resolve", "google", "bigquery_probe")
+def test_cli_login_hint_omits_the_config_file_when_it_is_the_one_in_use(config_file):
+    result = _cli(config_file, "auth", "status", "--check")
+
+    assert result.exit_code == EXIT_AUTH
+    assert "Run 'pynteracta-dtm auth login'" in result.stderr
+
+
+@pytest.mark.criterio("03-C13")
+def test_logout_removes_a_session_that_is_not_valid(resolve, store_kind, tmp_path, google):
+    # Lo stato invita a rifare il login; la chiusura deve comunque poter togliere la voce.
+    store = _stored(resolve)
+    if store_kind == "file":
+        path = tmp_path / "sessions" / "example.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["session"] = {"refresh_token": 42}
+        path.write_text(json.dumps(data), encoding="utf-8")
+    else:
+        store.keychain.set(store.entry, "not json")
+
+    result = auth.logout(resolve())
+    info = auth.session_status(resolve())
+
+    assert result.removed is True
+    assert info.session is False
+    assert info.problem is None
+    assert store.read_client_secret(gf.CLIENT_ID) == gf.CLIENT_SECRET
+    assert not google.calls
+
+
+@pytest.mark.criterio("03-C13")
+@pytest.mark.parametrize("store_kind", ["file"])
+def test_failed_revocation_is_reported_even_if_removing_the_file_fails(
+    resolve, store_kind, google, monkeypatch
+):
+    _stored(resolve)
+    google.post(gf.REVOKE_URL).mock(return_value=httpx.Response(500))
+
+    def refuse(self):
+        raise ConfigurationError("example.json: permissions 0644, expected 0600")
+
+    monkeypatch.setattr(_session_store.FileStore, "delete_session", refuse)
+
+    with pytest.raises(ConfigurationError) as raised:
+        auth.logout(resolve(), revoke=True)
+
+    assert "permissions 0644" in str(raised.value)
+    assert "revocation" in str(raised.value)
+
+
+@pytest.mark.criterio("03-C11")
+def test_status_reports_a_store_that_fails_while_explaining_the_content(
+    resolve, store_kind, monkeypatch
+):
+    store_class = _session_store.FileStore if store_kind == "file" else _session_store.KeychainStore
+
+    def broken(self):
+        raise ConfigurationError("the keychain is locked")
+
+    monkeypatch.setattr(store_class, "content_problem", broken)
+
+    info = auth.session_status(resolve())
+
+    assert info.session is None
+    assert info.problem == "the keychain is locked"

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -16,7 +17,13 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from pynteracta_dtm.config import PROFILE_ENV, ResolvedProfile, load_config, resolve_profile
+from pynteracta_dtm.config import (
+    PROFILE_ENV,
+    ResolvedProfile,
+    config_file_path,
+    load_config,
+    resolve_profile,
+)
 from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 EXIT_SUCCESS = 0
@@ -90,11 +97,15 @@ def config_errors() -> Generator[None]:
 
 
 def login_command(state: CliState) -> str:
-    """Il comando per rifare il login, con ``--profile`` se senza l'opzione il profilo cambia.
+    """Il comando per rifare il login sulla stessa configurazione del comando fallito.
 
-    Senza ``--profile`` il profilo viene da ``PYNTERACTA_DTM_PROFILE``, poi dal file: l'opzione
-    serve quando il profilo del comando fallito è diverso da quello.
+    Ripete ``--config-file`` se il file è diverso da quello che si userebbe senza l'opzione,
+    ``--profile`` se senza l'opzione il profilo cambia (viene da ``PYNTERACTA_DTM_PROFILE``,
+    poi dal file) e gli override del profilo dati sulla riga di comando.
     """
+    parts = ["pynteracta-dtm"]
+    if state.config_file is not None and config_file_path(state.config_file) != config_file_path():
+        parts += ["--config-file", shlex.quote(str(state.config_file))]
     try:
         current: str | None = load_config(state.config_file).current_profile
     except ConfigurationError:
@@ -102,8 +113,10 @@ def login_command(state: CliState) -> str:
     default = os.environ.get(PROFILE_ENV, "").strip() or current
     chosen = state.profile or default
     if chosen and chosen != default:
-        return f"pynteracta-dtm --profile {chosen} auth login"
-    return "pynteracta-dtm auth login"
+        parts += ["--profile", shlex.quote(chosen)]
+    for name, value in state.overrides().items():
+        parts += [f"--{name.replace('_', '-')}", shlex.quote(value)]
+    return " ".join([*parts, "auth", "login"])
 
 
 @contextmanager

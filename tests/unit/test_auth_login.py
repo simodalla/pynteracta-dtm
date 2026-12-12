@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 
 from pynteracta_dtm import _session_store, auth
 from pynteracta_dtm.cli import app
-from pynteracta_dtm.cli._common import EXIT_AUTH, EXIT_BIGQUERY, EXIT_CONFIG
+from pynteracta_dtm.cli._common import EXIT_AUTH, EXIT_BIGQUERY, EXIT_CONFIG, EXIT_USAGE
 from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
 
 
@@ -610,3 +610,13 @@ def test_cli_login_with_an_unusable_keychain_exits_3(config_file, google, browse
     assert "session_store" in result.stderr
     assert browser.urls == []
     assert not list(tmp_path.rglob("*.json"))
+
+
+@pytest.mark.criterio("03-C07")
+@pytest.mark.usefixtures("resolve", "google")
+def test_cli_timeout_is_refused_without_a_browser(config_file):
+    # Il tempo di attesa vale per il ritorno dal browser: senza browser si aspetta la persona.
+    result = _cli(config_file, "auth", "login", "--no-browser", "--timeout", "60")
+
+    assert result.exit_code == EXIT_USAGE
+    assert "--timeout" in result.stderr

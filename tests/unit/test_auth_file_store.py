@@ -245,3 +245,29 @@ def test_file_store_is_not_available_on_windows(tmp_path, monkeypatch):
 
     with pytest.raises(ConfigurationError, match="Windows"):
         FileStore(tmp_path, "example")
+
+
+@pytest.mark.criterio("03-C13")
+def test_forgetting_the_secret_keeps_a_file_of_another_format(tmp_path):
+    # Un file scritto da una versione con un altro formato non si legge, ma non è da buttare.
+    directory = tmp_path / "sessions"
+    directory.mkdir(mode=0o700)
+    path = directory / "example.json"
+    content = {"format": 2, "client_id": CLIENT_ID, "client_secret": SECRET, "session": None}
+    path.write_text(json.dumps(content), encoding="utf-8")
+    path.chmod(0o600)
+
+    assert FileStore(directory, "example").delete_client_secret(CLIENT_ID) is False
+    assert path.exists()
+
+
+@pytest.mark.criterio("03-C08")
+def test_file_store_without_session_dir_is_a_configuration_error():
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    resolved = SimpleNamespace(
+        name="example", settings=SimpleNamespace(session_store="file", session_dir=None)
+    )
+
+    with pytest.raises(ConfigurationError, match="session_dir"):
+        _session_store.open_store(resolved)

@@ -27,6 +27,8 @@ app = typer.Typer(
     help="Sign in to Google for BigQuery, check and close the session.", no_args_is_help=True
 )
 
+_DEFAULT_TIMEOUT = 300.0
+
 _NO_BROWSER_STEPS = (
     "To sign in without a browser on this machine:\n"
     "  1. open the URL below in a browser on another machine and give your consent;\n"
@@ -67,11 +69,21 @@ def login(
         ),
     ] = False,
     timeout: Annotated[
-        float,
-        typer.Option("--timeout", min=1, help="Seconds to wait for the consent in the browser."),
-    ] = 300.0,
+        float | None,
+        typer.Option(
+            "--timeout",
+            min=1,
+            help="Seconds to wait for the consent in the browser (default 300). Not with "
+            "--no-browser, which waits for the pasted URL.",
+        ),
+    ] = None,
 ) -> None:
     """Sign in to Google with the profile's OAuth client and save the session."""
+    if no_browser and timeout is not None:
+        raise typer.BadParameter(
+            "applies to the browser sign-in only, not with --no-browser",
+            param_hint="'--timeout'",
+        )
     state = get_state(ctx)
     with config_errors():
         resolved = state.resolve()
@@ -96,7 +108,7 @@ def login(
                 ask_client_secret=_ask_client_secret,
                 replace_client_secret=replace_client_secret,
                 on_auth_url=_show_auth_url,
-                timeout=timeout,
+                timeout=_DEFAULT_TIMEOUT if timeout is None else timeout,
             )
     account = result.account or "an unknown account"
     typer.echo(
