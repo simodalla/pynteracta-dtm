@@ -6,7 +6,9 @@ Requisiti del PRD: RF-006, RF-007, RF-008, RF-009; toccati RF-013 (solo tabella 
 RF-014, RF-023b, RNF-001, RNF-003, RNF-006, RNF-007, RNF-009, RNF-012
 Dipende da: spec 02 (chiusa): profilo con `read_dataset`, `custom_dataset`, `pynteracta_profile`,
 opzione globale `--output`; spec 03 (chiusa): credenziali e client BigQuery del profilo, eccezioni
-di sessione e di BigQuery, codici di uscita 4 e 5. Lascia pronto per la spec della lettura
+di sessione e di BigQuery, codici di uscita 4 e 5; spec 20 di `pynteracta` (da fare, rilascio
+≥ 0.21.0): facciata pubblica dei campi delle schermate del workflow nella definizione del post,
+necessaria alle etichette dei campi `wf` (RNF-012). Lascia pronto per la spec della lettura
 (RF-010…RF-013), che userà il catalogo per sapere quali oggetti e colonne esistono
 
 ## Scopo
@@ -254,6 +256,7 @@ Nessun id nuovo. Con il task di chiusura il PRD:
 | Vista per community riconosciuta dal nome `DATAMART_COMM<id>_POST_M`, community dal nome | Riconoscerla dalla presenza di colonne `id_`/`wf_`, community da un'opzione | L'id della community serve per le etichette e sta già nel nome; un errore d'uso è più chiaro di una mappa vuota |
 | Un campo per coppia origine e id, con le colonne per ruolo (valore, `_plain`, `_delta`) | Una riga per colonna | È il campo che interessa a chi scrive una vista; le colonne restano tutte visibili |
 | Etichette solo con `--labels`, per i campi del post e delle schermate di workflow | Solo i campi del post; etichette automatiche quando `pynteracta_profile` è impostato | Interacta si contatta solo quando serve; le schermate stanno nella stessa definizione del post, quindi non serve una chiamata in più |
+| Le etichette dei campi `wf` si leggono da una facciata pubblica di `pynteracta`, da aggiungere con una sua spec prima di questa parte | Convalidare da sé il DTO generato del `workflowDefinition` | Scelta del maintainer durante il piano: RNF-012 chiede l'interfaccia pubblica, e il DTO generato non ha una facciata stabile |
 | Se le etichette non arrivano, mappa senza etichette, avviso su stderr, uscita 0 | Uscita con i codici 3, 4, 5; nuovo codice dedicato a Interacta | Le etichette sono facoltative (RF-009): la mappa resta utile anche senza |
 | `catalog list` senza opzioni elenca tutti e due i dataset; un dataset configurato negato o assente fa uscire con 5, senza elenco parziale | Uscita parziale con avviso; solo il dataset di lettura per impostazione predefinita | Un elenco parziale si scambia facilmente per completo, soprattutto da un agente o da uno script |
 | `catalog schema` e `catalog fields` cercano nel dataset di lettura; `--dataset custom` per il personalizzato; mai in tutti e due | Predefinito sul personalizzato; ricerca in tutti e due | Le viste del datamart, comprese quelle per community, stanno nel dataset di lettura; nessuna ambiguità tra oggetti con lo stesso nome |
