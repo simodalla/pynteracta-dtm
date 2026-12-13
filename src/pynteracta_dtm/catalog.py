@@ -17,6 +17,7 @@ dataset, nomi degli oggetti e conteggi, mai etichette o dati (RNF-007).
 from __future__ import annotations
 
 import dataclasses
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -26,17 +27,25 @@ from google.cloud.bigquery import DatasetReference, SchemaField, TableReference
 
 from pynteracta_dtm import auth
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
-from pynteracta_dtm.exceptions import BigQueryError
+from pynteracta_dtm.exceptions import BigQueryError, ViewNameError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
+    "COMMUNITY_VIEW_PATTERN",
     "CatalogObject",
     "Column",
     "DatasetRole",
+    "Field",
+    "FieldColumns",
+    "FieldOrigin",
     "TableSchema",
+    "community_id",
     "list_objects",
+    "parse_columns",
     "table_schema",
     "to_json",
 ]
@@ -45,7 +54,18 @@ type DatasetRole = Literal["read", "custom"]
 """Il ruolo di un dataset nel profilo: ``read`` (``read_dataset``) o ``custom``
 (``custom_dataset``)."""
 
+type FieldOrigin = Literal["post", "workflow"]
+"""Da dove viene un campo: ``post`` (colonne ``id_``) o ``workflow`` (colonne ``wf_``, campi
+delle schermate del workflow)."""
+
 _ROLES: tuple[DatasetRole, ...] = ("read", "custom")
+_ORIGINS: dict[str, FieldOrigin] = {"id": "post", "wf": "workflow"}
+
+COMMUNITY_VIEW_PATTERN = re.compile(r"^DATAMART_COMM([0-9]+)_POST_M$")
+"""La forma del nome delle viste per community; il gruppo è l'id della community."""
+
+_FIELD = re.compile(r"^(id|wf)_([0-9]+)_(.+)$")
+_SUFFIXES = (("_plain", "plain"), ("_delta", "formatted"))
 
 _log = structlog.get_logger("pynteracta_dtm.catalog")
 
@@ -120,6 +140,48 @@ class TableSchema:
 
         visit(self.columns)
         return result
+
+
+@dataclass(frozen=True, slots=True)
+class FieldColumns:
+    """Le colonne di un campo, per ruolo.
+
+    Attributes:
+        value: la colonna del valore (``id_<n>_<nome>``).
+        plain: la variante di testo semplice (``…_plain``).
+        formatted: la variante di testo formattato (``…_delta``).
+    """
+
+    value: str | None = None
+    plain: str | None = None
+    formatted: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Field:
+    """Un campo di Interacta in una vista per community.
+
+    Attributes:
+        origin: ``post`` (colonne ``id_``) o ``workflow`` (colonne ``wf_``).
+        field_id: id del campo in Interacta.
+        column_label: il nome come compare nella colonna, senza prefisso e suffisso.
+        type: tipo di BigQuery della colonna del valore, o della prima variante.
+        multiple: la colonna è ripetuta (``REPEATED``): il campo ha più valori.
+        columns: le colonne del campo, per ruolo.
+        label: etichetta in Interacta, se chiesta e trovata.
+        interacta_type: tipo del campo in Interacta, se chiesto e trovato.
+        found: se il campo c'è nella definizione di Interacta; ``None`` senza etichette.
+    """
+
+    origin: FieldOrigin
+    field_id: int
+    column_label: str
+    type: str
+    multiple: bool
+    columns: FieldColumns
+    label: str | None = None
+    interacta_type: str | None = None
+    found: bool | None = None
 
 
 def to_json(obj: Any) -> dict[str, Any]:
@@ -265,3 +327,78 @@ def table_schema(
     )
     _log.info("catalog.schema_read", dataset=dataset, object=name, columns=len(schema.flat()))
     return schema
+
+
+def community_id(view: str) -> int:
+    """L'id della community dal nome di una vista per community.
+
+    Raises:
+        ViewNameError: il nome non ha la forma ``DATAMART_COMM<id>_POST_M``.
+    """
+    match = COMMUNITY_VIEW_PATTERN.fullmatch(view)
+    if match is None:
+        raise ViewNameError(
+            f"'{view}' is not a community view: expected a name like DATAMART_COMM<id>_POST_M"
+        )
+    return int(match.group(1))
+
+
+def _role(rest: str) -> tuple[str, str]:
+    """Ruolo della colonna e nome del campo, dal resto del nome dopo ``<origine>_<id>_``."""
+    for suffix, role in _SUFFIXES:
+        if rest.endswith(suffix) and len(rest) > len(suffix):
+            return role, rest[: -len(suffix)]
+    return "value", rest
+
+
+def parse_columns(columns: Sequence[Column]) -> tuple[list[Field], list[Column]]:
+    """Riconosce i campi di Interacta tra le colonne di primo livello di una vista.
+
+    Una colonna ``id_<n>_<nome>`` è un campo del post, ``wf_<n>_<nome>`` un campo delle schermate
+    del workflow; i suffissi ``_plain`` e ``_delta`` sono le varianti di testo semplice e
+    formattato. Le colonne dello stesso campo (origine e id) si raggruppano; una seconda colonna
+    con lo stesso ruolo resta tra le fisse, così nessuna colonna sparisce.
+
+    Returns:
+        I campi, prima quelli del post e poi quelli del workflow, per id; le colonne fisse,
+        nell'ordine dello schema.
+    """
+    groups: dict[tuple[FieldOrigin, int], dict[str, tuple[Column, str]]] = {}
+    fixed: list[Column] = []
+    for col in columns:
+        match = _FIELD.fullmatch(col.name)
+        if match is None:
+            fixed.append(col)
+            continue
+        key = (_ORIGINS[match.group(1)], int(match.group(2)))
+        role, name = _role(match.group(3))
+        roles = groups.setdefault(key, {})
+        if role in roles:
+            fixed.append(col)
+            continue
+        roles[role] = (col, name)
+
+    fields: list[Field] = []
+    for (origin, field_id), roles in groups.items():
+        main, name = roles.get("value") or next(iter(roles.values()))
+        fields.append(
+            Field(
+                origin=origin,
+                field_id=field_id,
+                column_label=name,
+                type=main.type,
+                multiple=main.mode == "REPEATED",
+                columns=FieldColumns(
+                    value=_name(roles, "value"),
+                    plain=_name(roles, "plain"),
+                    formatted=_name(roles, "formatted"),
+                ),
+            )
+        )
+    fields.sort(key=lambda f: (f.origin != "post", f.field_id))
+    return fields, fixed
+
+
+def _name(roles: dict[str, tuple[Column, str]], role: str) -> str | None:
+    entry = roles.get(role)
+    return None if entry is None else entry[0].name

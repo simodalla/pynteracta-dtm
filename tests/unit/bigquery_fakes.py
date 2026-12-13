@@ -21,7 +21,8 @@ from google.cloud.bigquery.table import Table, TableListItem
 PROJECT = "example-project"
 READ_DATASET = "example_read"
 CUSTOM_DATASET = "example_custom"
-COMMUNITY_VIEW = "DATAMART_COMM1234_POST_M"
+COMMUNITY_ID = 1234
+COMMUNITY_VIEW = f"DATAMART_COMM{COMMUNITY_ID}_POST_M"
 CREATED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 METADATA_METHODS = frozenset({"list_tables", "get_table", "close"})

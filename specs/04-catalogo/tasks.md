@@ -95,7 +95,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   3. In `cli/catalog.py`: comando `schema NAME [--dataset]` (predefinito `read`), tabella con
      titolo `<project>.<dataset>.<name> (<type>)` e JSON annidato.
 
-### [ ] T05 – Riconoscimento delle viste per community e delle colonne dei campi
+### [x] T05 – Riconoscimento delle viste per community e delle colonne dei campi
 
 - Criteri: 04-C05 (riconoscimento), 04-C06 (libreria)
 - Dipende da: T04
