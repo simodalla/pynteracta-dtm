@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import google_fakes as gf
 import pytest
 from bigquery_fakes import (
@@ -87,3 +90,88 @@ def test_a_command_without_the_fake_is_stopped_by_the_network_guard(
 
     assert result.exit_code == EXIT_BIGQUERY, result.stderr
     assert "NetworkAccessBlocked" in result.stderr
+
+
+# --- Nomi finti nei test e nella documentazione (RNF-003) ------------------------------------
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC_FILES = [
+    *sorted((ROOT / "tests" / "unit").glob("test_catalog_*.py")),
+    ROOT / "tests" / "unit" / "bigquery_fakes.py",
+    ROOT / "tests" / "unit" / "interacta_fakes.py",
+    ROOT / "tests" / "unit" / "test_bigquery_errors.py",
+    *sorted((ROOT / "tests" / "integration").glob("test_catalog_*.py")),
+    *[
+        path
+        for path in (ROOT / "docs" / "catalog.md", ROOT / "docs" / "api" / "catalog.md")
+        if path.exists()
+    ],
+]
+FIELD_COLUMN = re.compile(r"\b(?:id|wf)_[0-9]+_[A-Za-z0-9_]+")
+COMMUNITY = re.compile(r"\bDATAMART_COMM([0-9]+)_POST_M\b")
+UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
+# Nomi in maiuscolo ammessi oltre a quelli con ``EXAMPLE``: costanti dei test e del codice,
+# segnaposto della documentazione.
+ALLOWED_UPPER = {
+    "COMMUNITY_VIEW",
+    "COMMUNITY_ID",
+    "COMMUNITY_COLUMNS",
+    "COMMUNITY_VIEW_PATTERN",
+    "DATAMART_COMM",
+    "POST_M",
+    "READ_DATASET",
+    "CUSTOM_DATASET",
+    "READ_RETRY",
+    "READ_TIMEOUT",
+    "PYNTERACTA_PROFILE",
+    "PYNTERACTA_CONFIG_FILE",
+    "POST_FIELDS",
+    "SCREEN_FIELDS",
+    "TEXT_STRUCT",
+    "VIEW_COLUMNS",
+    "BAD_NAMES",
+    "EXPECTED_FIELDS",
+    "EXPECTED_FIXED",
+    "METADATA_METHODS",
+    "FORBIDDEN_METHODS",
+    "EXIT_BIGQUERY",
+    "EXIT_CONFIG",
+    "EXIT_AUTH",
+    "EXIT_USAGE",
+    "ACCESS_TOKEN",
+    "REFRESH_TOKEN",
+    "CLIENT_SECRET",
+    "CLIENT_ID",
+    "TOKEN_URL",
+    "SPEC_FILES",
+    "FIELD_COLUMN",
+    "UPPER_NAME",
+    "ALLOWED_UPPER",
+    "LABEL_SECRET",
+    "TEXT_OF_BIGQUERY",
+    "INTERACTA_TEXT",
+    "AT_SECRET",
+    "DTM_IT_PROFILE",
+    "DTM_IT_COMMUNITY_VIEW",
+    "MATERIALIZED_VIEW",
+    "NO_COLOR",
+}
+
+
+@pytest.mark.criterio("04-C14")
+@pytest.mark.parametrize("path", SPEC_FILES, ids=lambda p: p.name)
+def test_spec_files_use_only_fake_names(path):
+    text = path.read_text(encoding="utf-8")
+
+    columns = {m for m in FIELD_COLUMN.findall(text) if "example" not in m.lower()}
+    communities = {m for m in COMMUNITY.findall(text) if m != "1234"}
+    upper = {
+        m
+        for m in UPPER_NAME.findall(text)
+        if "EXAMPLE" not in m and m not in ALLOWED_UPPER and not m.startswith("DATAMART_COMM")
+    }
+
+    assert columns == set(), "field columns without 'example'"
+    assert communities == set(), "community ids other than 1234"
+    assert upper == set(), "upper-case names that are neither fake nor declared"

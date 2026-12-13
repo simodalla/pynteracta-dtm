@@ -191,7 +191,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   2. In `_labels.py`: la traduzione degli errori in motivi a testo fisso, come nel piano.
   3. In `cli/catalog.py`: opzione `--labels`, colonne in più, avviso su stderr.
 
-### [ ] T10 – Segreti, etichette e dati di un ente fuori dalle uscite
+### [x] T10 – Segreti, etichette e dati di un ente fuori dalle uscite
 
 - Criteri: 04-C12, 04-C14 (valori finti)
 - Dipende da: T09
@@ -207,6 +207,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
 - Passi:
   1. Scrivere i test e vederli fallire dove il comportamento manca.
   2. Correggere log e messaggi che lasciano passare valori, se i test lo mostrano.
+     Esito: nessuna correzione necessaria.
 
 ### [ ] T11 – Test di integrazione del catalogo
 
