@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import structlog
 from google.cloud.bigquery import DatasetReference, SchemaField, TableReference
 
-from pynteracta_dtm import auth
+from pynteracta_dtm import _labels, auth
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm.exceptions import BigQueryError, ViewNameError
 
@@ -431,13 +431,22 @@ def _name(roles: dict[str, tuple[Column, str]], role: str) -> str | None:
     return None if entry is None else entry[0].name
 
 
-def field_map(resolved: ResolvedProfile, view: str, *, dataset: DatasetRole = "read") -> FieldMap:
+def field_map(
+    resolved: ResolvedProfile,
+    view: str,
+    *,
+    dataset: DatasetRole = "read",
+    labels: bool = False,
+) -> FieldMap:
     """La mappa dei campi di una vista per community (``DATAMART_COMM<id>_POST_M``).
 
     Args:
         resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
         view: il nome della vista.
         dataset: ``read`` (predefinito) o ``custom``.
+        labels: aggiunge etichetta e tipo di Interacta, con il profilo di ``pynteracta`` indicato
+            da ``pynteracta_profile``. Se le etichette non arrivano la mappa resta senza, con
+            ``labels="unavailable"`` e il motivo in ``labels_problem``: non è un errore.
 
     Raises:
         ViewNameError: il nome non è di una vista per community; prima di ogni richiesta.
@@ -456,5 +465,31 @@ def field_map(resolved: ResolvedProfile, view: str, *, dataset: DatasetRole = "r
         fields=tuple(fields),
         fixed_columns=tuple(fixed),
     )
+    if labels:
+        mapping = _with_labels(resolved, mapping)
     _log.info("catalog.fields_mapped", community=cid, fields=len(fields), labels=mapping.labels)
     return mapping
+
+
+def _with_labels(resolved: ResolvedProfile, mapping: FieldMap) -> FieldMap:
+    """La mappa con le etichette di Interacta, o senza e con il motivo."""
+    name = resolved.settings.pynteracta_profile
+    if name is None:
+        return dataclasses.replace(
+            mapping,
+            labels="unavailable",
+            labels_problem=f"profile '{resolved.name}' has no pynteracta_profile",
+        )
+    result = _labels.fetch_labels(name, mapping.community_id)
+    if isinstance(result, str):
+        return dataclasses.replace(mapping, labels="unavailable", labels_problem=result)
+    fields = []
+    for f in mapping.fields:
+        info = (result.post if f.origin == "post" else result.workflow).get(f.field_id)
+        if info is None:
+            fields.append(dataclasses.replace(f, found=False))
+        else:
+            fields.append(
+                dataclasses.replace(f, label=info.label, interacta_type=info.type, found=True)
+            )
+    return dataclasses.replace(mapping, fields=tuple(fields), labels="loaded")

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture dei test unitari: portachiavi e Google (spec 03), BigQuery del catalogo (spec 04).
+"""Fixture dei test unitari: portachiavi e Google (spec 03), BigQuery e Interacta (spec 04).
 
 Ogni test parte con un portachiavi che non si può usare: ``keyring`` ha come backend quello
 ``fail``, che ``pynteracta`` rifiuta. Così un test che dimentica di simulare il portachiavi non
@@ -9,6 +9,7 @@ legge né scrive mai quello vero di chi lancia i test. I test che servono un por
 
 from __future__ import annotations
 
+import os
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -18,6 +19,7 @@ from typing import Any
 import bigquery_fakes
 import google_fakes
 import httpx
+import interacta_fakes
 import keyring
 import keyring.backend
 import keyring.backends.fail
@@ -263,3 +265,49 @@ def catalog_profile(catalog_config: Path) -> Callable[..., ResolvedProfile]:
         return resolve_profile(profile, config_file=catalog_config, overrides=overrides)
 
     return _resolve
+
+
+# --- Interacta simulato per le etichette (spec 04) -------------------------------------------
+
+
+@pytest.fixture
+def pynteracta_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """La configurazione di ``pynteracta`` in ``tmp_path``, con il profilo ``example-interacta``.
+
+    Toglie le variabili ``PYNTERACTA_*`` di chi lancia i test (non quelle di ``pynteracta-dtm``),
+    così ``pynteracta`` non legge mai la configurazione vera.
+    """
+    for name in [n for n in os.environ if n.startswith("PYNTERACTA_")]:
+        monkeypatch.delenv(name)
+    path = tmp_path / "pynteracta.toml"
+    path.write_text(
+        f"[profiles.{interacta_fakes.PYNTERACTA_PROFILE}]\n"
+        'base_url = "https://interacta.example.invalid"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PYNTERACTA_CONFIG_FILE", str(path))
+    return path
+
+
+@pytest.fixture
+def fake_interacta(
+    monkeypatch: pytest.MonkeyPatch, pynteracta_config: Path
+) -> interacta_fakes.FakeInteracta:
+    """Il client di Interacta delle etichette sostituito da quello finto."""
+    from pynteracta_dtm import _labels  # noqa: PLC0415
+
+    fake = interacta_fakes.FakeInteracta()
+    monkeypatch.setattr(_labels, "_client_factory", fake)
+    return fake
+
+
+@pytest.fixture
+def labels_config(catalog_config: Path) -> Path:
+    """``catalog_config`` con ``pynteracta_profile`` nel profilo ``example``."""
+    text = catalog_config.read_text(encoding="utf-8").replace(
+        "[profiles.example]\n",
+        f'[profiles.example]\npynteracta_profile = "{interacta_fakes.PYNTERACTA_PROFILE}"\n',
+        1,
+    )
+    catalog_config.write_text(text, encoding="utf-8")
+    return catalog_config

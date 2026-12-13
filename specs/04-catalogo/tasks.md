@@ -148,7 +148,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
      (per esempio la traduzione di `NetworkAccessBlocked`), senza toccare i messaggi di 03-C04.
      Esito: nessuna correzione necessaria; il caso con `--labels` di 04-C11 si aggiunge con T09.
 
-### [ ] T08 – Dipendenza da `pynteracta` 0.21.0 ed etichette da Interacta
+### [x] T08 – Dipendenza da `pynteracta` 0.21.0 ed etichette da Interacta
 
 - Criteri: 04-C07 (libreria)
 - Dipende da: T06
