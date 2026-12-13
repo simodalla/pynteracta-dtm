@@ -247,7 +247,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
 - Esito: da riportare qui in forma riassunta (conteggi ed esiti), senza nomi di progetto,
   dataset, viste, colonne o etichette reali (RNF-003).
 
-### [ ] T14 – Chiusura: PRD e documenti
+### [x] T14 – Chiusura: PRD e documenti
 
 - Criteri: Requisiti nuovi della spec
 - Dipende da: T12 (e T13, se svolto)

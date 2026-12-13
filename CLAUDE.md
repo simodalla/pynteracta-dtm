@@ -61,15 +61,15 @@ Vincoli che nessuna spec può violare. Ognuna rimanda al requisito del PRD da cu
 Python ≥ 3.12, con `typer` (che porta `rich`) per la CLI; `pydantic` v2, `platformdirs` e
 `tomlkit` per profili e configurazione (dalla spec 02); `pynteracta` (extra `google`) per il login
 Google, `google-auth` e `google-cloud-bigquery` per credenziali e client BigQuery, `structlog` per
-i log (dalla spec 03). Gestore delle dipendenze `uv` con
+i log (dalla spec 03); `pynteracta` ≥ 0.21.0 anche per le etichette dei campi, facoltative, lette
+con un suo profilo (dalla spec 04). Gestore delle dipendenze `uv` con
 `uv.lock` versionato, build `hatchling`, lint e formato con `ruff`, tipi con `ty` (fissato alla
 minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, `pre-commit`, sito
 con `mkdocs-material` e `mkdocstrings` (pubblica `docs/`: PRD, ADR e spec non vanno lì), CI su
 GitHub Actions. I comandi stanno nella Configurazione SDD; `CONTRIBUTING.md` li spiega a chi
 contribuisce.
 
-Entrano con la spec che le usa, non prima: `pydantic-settings`; `pynteracta` anche per le
-etichette dei campi, in modo facoltativo.
+Entrano con la spec che le usa, non prima: `pydantic-settings`.
 
 ## Metodo
 
