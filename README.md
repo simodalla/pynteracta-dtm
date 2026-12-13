@@ -13,37 +13,18 @@ for the Interacta REST API.
 
 Early stage. The current version provides the `pynteracta-dtm` command with `--version`, `--help`,
 the `config` commands, which manage configuration profiles (BigQuery project, datasets, OAuth
-client, cap on the bytes billed), and the `auth` commands: `auth login` signs in to Google with
+client, cap on the bytes billed), the `auth` commands: `auth login` signs in to Google with
 your organisation's OAuth client and keeps the session in the system keychain (on a server, in a
 file with strict permissions if the profile asks for it), `auth status` and `auth logout` check
-and close it. From Python, the library gives an authenticated BigQuery client for a profile. See
-the
-[configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/) and the
-[authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/). The planned
-features — browsing the datamart, read-only
-queries with a cap on the bytes billed, custom views kept as SQL files, exports — arrive one at a
-time.
-
-## Installation
-
-Python 3.12 or later is required. The package is not on PyPI yet: install it from this repository.
-
-```bash
-uv tool install git+https://github.com/simodalla/pynteracta-dtm
-```
-
-or, inside a virtual environment:
-
-```bash
-python -m pip install git+https://github.com/simodalla/pynteracta-dtm
-```
-
-Then check that the command runs:
-
-```bash
-pynteracta-dtm --version
-pynteracta-dtm --help
-```
+and close it, and the `catalog` commands: `catalog list` lists the tables and views of the
+datasets, `catalog schema` shows the columns of one of them, `catalog fields` maps the columns of
+a per-community view to Interacta fields, with their labels on request. The same features are
+available from Python. See the
+[configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/), the
+[authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/) and the
+[catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/). The planned features —
+read-only queries with a cap on the bytes billed, custom views kept as SQL files, exports —
+arrive one at a time.
 
 ## Documentation
 

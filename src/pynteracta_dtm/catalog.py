@@ -2,8 +2,8 @@
 """Catalogo del datamart: oggetti dei dataset, schemi e mappa dei campi (spec 04).
 
 Si leggono solo metadati, con le chiamate ``list_tables`` e ``get_table`` di BigQuery: nessuna
-query, nessun job, nessun costo (RNF-006), e le letture si ritentano da sole (RNF-005). Gli
-errori arrivano come eccezioni di :mod:`pynteracta_dtm.exceptions`:
+query, nessun job, nessun costo, e le letture si ritentano da sole. Gli errori arrivano come
+eccezioni di :mod:`pynteracta_dtm.exceptions`:
 
 - :class:`~pynteracta_dtm.exceptions.ConfigurationError`: campo del profilo mancante;
 - :class:`~pynteracta_dtm.exceptions.AuthenticationError`: sessione Google assente o rifiutata;
@@ -11,7 +11,7 @@ errori arrivano come eccezioni di :mod:`pynteracta_dtm.exceptions`:
   errore di BigQuery o della rete.
 
 Nessuna funzione scrive sullo standard output o legge lo standard input. I log riportano ruoli dei
-dataset, nomi degli oggetti e conteggi, mai etichette o dati (RNF-007).
+dataset, nomi degli oggetti e conteggi, mai etichette o dati.
 """
 
 from __future__ import annotations

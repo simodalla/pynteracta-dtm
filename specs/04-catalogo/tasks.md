@@ -221,7 +221,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   2. Verificare che `uv run pytest -m "not integration"` non lo raccolga e che senza variabili
      salti.
 
-### [ ] T12 – Documentazione
+### [x] T12 – Documentazione
 
 - Criteri: 04-C13
 - Dipende da: T09

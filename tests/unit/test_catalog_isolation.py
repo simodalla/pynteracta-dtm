@@ -164,7 +164,7 @@ ALLOWED_UPPER = {
 
 
 @pytest.mark.criterio("04-C14")
-@pytest.mark.parametrize("path", SPEC_FILES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SPEC_FILES, ids=lambda p: str(p.relative_to(ROOT)))
 def test_spec_files_use_only_fake_names(path):
     text = path.read_text(encoding="utf-8")
 

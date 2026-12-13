@@ -100,6 +100,7 @@ missing:
 | `DTM_IT_PROJECT` | BigQuery project of that profile |
 | `DTM_IT_READ_DATASET` | read dataset of that profile |
 | `DTM_IT_CLIENT_ID` | id of the OAuth client used to open the session |
+| `DTM_IT_COMMUNITY_VIEW` | optional: a per-community view of the read dataset, for the catalog field map |
 
 Open the session first, then run the tests:
 
@@ -112,8 +113,9 @@ DTM_IT_PROFILE=<name> DTM_IT_PROJECT=<project> DTM_IT_READ_DATASET=<dataset> \
   DTM_IT_CLIENT_ID=<client-id> uv run pytest -m integration
 ```
 
-The tests only read: they renew the session and look up the read dataset. Never commit
-identifiers, credentials or data of a real organisation, in tests, examples or documentation.
+The tests only read: they renew the session, look up the read dataset and read the catalog
+metadata. Never commit identifiers, credentials or data of a real organisation, in tests,
+examples or documentation.
 Example values must be fake and recognisable as such.
 
 ## Building the package

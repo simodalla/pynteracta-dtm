@@ -37,6 +37,8 @@ nav:
   - Installation: installation.md
   - Configuration: configuration.md
   - Authentication: authentication.md
+  - Catalog: catalog.md
   - API reference:
       - Configuration: api/config.md
       - Authentication: api/auth.md
+      - Catalog: api/catalog.md
