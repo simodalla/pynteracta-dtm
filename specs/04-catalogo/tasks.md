@@ -57,7 +57,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
      `list_objects` (controlli di profilo prima della rete, `DatasetReference`, `READ_RETRY`,
      `bigquery_errors`, `client.close()`, log `catalog.listed`).
 
-### [ ] T03 – Gruppo `catalog` e comando `catalog list`
+### [x] T03 – Gruppo `catalog` e comando `catalog list`
 
 - Criteri: 04-C01, 04-C02
 - Dipende da: T02
