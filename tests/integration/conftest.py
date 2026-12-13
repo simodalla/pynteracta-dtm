@@ -14,6 +14,8 @@ Variabili d'ambiente (senza, i test saltano). Non hanno il prefisso ``PYNTERACTA
 - ``DTM_IT_PROJECT``: progetto BigQuery del profilo;
 - ``DTM_IT_READ_DATASET``: dataset di lettura del profilo;
 - ``DTM_IT_CLIENT_ID``: id del client OAuth con cui è stata aperta la sessione.
+- ``DTM_IT_COMMUNITY_VIEW`` (facoltativa, spec 04): una vista per community del dataset di
+  lettura, per la mappa dei campi.
 
 I test ricostruiscono il profilo in un file di configurazione temporaneo, perché la
 configurazione di chi li lancia è isolata; la sessione invece si legge dal portachiavi reale.

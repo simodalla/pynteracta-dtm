@@ -209,7 +209,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   2. Correggere log e messaggi che lasciano passare valori, se i test lo mostrano.
      Esito: nessuna correzione necessaria.
 
-### [ ] T11 – Test di integrazione del catalogo
+### [x] T11 – Test di integrazione del catalogo
 
 - Criteri: verifica manuale della spec (parte ripetibile, facoltativa)
 - Dipende da: T09
