@@ -32,7 +32,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   4. Far usare a `auth._probe_dataset` `bigquery_errors` e `READ_RETRY`; i test di 03-C04
      restano verdi con gli stessi messaggi.
 
-### [ ] T02 – Client BigQuery finto ed elenco degli oggetti nella libreria
+### [x] T02 – Client BigQuery finto ed elenco degli oggetti nella libreria
 
 - Criteri: 04-C01, 04-C02 (libreria), 04-C11 (il finto rifiuta scritture e job)
 - Dipende da: T01

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture dei test unitari che riguardano il portachiavi (spec 03).
+"""Fixture dei test unitari: portachiavi e Google (spec 03), BigQuery del catalogo (spec 04).
 
 Ogni test parte con un portachiavi che non si può usare: ``keyring`` ha come backend quello
 ``fail``, che ``pynteracta`` rifiuta. Così un test che dimentica di simulare il portachiavi non
@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import bigquery_fakes
 import google_fakes
 import httpx
 import keyring
@@ -208,5 +209,57 @@ def resolve(
                 **overrides,
             }
         return resolve_profile(profile, config_file=config_file, overrides=overrides)
+
+    return _resolve
+
+
+# --- BigQuery simulato per il catalogo (spec 04) ---------------------------------------------
+
+
+@pytest.fixture
+def fake_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery del profilo sostituito da quello finto; ``built`` conta le costruzioni."""
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient()
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
+@pytest.fixture
+def catalog_config(tmp_path: Path) -> Path:
+    """Un ``config.toml`` per il catalogo, valori finti.
+
+    - ``example`` (corrente): progetto, dataset di lettura e personalizzato;
+    - ``nocustom``: senza ``custom_dataset``;
+    - ``noproject`` e ``noread``: senza ``project`` o ``read_dataset``.
+    """
+    project = f'project = "{bigquery_fakes.PROJECT}"\n'
+    read = f'read_dataset = "{bigquery_fakes.READ_DATASET}"\n'
+    custom = f'custom_dataset = "{bigquery_fakes.CUSTOM_DATASET}"\n'
+    client = f'google_client_id = "{google_fakes.CLIENT_ID}"\n'
+    path = tmp_path / "catalog.toml"
+    path.write_text(
+        'current_profile = "example"\n\n'
+        f"[profiles.example]\n{project}{read}{custom}{client}\n"
+        f"[profiles.nocustom]\n{project}{read}{client}\n"
+        f"[profiles.noproject]\n{read}{custom}{client}\n"
+        f"[profiles.noread]\n{project}{custom}{client}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.fixture
+def catalog_profile(catalog_config: Path) -> Callable[..., ResolvedProfile]:
+    """Risolve un profilo di ``catalog_config``."""
+
+    def _resolve(profile: str = "example", **overrides: object) -> ResolvedProfile:
+        return resolve_profile(profile, config_file=catalog_config, overrides=overrides)
 
     return _resolve
