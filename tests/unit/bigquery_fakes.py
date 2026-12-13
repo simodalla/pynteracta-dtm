@@ -166,3 +166,12 @@ class FakeBigQueryClient:
 
             return forbidden
         raise AttributeError(name)
+
+
+def table_rows(stdout: str) -> list[list[str]]:
+    """Le righe di dati delle tabelle Rich stampate dalla CLI, cella per cella."""
+    return [
+        [cell.strip() for cell in line.split("│")[1:-1]]
+        for line in stdout.splitlines()
+        if line.startswith("│")
+    ]

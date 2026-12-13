@@ -22,18 +22,22 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
-from google.cloud.bigquery import DatasetReference
+from google.cloud.bigquery import DatasetReference, SchemaField, TableReference
 
 from pynteracta_dtm import auth
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
+from pynteracta_dtm.exceptions import BigQueryError
 
 if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
     "CatalogObject",
+    "Column",
     "DatasetRole",
+    "TableSchema",
     "list_objects",
+    "table_schema",
     "to_json",
 ]
 
@@ -64,6 +68,58 @@ class CatalogObject:
     name: str
     type: str
     created: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class Column:
+    """Una colonna di uno schema, con i suoi sottocampi.
+
+    Attributes:
+        name: nome della colonna.
+        path: percorso puntato dalla radice dello schema (``parent.child.leaf``).
+        type: tipo di BigQuery: ``STRING``, ``INTEGER``, ``RECORD``…
+        mode: ``NULLABLE``, ``REQUIRED`` o ``REPEATED``.
+        description: descrizione, se c'è.
+        fields: i sottocampi di una colonna ``RECORD``, nell'ordine dello schema.
+    """
+
+    name: str
+    path: str
+    type: str
+    mode: str
+    description: str | None = None
+    fields: tuple[Column, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TableSchema:
+    """Lo schema di una tabella o vista.
+
+    Attributes:
+        dataset: ruolo del dataset: ``read`` o ``custom``.
+        dataset_id: nome del dataset in BigQuery.
+        name: nome dell'oggetto.
+        type: tipo di BigQuery dell'oggetto.
+        columns: le colonne di primo livello, con i sottocampi annidati.
+    """
+
+    dataset: DatasetRole
+    dataset_id: str
+    name: str
+    type: str
+    columns: tuple[Column, ...]
+
+    def flat(self) -> list[Column]:
+        """Tutte le colonne, sottocampi compresi, nell'ordine dello schema."""
+        result: list[Column] = []
+
+        def visit(columns: tuple[Column, ...]) -> None:
+            for col in columns:
+                result.append(col)
+                visit(col.fields)
+
+        visit(self.columns)
+        return result
 
 
 def to_json(obj: Any) -> dict[str, Any]:
@@ -150,3 +206,62 @@ def list_objects(
     finally:
         client.close()
     return sorted(objects, key=lambda o: (_ROLES.index(o.dataset), o.name))
+
+
+def _column(field: SchemaField, parent: str | None = None) -> Column:
+    path = field.name if parent is None else f"{parent}.{field.name}"
+    children: tuple[SchemaField, ...] = tuple(field.fields or ())
+    return Column(
+        name=str(field.name),
+        path=path,
+        type=str(field.field_type),
+        mode=str(field.mode),
+        description=field.description,
+        fields=tuple(_column(child, path) for child in children),
+    )
+
+
+def table_schema(
+    resolved: ResolvedProfile, name: str, *, dataset: DatasetRole = "read"
+) -> TableSchema:
+    """Lo schema di una tabella o vista di un dataset del profilo.
+
+    Args:
+        resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
+        name: il nome dell'oggetto, senza progetto né dataset.
+        dataset: ``read`` (predefinito) o ``custom``; l'oggetto non si cerca nell'altro.
+
+    Raises:
+        ConfigurationError: manca ``project``, ``read_dataset`` o, con ``dataset="custom"``,
+            ``custom_dataset``. Prima di ogni richiesta.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: oggetto non trovato (anche un nome con ``.``, senza richieste), negato,
+            errore di BigQuery o della rete. Il messaggio nomina dataset e oggetto.
+    """
+    project: str = resolved.require("project")
+    resolved.require("read_dataset")
+    dataset_id = _dataset_id(resolved, dataset)
+    where = f"object '{name}' in {_where(project, dataset_id)}"
+    not_found = f"BigQuery did not find '{name}' in {_where(project, dataset_id)}"
+    if not name or "." in name:
+        raise BigQueryError(not_found)
+
+    client = auth.bigquery_client(resolved)
+    try:
+        with bigquery_errors(where, not_found=not_found):
+            table = client.get_table(
+                TableReference(DatasetReference(project, dataset_id), name),
+                retry=READ_RETRY,
+                timeout=READ_TIMEOUT,
+            )
+    finally:
+        client.close()
+    schema = TableSchema(
+        dataset=dataset,
+        dataset_id=dataset_id,
+        name=name,
+        type=str(table.table_type),
+        columns=tuple(_column(field) for field in table.schema),
+    )
+    _log.info("catalog.schema_read", dataset=dataset, object=name, columns=len(schema.flat()))
+    return schema

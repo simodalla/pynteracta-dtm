@@ -76,7 +76,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   3. Registrare `catalog` in `cli/__init__.py`; `test_cli.py`, `test_cli_config.py` e
      `test_config_isolation.py` restano verdi.
 
-### [ ] T04 – Schema di un oggetto: `table_schema` e `catalog schema`
+### [x] T04 – Schema di un oggetto: `table_schema` e `catalog schema`
 
 - Criteri: 04-C03, 04-C04
 - Dipende da: T03

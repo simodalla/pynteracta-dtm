@@ -52,3 +52,29 @@ def list_command(
         ["Dataset", "Name", "Type", "Created"],
         [(o.dataset_id, o.name, o.type, _created(o.created)) for o in objects],
     )
+
+
+_DATASET_HELP = "Dataset of the profile to look in. Default: read."
+
+
+@app.command("schema")
+def schema_command(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="Table or view name, without project or dataset.")],
+    dataset: Annotated[
+        DatasetChoice, typer.Option("--dataset", help=_DATASET_HELP)
+    ] = DatasetChoice.READ,
+) -> None:
+    """Show the columns of a table or view, nested columns included."""
+    state = get_state(ctx)
+    with auth_errors(state):
+        resolved = state.resolve()
+        schema = catalog.table_schema(resolved, name, dataset=dataset.value)
+    if state.output is OutputFormat.JSON:
+        print_json(catalog.to_json(schema))
+        return
+    print_table(
+        ["Column", "Type", "Mode", "Description"],
+        [(c.path, c.type, c.mode, c.description) for c in schema.flat()],
+        title=f"{resolved.settings.project}.{schema.dataset_id}.{schema.name} ({schema.type})",
+    )
