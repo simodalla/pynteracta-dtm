@@ -169,7 +169,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   4. Creare `src/pynteracta_dtm/_labels.py` (`FieldInfo`, `Labels`, `fetch_labels` con
      `field_definitions` e `workflow_screen_fields`) e completare `field_map` con le etichette.
 
-### [ ] T09 – Etichette in CLI e mappa senza etichette quando Interacta non risponde
+### [x] T09 – Etichette in CLI e mappa senza etichette quando Interacta non risponde
 
 - Criteri: 04-C07 (CLI), 04-C08, 04-C10
 - Dipende da: T08

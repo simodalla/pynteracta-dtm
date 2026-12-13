@@ -13,6 +13,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import httpx
+import pydantic
+from pynteracta import exceptions as pynteracta_exceptions
 from pynteracta.client import InteractaClient
 
 if TYPE_CHECKING:
@@ -51,10 +54,27 @@ def fetch_labels(profile_name: str, community_id: int) -> Labels | str:
     Args:
         profile_name: il profilo di ``pynteracta`` da usare.
         community_id: la community della vista.
+
+    Returns:
+        Le etichette, oppure un testo fisso con il motivo: profilo di ``pynteracta`` assente o
+        non valido, sessione di Interacta assente o scaduta (con il comando di login di
+        ``pynteracta``), definizione non restituita, Interacta o la rete che non rispondono.
     """
-    with _client_factory(profile_name=profile_name) as client:
-        definition = client.communities.post_definition(community_id)
-        return Labels(
-            post=_infos(definition.field_definitions),
-            workflow=_infos(definition.workflow_screen_fields),
+    try:
+        with _client_factory(profile_name=profile_name) as client:
+            definition = client.communities.post_definition(community_id)
+            return Labels(
+                post=_infos(definition.field_definitions),
+                workflow=_infos(definition.workflow_screen_fields),
+            )
+    except (KeyError, pydantic.ValidationError, pynteracta_exceptions.ConfigurationError):
+        return f"the pynteracta profile '{profile_name}' is missing or not valid"
+    except pynteracta_exceptions.AuthenticationError:
+        return (
+            f"the Interacta session of pynteracta profile '{profile_name}' is missing or "
+            f"expired: run 'pynteracta --profile {profile_name} auth login'"
         )
+    except (pynteracta_exceptions.NotFoundError, pynteracta_exceptions.PermissionError):
+        return f"Interacta did not return the post definition of community {community_id}"
+    except (pynteracta_exceptions.InteractaError, httpx.HTTPError, OSError) as exc:
+        return f"Interacta did not respond ({type(exc).__name__})"

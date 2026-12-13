@@ -102,40 +102,43 @@ def fields_command(
     dataset: Annotated[
         DatasetChoice, typer.Option("--dataset", help=_DATASET_HELP)
     ] = DatasetChoice.READ,
+    labels: Annotated[
+        bool,
+        typer.Option(
+            "--labels",
+            help="Add the Interacta label and type of each field, read with the pynteracta "
+            "profile named by pynteracta_profile.",
+        ),
+    ] = False,
 ) -> None:
     """Map the Interacta fields of a community view to its columns."""
     state = get_state(ctx)
     with auth_errors(state):
-        mapping = catalog.field_map(state.resolve(), view, dataset=dataset.value)
+        mapping = catalog.field_map(state.resolve(), view, dataset=dataset.value, labels=labels)
+    if mapping.labels == "unavailable":
+        typer.echo(f"Warning: labels not available: {mapping.labels_problem}", err=True)
     if state.output is OutputFormat.JSON:
         print_json(catalog.to_json(mapping))
         return
-    print_table(
-        [
-            "Origin",
-            "Field id",
-            "Column label",
-            "Type",
-            "Multiple",
-            "Value",
-            "Plain",
-            "Formatted",
-        ],
-        [
-            (
-                f.origin,
-                f.field_id,
-                f.column_label,
-                f.type,
-                "yes" if f.multiple else None,
-                f.columns.value,
-                f.columns.plain,
-                f.columns.formatted,
-            )
-            for f in mapping.fields
-        ],
-        title=f"Fields of {mapping.view} (community {mapping.community_id})",
-    )
+    loaded = mapping.labels == "loaded"
+    columns = ["Origin", "Field id", "Column label", "Type", "Multiple", "Value", "Plain"]
+    columns += ["Formatted", *(["Label", "Interacta type"] if loaded else [])]
+    rows = []
+    for f in mapping.fields:
+        row: list[object] = [
+            f.origin,
+            f.field_id,
+            f.column_label,
+            f.type,
+            "yes" if f.multiple else None,
+            f.columns.value,
+            f.columns.plain,
+            f.columns.formatted,
+        ]
+        if loaded:
+            row += [f.label if f.found else "(not found)", f.interacta_type]
+        rows.append(row)
+    print_table(columns, rows, title=f"Fields of {mapping.view} (community {mapping.community_id})")
     print_table(
         ["Column", "Type", "Mode"],
         [(c.name, c.type, c.mode) for c in mapping.fixed_columns],

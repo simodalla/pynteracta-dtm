@@ -46,9 +46,13 @@ def test_list_calls_carry_the_read_retry_and_timeout(catalog_profile, fake_bigqu
 
 
 @pytest.mark.criterio("04-C11")
-def test_the_three_commands_only_read_metadata(catalog_config, fake_bigquery):
+@pytest.mark.parametrize("labels", [False, True], ids=["plain", "labels"])
+def test_the_three_commands_only_read_metadata(
+    labels_config, fake_bigquery, fake_interacta, labels
+):
+    catalog_config = labels_config
     fake_bigquery.add(READ_DATASET, COMMUNITY_VIEW, FakeObject(columns=[column("id_1_example")]))
-    fields = ["catalog", "fields", COMMUNITY_VIEW]
+    fields = ["catalog", "fields", COMMUNITY_VIEW, *(["--labels"] if labels else [])]
 
     for command in (["catalog", "list"], ["catalog", "schema", COMMUNITY_VIEW], fields):
         result = runner.invoke(app, ["--config-file", str(catalog_config), *command])
@@ -56,6 +60,7 @@ def test_the_three_commands_only_read_metadata(catalog_config, fake_bigquery):
 
     assert set(fake_bigquery.methods()) <= METADATA_METHODS
     assert fake_bigquery.forbidden == []
+    assert len(fake_interacta.requests) == int(labels)
 
 
 @pytest.mark.criterio("04-C14")
