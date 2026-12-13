@@ -41,9 +41,11 @@ __all__ = [
     "DatasetRole",
     "Field",
     "FieldColumns",
+    "FieldMap",
     "FieldOrigin",
     "TableSchema",
     "community_id",
+    "field_map",
     "list_objects",
     "parse_columns",
     "table_schema",
@@ -182,6 +184,31 @@ class Field:
     label: str | None = None
     interacta_type: str | None = None
     found: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class FieldMap:
+    """La mappa dei campi di una vista per community.
+
+    Attributes:
+        dataset: ruolo del dataset: ``read`` o ``custom``.
+        dataset_id: nome del dataset in BigQuery.
+        view: nome della vista.
+        community_id: id della community, dal nome della vista.
+        fields: i campi riconosciuti, prima quelli del post e poi quelli del workflow, per id.
+        fixed_columns: le altre colonne di primo livello, nell'ordine dello schema.
+        labels: ``none`` (non chieste), ``loaded`` (lette da Interacta) o ``unavailable``.
+        labels_problem: perché le etichette non sono arrivate; ``None`` altrimenti.
+    """
+
+    dataset: DatasetRole
+    dataset_id: str
+    view: str
+    community_id: int
+    fields: tuple[Field, ...]
+    fixed_columns: tuple[Column, ...]
+    labels: Literal["none", "loaded", "unavailable"] = "none"
+    labels_problem: str | None = None
 
 
 def to_json(obj: Any) -> dict[str, Any]:
@@ -402,3 +429,32 @@ def parse_columns(columns: Sequence[Column]) -> tuple[list[Field], list[Column]]
 def _name(roles: dict[str, tuple[Column, str]], role: str) -> str | None:
     entry = roles.get(role)
     return None if entry is None else entry[0].name
+
+
+def field_map(resolved: ResolvedProfile, view: str, *, dataset: DatasetRole = "read") -> FieldMap:
+    """La mappa dei campi di una vista per community (``DATAMART_COMM<id>_POST_M``).
+
+    Args:
+        resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
+        view: il nome della vista.
+        dataset: ``read`` (predefinito) o ``custom``.
+
+    Raises:
+        ViewNameError: il nome non è di una vista per community; prima di ogni richiesta.
+        ConfigurationError: come :func:`table_schema`.
+        AuthenticationError: come :func:`table_schema`.
+        BigQueryError: come :func:`table_schema`.
+    """
+    cid = community_id(view)
+    schema = table_schema(resolved, view, dataset=dataset)
+    fields, fixed = parse_columns(schema.columns)
+    mapping = FieldMap(
+        dataset=dataset,
+        dataset_id=schema.dataset_id,
+        view=view,
+        community_id=cid,
+        fields=tuple(fields),
+        fixed_columns=tuple(fixed),
+    )
+    _log.info("catalog.fields_mapped", community=cid, fields=len(fields), labels=mapping.labels)
+    return mapping

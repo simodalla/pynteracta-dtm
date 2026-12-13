@@ -112,7 +112,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   2. In `catalog.py`: `FieldColumns`, `Field`, `COMMUNITY_VIEW_PATTERN`, `_FIELD`,
      `community_id`, `parse_columns`, come nel piano.
 
-### [ ] T06 – Mappa dei campi senza etichette: `field_map` e `catalog fields`
+### [x] T06 – Mappa dei campi senza etichette: `field_map` e `catalog fields`
 
 - Criteri: 04-C05, 04-C06
 - Dipende da: T05
@@ -124,9 +124,8 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
     `fake_bigquery.calls` vuoto e `auth.bigquery_client` mai chiamato.
 - Passi:
   1. Scrivere i test e vederli fallire.
-  2. In `catalog.py`: `FieldMap` e `field_map(resolved, view, *, dataset="read", labels=False)`
-     senza la parte delle etichette (con `labels=True` per ora `NotImplementedError`, tolto in
-     T09); log `catalog.fields_mapped`.
+  2. In `catalog.py`: `FieldMap` e `field_map(resolved, view, *, dataset="read")`; il parametro
+     `labels` arriva con T08; log `catalog.fields_mapped`.
   3. In `cli/catalog.py`: comando `fields VIEW [--dataset]`, controllo del nome con
      `typer.BadParameter` prima di `auth_errors`, le due tabelle e il JSON.
 

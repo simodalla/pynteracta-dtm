@@ -11,6 +11,7 @@ import typer
 
 from pynteracta_dtm import catalog
 from pynteracta_dtm.cli._common import OutputFormat, auth_errors, get_state, print_json, print_table
+from pynteracta_dtm.exceptions import ViewNameError
 
 app = typer.Typer(
     help="Explore the datamart: objects, schemas and community view fields.",
@@ -77,4 +78,66 @@ def schema_command(
         ["Column", "Type", "Mode", "Description"],
         [(c.path, c.type, c.mode, c.description) for c in schema.flat()],
         title=f"{resolved.settings.project}.{schema.dataset_id}.{schema.name} ({schema.type})",
+    )
+
+
+def _view(value: str) -> str:
+    """Controlla il nome della vista prima di ogni richiesta: un nome sbagliato dà il codice 2."""
+    try:
+        catalog.community_id(value)
+    except ViewNameError:
+        raise typer.BadParameter(
+            "expected a community view named DATAMART_COMM<id>_POST_M"
+        ) from None
+    return value
+
+
+@app.command("fields")
+def fields_command(
+    ctx: typer.Context,
+    view: Annotated[
+        str,
+        typer.Argument(help="Community view name, DATAMART_COMM<id>_POST_M.", callback=_view),
+    ],
+    dataset: Annotated[
+        DatasetChoice, typer.Option("--dataset", help=_DATASET_HELP)
+    ] = DatasetChoice.READ,
+) -> None:
+    """Map the Interacta fields of a community view to its columns."""
+    state = get_state(ctx)
+    with auth_errors(state):
+        mapping = catalog.field_map(state.resolve(), view, dataset=dataset.value)
+    if state.output is OutputFormat.JSON:
+        print_json(catalog.to_json(mapping))
+        return
+    print_table(
+        [
+            "Origin",
+            "Field id",
+            "Column label",
+            "Type",
+            "Multiple",
+            "Value",
+            "Plain",
+            "Formatted",
+        ],
+        [
+            (
+                f.origin,
+                f.field_id,
+                f.column_label,
+                f.type,
+                "yes" if f.multiple else None,
+                f.columns.value,
+                f.columns.plain,
+                f.columns.formatted,
+            )
+            for f in mapping.fields
+        ],
+        title=f"Fields of {mapping.view} (community {mapping.community_id})",
+    )
+    print_table(
+        ["Column", "Type", "Mode"],
+        [(c.name, c.type, c.mode) for c in mapping.fixed_columns],
+        title="Fixed columns",
     )
