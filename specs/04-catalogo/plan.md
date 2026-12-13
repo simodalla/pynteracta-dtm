@@ -160,7 +160,7 @@ fetch_labels(profile_name, community_id) -> Labels | str
     with _client_factory(profile_name) as client:                  # InteractaClient(profile_name=…)
       definition = client.communities.post_definition(community_id)
       post = {f.id: FieldInfo(f.label, f.type.name if f.type else None) for f in definition.field_definitions if f.id}
-      workflow = {s.id: FieldInfo(s.label, …) for s in <facciata spec 20>}
+      workflow = {s.id: FieldInfo(s.label, s.type.name if s.type else None) for s in definition.workflow_screen_fields if s.id}
       return Labels(post, workflow)
   except KeyError, pydantic.ValidationError, pynteracta.ConfigurationError
         → "the pynteracta profile '<n>' is missing or not valid"
@@ -212,9 +212,9 @@ Interfaccia pubblica nuova, nella pagina di riferimento API:
 
 Interfaccia di `pynteracta` usata: `client.InteractaClient(profile_name=…)` come gestore di
 contesto; `communities.post_definition(id)`; `PostDefinition.field_definitions` (`id`, `label`,
-`type`); la facciata delle schermate del workflow della spec 20, con almeno id, label e tipo di
-ogni campo; le eccezioni pubbliche di `pynteracta.exceptions`. Il nome esatto della facciata lo
-decide la spec 20: il task delle etichette `wf` si adegua.
+`type`); `PostDefinition.workflow_screen_fields` della spec 20 (rilascio 0.21.0), con `id`,
+`label`, `type` (`FieldType` o `None`) e `type_raw` di ogni campo, lista vuota se la community
+non ha workflow; le eccezioni pubbliche di `pynteracta.exceptions`.
 
 ## Configurazione
 
@@ -298,10 +298,9 @@ finte, così i tipi e i campi sono quelli della libreria. Interacta è simulato 
 
 ## Rischi
 
-- **La spec 20 di `pynteracta` non è ancora fatta**: nome e forma della facciata possono
-  cambiare. Mitigazione: i task delle etichette `wf` sono gli ultimi, dopo quelli che non ne
-  dipendono. Il piano richiede solo id, label e tipo per campo. Se il rilascio tarda, la spec 04
-  resta aperta su quei task; non si ripiega sul DTO generato senza una decisione del maintainer.
+- **La facciata delle schermate è nuova** (`pynteracta` 0.21.0, spec 20): il piano ne usa solo
+  `id`, `label` e `type` di `PostDefinition.workflow_screen_fields`. Mitigazione: i task delle
+  etichette `wf` restano gli ultimi e i test le esercitano con definizioni simulate.
 - **`InteractaClient` con `profile_name` risolve da sé la configurazione di `pynteracta`**
   (`PYNTERACTA_CONFIG_FILE` o la cartella dell'utente). Mitigazione: nei test la fixture
   `pynteracta_config` punta sempre a `tmp_path`, così non si legge mai la configurazione vera;

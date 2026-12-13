@@ -6,8 +6,8 @@ Requisiti del PRD: RF-006, RF-007, RF-008, RF-009; toccati RF-013 (solo tabella 
 RF-014, RF-023b, RNF-001, RNF-003, RNF-006, RNF-007, RNF-009, RNF-012
 Dipende da: spec 02 (chiusa): profilo con `read_dataset`, `custom_dataset`, `pynteracta_profile`,
 opzione globale `--output`; spec 03 (chiusa): credenziali e client BigQuery del profilo, eccezioni
-di sessione e di BigQuery, codici di uscita 4 e 5; spec 20 di `pynteracta` (da fare, rilascio
-≥ 0.21.0): facciata pubblica dei campi delle schermate del workflow nella definizione del post,
+di sessione e di BigQuery, codici di uscita 4 e 5; spec 20 di `pynteracta` (chiusa, rilascio
+0.21.0): facciata pubblica dei campi delle schermate del workflow nella definizione del post,
 necessaria alle etichette dei campi `wf` (RNF-012). Lascia pronto per la spec della lettura
 (RF-010…RF-013), che userà il catalogo per sapere quali oggetti e colonne esistono
 
