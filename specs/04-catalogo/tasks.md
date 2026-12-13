@@ -129,7 +129,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   3. In `cli/catalog.py`: comando `fields VIEW [--dataset]`, controllo del nome con
      `typer.BadParameter` prima di `auth_errors`, le due tabelle e il JSON.
 
-### [ ] T07 – Errori comuni ai tre comandi e rete chiusa
+### [x] T07 – Errori comuni ai tre comandi e rete chiusa
 
 - Criteri: 04-C09, 04-C11, 04-C14 (guardia di rete)
 - Dipende da: T06
@@ -146,6 +146,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   1. Scrivere i test e vederli fallire dove il comportamento manca.
   2. Correggere in `catalog.py` o in `_bigquery.py` solo ciò che i test mostrano mancante
      (per esempio la traduzione di `NetworkAccessBlocked`), senza toccare i messaggi di 03-C04.
+     Esito: nessuna correzione necessaria; il caso con `--labels` di 04-C11 si aggiunge con T09.
 
 ### [ ] T08 – Dipendenza da `pynteracta` 0.21.0 ed etichette da Interacta
 
