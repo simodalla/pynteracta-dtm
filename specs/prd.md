@@ -86,7 +86,11 @@ Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintain
   postazioni (spec 03).
 - RF-005. Sessione scaduta o revocata: lo strumento la riconosce (compresa la scadenza imposta
   dalle politiche di riautenticazione dell'ente), lo dice con un messaggio che indica di rifare il
-  login ed esce con un codice dedicato (RF-023). Nessun ripiego su altre credenziali.
+  login ed esce con un codice dedicato (RF-023). Nessun ripiego su altre credenziali. Durata
+  osservata (prova della spec 03, chiusa il 2026-12-13): con il client dell'ente la sessione su
+  file del server è rimasta valida per oltre 36 ore dal login, con un controllo ogni ora sempre
+  riuscito; la riautenticazione periodica della console di Google Cloud non l'ha interrotta. Un
+  periodo più lungo imposto dall'ente si vedrebbe come uscita 4 dei timer.
 
 ### Catalogo
 
@@ -270,11 +274,6 @@ Da confermare.
 
 Da chiudere prima o durante le prime spec.
 
-- Durata reale della sessione: verificare con una prova di almeno 24 ore che il refresh token
-  ottenuto con il client dell'ente non sia soggetto alla riautenticazione periodica prevista per
-  la console e gli strumenti di Google Cloud. Esito parziale della spec 03: sessione ancora valida
-  circa 12 ore e mezza dopo il login; la prova di 24 ore è rinviata come debito dopo la chiusura
-  della spec. Se la sessione decade, lo strumento esce con 4 e invita al login (RF-005, RF-023b).
 - Aggiornamento del datamart: orario del caricamento, momento fino a cui arrivano i dati e fuso
   delle colonne di data. Sono da chiedere a chi fornisce il datamart, e decidono a che ora ha
   senso pianificare i comandi.
@@ -300,3 +299,6 @@ Da chiudere prima o durante le prime spec.
   login senza browser e chiusura senza revoca; aggiunti e confermati RF-023b (codici di uscita 4 e
   5) e RF-025 (log su standard error); §5 con `google-cloud-bigquery`. Chiusa la questione "Scope
   OAuth" (`bigquery` ed `email`); la durata della sessione resta aperta, con un esito parziale.
+- 2026-12-13: prova di durata della sessione, rimasta come debito della spec 03. Sessione ancora
+  valida oltre 36 ore dopo il login, con `auth status --check` riuscito ogni ora; esce dalle
+  questioni aperte e l'esito è in RF-005.
