@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import requests
 import structlog
-from google.api_core import exceptions as api_exceptions
 from google.auth.transport.requests import Request
 from google.cloud import bigquery
 from google.oauth2.credentials import Credentials
@@ -28,6 +27,7 @@ from pynteracta import google_oauth, google_session
 from pynteracta.google_session import GoogleSignIn, ManualSignIn
 
 from pynteracta_dtm import __version__
+from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm._session_store import (
     HINTS,
     KEYCHAIN_SERVICE,
@@ -71,7 +71,6 @@ SCOPES: tuple[str, ...] = (BIGQUERY_SCOPE, "email")
 """Gli scope chiesti al consenso, in quest'ordine."""
 
 _EMAIL_SCOPES = frozenset({"email", "https://www.googleapis.com/auth/userinfo.email"})
-_PROBE_TIMEOUT = 30.0
 _DEFAULT_LIFETIME = 3600
 _EXPIRY_MARGIN = timedelta(seconds=60)
 # google-auth rifiuta una scadenza a meno di 3 minuti e 45 secondi: sotto questa durata, margine
@@ -246,29 +245,12 @@ def _probe_dataset(project: str, dataset: str, credentials: Any) -> None:
         BigQueryError: accesso negato, dataset non trovato, errore di BigQuery o di rete. Il
             messaggio nomina progetto e dataset, non riporta il testo di BigQuery.
     """
-    where = f"dataset '{dataset}' of project '{project}'"
-    try:
+    with bigquery_errors(f"dataset '{dataset}' of project '{project}'"):
         client = bigquery.Client(project=project, credentials=credentials)
         try:
-            client.get_dataset(
-                f"{project}.{dataset}",
-                retry=bigquery.DEFAULT_RETRY.with_timeout(_PROBE_TIMEOUT),
-                timeout=_PROBE_TIMEOUT,
-            )
+            client.get_dataset(f"{project}.{dataset}", retry=READ_RETRY, timeout=READ_TIMEOUT)
         finally:
             client.close()
-    except (AuthenticationError, ConfigurationError):
-        raise
-    except api_exceptions.Forbidden:
-        raise BigQueryError(
-            f"BigQuery denied access to the {where}: check that the account can read the datamart"
-        ) from None
-    except api_exceptions.NotFound:
-        raise BigQueryError(f"BigQuery did not find the {where}") from None
-    except Exception as exc:
-        raise BigQueryError(
-            f"BigQuery did not respond for the {where} ({type(exc).__name__})"
-        ) from None
 
 
 def _finish(  # noqa: PLR0913

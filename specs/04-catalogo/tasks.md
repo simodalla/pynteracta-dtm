@@ -12,7 +12,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
 
 ## Elenco
 
-### [ ] T01 – Traduzione condivisa degli errori di BigQuery e `ViewNameError`
+### [x] T01 – Traduzione condivisa degli errori di BigQuery e `ViewNameError`
 
 - Criteri: 04-C10 (famiglia delle eccezioni); caratterizzazione di 03-C04
 - Dipende da: nessuno
@@ -20,7 +20,9 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   - `tests/unit/test_auth_login.py` (03-C04) resta verde senza modifiche: fissa messaggi ed esiti
     di `_probe_dataset` prima e dopo il passaggio (caratterizzazione prevista dal piano);
   - `tests/unit/test_catalog_library.py`: `ViewNameError` è sottoclasse di `DtmError` e di
-    `ValueError`.
+    `ValueError`;
+  - `tests/unit/test_bigquery_errors.py`: i testi esatti dei messaggi della prova (caratterizzazione,
+    verde prima del passaggio), `READ_RETRY` e `READ_TIMEOUT` nella prova, `not_found`.
 - Passi:
   1. Eseguire `test_auth_login.py` e vederlo verde sul codice di oggi.
   2. Scrivere il test di `ViewNameError` e vederlo fallire; aggiungere l'eccezione a
