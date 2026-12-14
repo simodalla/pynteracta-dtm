@@ -4,7 +4,7 @@ Stato: approvata
 Branch: `spec_05_lettura`
 Requisiti del PRD: RF-010, RF-011, RF-013, RF-014; toccati RF-001 (campi nuovi del profilo),
 RF-023 (codice di uscita 6), RNF-001, RNF-003, RNF-004, RNF-005, RNF-006, RNF-007, RNF-008,
-RNF-009, RNF-012
+RNF-009, RNF-012; ADR 0001 (limiti del profilo che variabile e opzione possono solo stringere)
 Dipende da: spec 02 (chiusa): profilo con `project`, `read_dataset`, `max_bytes_billed`, opzione
 globale `--output`, `config set`; spec 03 (chiusa): credenziali e client BigQuery del profilo,
 eccezioni di sessione e di BigQuery, codici di uscita 4 e 5; spec 04 (chiusa): metadati e schema
@@ -50,6 +50,20 @@ opzione globale, `config set`, `config show` con la provenienza):
 | `max_rows` | tetto alle righe mostrate a video da `query` e `preview` (RNF-008) | 100 | intero maggiore di zero |
 | `hidden_columns` | colonne che `preview` non legge e non mostra (RNF-008) | elenco vuoto | elenco di nomi di colonna; con `config set`, variabile e opzione si scrive come nomi separati da virgola |
 
+Per questi due campi la precedenza di RF-001 ha un'eccezione (ADR 0001): variabile e opzione
+globale (o l'override passato da Python) possono solo stringere il limite, mai allargarlo.
+
+- `hidden_columns` effettivo è l'**unione** degli elenchi di file, variabile e opzione, senza
+  doppioni e senza distinguere maiuscole e minuscole. Variabile e opzione aggiungono colonne; un
+  elenco vuoto non toglie nulla.
+- `max_rows` effettivo è il **minimo** tra il valore del file (o 100, se il file non lo imposta)
+  e quelli di variabile e opzione. Per alzarlo oltre 100 serve il file (`config set max_rows`).
+
+In `config show` la provenienza è la sorgente che determina il valore effettivo: per `max_rows`
+quella con il valore più basso (a parità, la più debole, che le altre non hanno cambiato); per
+`hidden_columns` la più forte che ha aggiunto almeno un nome nuovo, altrimenti quella sotto (file
+o predefinito). La forma dell'uscita non cambia.
+
 Il tetto ai byte resta `max_bytes_billed` (spec 02), e vale per ogni query lanciata da questa
 spec, compresa l'anteprima delle viste e la prova a secco nel suo confronto.
 
@@ -86,7 +100,8 @@ e non scrive nulla (RNF-004).
 **`--dry-run`.** Esegue i due controlli e la prova a secco, poi si ferma: riporta il tipo di
 istruzione, i byte stimati, il tetto e se la stima lo supera; in JSON gli stessi dati come campi di
 un documento. Esce con 0 anche quando la stima supera il tetto, perché serve a misurarla; esce con
-2 se la query non è una lettura.
+2 se la query non è una lettura. Non si combina con `--export`: insieme sono un errore d'uso (2),
+senza richieste di rete.
 
 **Uscita.** Le righe del risultato, in tabella o, con `--output json`, come elenco JSON di oggetti
 con le colonne del risultato. A video si mostrano al massimo `max_rows` righe; `--max-rows N`
@@ -120,7 +135,8 @@ nascoste, il comando esce con 2 e lo dice, senza leggere righe. Nessuna opzione 
   tetto: il limite di righe non riduce i byte letti da una vista.
 
 **Uscita.** Come `query`: tabella o elenco JSON, con l'avviso su stderr se l'oggetto ha più righe
-di quelle mostrate, quando il numero è noto.
+di quelle mostrate, quando il numero è noto. L'avviso suggerisce `query --export`, perché
+`preview --export` scrive solo le righe dell'anteprima.
 
 ### Esportazione su file: `--export` e `--export-format`
 
@@ -137,8 +153,13 @@ stanno fuori dall'interfaccia pubblica (RNF-012):
   `Wrote N rows to PATH (fmt)`.
 - `query --export` scrive **tutte** le righe del risultato, senza il tetto `max_rows`; il tetto ai
   byte resta. `preview --export` scrive le stesse righe dell'anteprima, senza le colonne nascoste.
-- Le cartelle mancanti si creano. Un file esistente si sostituisce; la scrittura passa da un file
-  temporaneo, così un errore a metà lascia il file precedente com'era.
+- Le cartelle mancanti e il file temporaneo accanto alla destinazione si creano prima della
+  query: un percorso non scrivibile esce con 1 senza avviare job. Un file esistente si
+  sostituisce solo a scrittura completata, così un errore a metà lascia il file precedente
+  com'era; il file sostituito mantiene i suoi permessi, uno nuovo prende quelli della umask.
+- Un valore che il Parquet non può rappresentare nel tipo della sua colonna (per esempio un
+  `BIGNUMERIC` oltre le 38 cifre intere) ferma l'export con 2, un messaggio che non riporta il
+  valore e il file precedente intatto.
 - YAML e Parquet richiedono librerie facoltative, negli extra `yaml`, `parquet` ed `export` (tutte
   e due). Se manca quella del formato chiesto, il comando esce con 3 e un messaggio con il comando
   per installarla, prima di lanciare la query.
@@ -152,6 +173,7 @@ stanno fuori dall'interfaccia pubblica (RNF-012):
 | `TIMESTAMP`, `DATETIME`, `DATE`, `TIME` | ISO 8601 (`TIMESTAMP` con fuso) | ISO 8601 come testo | tipo temporale corrispondente |
 | `NUMERIC`, `BIGNUMERIC` | testo del numero | stringa, per non perdere precisione | decimale |
 | `BYTES` | base64 | base64 | binario |
+| `FLOAT64` NaN e infiniti | `NaN`, `Infinity`, `-Infinity` | gli stessi come testo, perché JSON non li ammette come numeri | `double` |
 | altri scalari | come testo | numero, booleano o testo | tipo corrispondente |
 
 Il Parquet prende i tipi dallo schema del risultato dato da BigQuery, quindi ha le colonne giuste
@@ -218,22 +240,23 @@ In inglese, con valori finti e riconoscibili (RNF-003):
 | 05-C01 | Con BigQuery simulato, `query` con una `SELECT` o una `WITH … SELECT` fa prima la prova a secco, poi esegue il job con il tetto `max_bytes_billed`, progetto `project` e dataset predefinito `read_dataset`, senza tabella di destinazione; stampa le righe in tabella, e con `--output json` lo standard output è solo un elenco JSON di oggetti con le colonne del risultato; esce con 0. | RF-010, RF-013, RNF-004, RNF-006 |
 | 05-C02 | `query` con più istruzioni, con un'istruzione che non è una lettura (almeno `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE`, `DROP`, `CALL`, uno script con `DECLARE`) o con un testo che il controllo locale non sa analizzare esce con 2 e un messaggio che dice il motivo, senza alcuna chiamata a BigQuery; con un testo che il controllo locale accetta ma che la prova a secco simulata classifica diversamente da `SELECT`, esce con 2 senza eseguire il job. | RF-010, RNF-004 |
 | 05-C03 | Quando la prova a secco stima più byte di `max_bytes_billed`, `query` esce con 6 e un messaggio con stima e tetto, senza eseguire il job; quando BigQuery simulato ferma il job per il superamento del tetto, l'uscita è ancora 6; `--max-bytes-billed` cambia il tetto usato in tutti e due i casi. | RF-010, RNF-006, RF-023c |
-| 05-C04 | `query --dry-run` riporta tipo di istruzione, byte stimati, tetto e superamento, in tabella e come documento JSON con `--output json`, esce con 0 anche con la stima oltre il tetto ed esegue solo la prova a secco; con una query che non è una lettura esce con 2. | RF-010 |
+| 05-C04 | `query --dry-run` riporta tipo di istruzione, byte stimati, tetto e superamento, in tabella e come documento JSON con `--output json`, esce con 0 anche con la stima oltre il tetto ed esegue solo la prova a secco; con una query che non è una lettura esce con 2; con `--export` esce con 2 senza richieste di rete. | RF-010 |
 | 05-C05 | `query --file q.sql` e `query --file -` con il SQL sullo standard input si comportano come il SQL dato come argomento; argomento e `--file` insieme, o nessuno dei due, escono con 2 senza richieste di rete; un file che non si legge esce con 2 e lo nomina. | RF-010 |
 | 05-C06 | Con un risultato di più righe di `max_rows`, `query` mostra `max_rows` righe e scrive sullo standard error un avviso con righe mostrate e totali; con `--output json` lo standard output è un elenco JSON valido di `max_rows` elementi; `--max-rows` minore di `max_rows` mostra quel numero, maggiore mostra `max_rows`. | RF-010, RNF-008 |
-| 05-C07 | `preview` di una tabella simulata legge le righe senza creare job, chiedendo solo le colonne non nascoste e 10 righe (o `max_rows` se minore, o `--max-rows` entro `max_rows`); le colonne in `hidden_columns`, confrontate senza distinguere maiuscole e minuscole, non compaiono né a video né in JSON; un nome di `hidden_columns` assente dall'oggetto è ignorato; con `--dataset custom` cerca nel personalizzato. | RF-011, RNF-008 |
+| 05-C07 | `preview` di una tabella simulata legge le righe senza creare job, chiedendo solo le colonne non nascoste e 10 righe (o `max_rows` se minore, o `--max-rows` entro `max_rows`); le colonne in `hidden_columns`, confrontate senza distinguere maiuscole e minuscole, non compaiono né a video né in JSON; un nome di `hidden_columns` assente dall'oggetto è ignorato; con `--dataset custom` cerca nel personalizzato; l'avviso di troncamento suggerisce `query --export`. | RF-011, RNF-008 |
 | 05-C08 | `preview` di una vista simulata esegue una query che esclude le colonne nascoste presenti e ha il limite di righe, dopo una prova a secco, con il tetto ai byte; con la stima oltre il tetto esce con 6 senza eseguire il job; se tutte le colonne sono nascoste esce con 2 senza leggere righe; un oggetto inesistente esce con 5 e il messaggio nomina dataset e oggetto. | RF-011, RNF-006, RNF-008 |
 | 05-C09 | Con `--export`, `query` e `preview` scrivono il file nel formato dedotto dall'estensione (`.csv`, `.json`, `.yaml`, `.yml`, `.parquet`) o forzato da `--export-format`, lasciano vuoto lo standard output e scrivono sullo standard error `Wrote N rows to PATH (fmt)`; un'estensione non riconosciuta senza `--export-format`, o un `--export-format` sconosciuto, esce con 2 senza richieste di rete; `query --export` scrive tutte le righe anche oltre `max_rows`, `preview --export` le righe dell'anteprima senza colonne nascoste. | RF-013, RNF-008 |
-| 05-C10 | Dato un risultato simulato con `STRUCT`, `ARRAY`, `NULL`, `TIMESTAMP`, `DATE`, `NUMERIC` e `BYTES`, il CSV ha gli annidati come JSON compatto, `NULL` come cella vuota, `NUMERIC` come testo e `BYTES` in base64; JSON (anche `--output json` a video) e YAML hanno gli annidati strutturati, le date in ISO 8601 (`TIMESTAMP` con fuso), `NUMERIC` come stringa e `BYTES` in base64; un risultato vuoto dà un CSV con la sola intestazione e un elenco vuoto in JSON e YAML. | RF-013 |
-| 05-C11 | Il Parquet esportato dallo stesso risultato, riletto, ha le colonne annidate come tipi annidati (non stringhe), le date come tipi temporali e `NUMERIC` come decimale; un risultato vuoto dà un Parquet con le colonne e i tipi dello schema e zero righe. | RF-013 |
+| 05-C10 | Dato un risultato simulato con `STRUCT`, `ARRAY`, `NULL`, `TIMESTAMP`, `DATE`, `NUMERIC` e `BYTES`, il CSV ha gli annidati come JSON compatto, `NULL` come cella vuota, `NUMERIC` come testo e `BYTES` in base64; JSON (anche `--output json` a video) e YAML hanno gli annidati strutturati, le date in ISO 8601 (`TIMESTAMP` con fuso), `NUMERIC` come stringa e `BYTES` in base64; un `FLOAT64` NaN o infinito è `NaN`, `Infinity` o `-Infinity` in CSV e lo stesso testo in JSON e YAML, e il JSON resta valido; un risultato vuoto dà un CSV con la sola intestazione e un elenco vuoto in JSON e YAML. | RF-013 |
+| 05-C11 | Il Parquet esportato dallo stesso risultato, riletto, ha le colonne annidate come tipi annidati (non stringhe), le date come tipi temporali e `NUMERIC` come decimale; un risultato vuoto dà un Parquet con le colonne e i tipi dello schema e zero righe; un valore che non entra nel tipo della colonna esce con 2, senza il valore nel messaggio e con il file preesistente intatto. | RF-013 |
 | 05-C12 | Senza la libreria facoltativa del formato chiesto (YAML o Parquet), `query --export` e `preview --export` escono con 3 e un messaggio con il comando per installare l'extra, senza richieste a BigQuery. | RF-013 |
-| 05-C13 | L'export crea le cartelle mancanti e sostituisce un file esistente; se la scrittura fallisce a metà, il file preesistente resta identico byte per byte e non resta un file temporaneo nella cartella. | RF-013 |
-| 05-C14 | `max_rows` e `hidden_columns` si leggono da file, variabile `PYNTERACTA_DTM_<CAMPO>` e opzione globale con la precedenza di RF-001 e compaiono in `config show` con la provenienza; senza configurazione valgono 100 e l'elenco vuoto; `config set max_rows` con un valore non intero o ≤ 0 esce con 3 e lascia il file identico; `config set hidden_columns "a, b"` scrive l'elenco `["a", "b"]`. | RF-001, RNF-008 |
+| 05-C13 | L'export crea le cartelle mancanti e sostituisce un file esistente; se la scrittura fallisce a metà, il file preesistente resta identico byte per byte e non resta un file temporaneo nella cartella; una cartella non scrivibile esce con 1 senza avviare job, e il client BigQuery si chiude anche se la scrittura fallisce prima della prima pagina; il file sostituito mantiene i suoi permessi e uno nuovo segue la umask. | RF-013 |
+| 05-C14 | `max_rows` e `hidden_columns` si leggono da file, variabile `PYNTERACTA_DTM_<CAMPO>` e opzione globale con la precedenza di RF-001, salvo l'eccezione di 05-C20, e compaiono in `config show` con la provenienza; senza configurazione valgono 100 e l'elenco vuoto; `config set max_rows` con un valore non intero o ≤ 0 esce con 3 e lascia il file identico; `config set hidden_columns "a, b"` scrive l'elenco `["a", "b"]`. | RF-001, RNF-008 |
 | 05-C15 | Da Python, prova a secco, query, anteprima ed esportazione sono funzioni pubbliche documentate nel riferimento API che restituiscono oggetti tipizzati (schema con sottocampi, righe, totale, troncamento, id del job, byte); nessuna scrive sullo standard output né legge lo standard input; il rifiuto di una non-lettura e quello per costo sono eccezioni distinte derivate dall'eccezione base del pacchetto, e quella per costo riporta stima e tetto; la query senza limite restituisce tutte le righe. | RF-014 |
 | 05-C16 | In una serie di test con valori riconoscibili (testo SQL con un letterale, valori delle righe, token, email dell'account), su comandi riusciti, rifiutati e falliti, nessuno di questi valori compare nei log, che riportano id del job, byte e numero di righe. | RNF-001, RNF-007 |
 | 05-C17 | Per `query` e `preview`: senza `project` o `read_dataset` nel profilo escono con 3 prima di qualunque richiesta di rete; con sessione Google assente o rifiutata (`invalid_grant`) escono con 4 e invitano a `pynteracta-dtm auth login`; con un errore di rete o di sintassi da BigQuery escono con 5. | RF-023, RF-005 |
 | 05-C18 | I test di questa spec non chiamano BigQuery, Google né Interacta: il client BigQuery è simulato, un test fallisce se durante il giro normale parte una connessione di rete, e progetti, dataset, oggetti, colonne e valori delle righe nei test e nella documentazione sono finti e riconoscibili. | RNF-009, RNF-003 |
 | 05-C19 | `docs/reading.md` e la pagina di riferimento API della lettura esistono e sono nella navigazione; `docs/configuration.md` descrive `max_rows` e `hidden_columns`; README, home e installazione citano lettura ed extra; `mkdocs build --strict` riesce. | RF-014, RNF-003 |
+| 05-C20 | Con `hidden_columns = ["a"]` nel file, `--hidden-columns b` o `PYNTERACTA_DTM_HIDDEN_COLUMNS=B` danno l'unione (`a` e `b`, ognuna una volta), mentre `--hidden-columns ""` o la variabile `,` lasciano `a` e `preview` continua a nasconderla; con `max_rows = 50` nel file, l'opzione globale o la variabile a `500` lasciano 50 e a `20` danno 20; senza `max_rows` nel file, `500` lascia 100; `config show` riporta come provenienza la sorgente che determina il valore effettivo; lo stesso vale per gli override passati da Python. | RF-001, RNF-008 |
 
 ## Casi limite
 
@@ -257,6 +280,9 @@ In inglese, con valori finti e riconoscibili (RNF-003):
   5 (05-C08).
 - `preview` di una tabella vuota → elenco vuoto, uscita 0 (05-C07).
 - `--export-format` senza `--export` → ignorato, uscita a video (05-C09).
+- `query --dry-run --export PATH` → errore d'uso, 2, nessun file (05-C04).
+- `--hidden-columns ""` con colonne nascoste nel file → nessun effetto, restano nascoste (05-C20).
+- `--max-rows 500` globale con `max_rows = 100` nel file → 100 (05-C20).
 - `--export` in una cartella non scrivibile → 1 con un messaggio che nomina il percorso, file
   preesistente intatto (05-C13).
 - `--file` vuoto o di soli commenti → testo che non contiene una lettura, 2 (05-C05).
@@ -314,7 +340,9 @@ Con il task di chiusura, inoltre:
 | Testo che il controllo locale non sa analizzare → rifiutato | Lasciare decidere la prova a secco | Più sicuro: si esegue solo ciò che si è capito; qualche query valida ma esotica può non passare |
 | Anteprima delle tabelle con la lettura diretta delle righe, delle viste con una query con prova a secco e tetto | Sempre una query; solo tabelle | Le tabelle costano zero; le viste, che sono la maggior parte del datamart, non si leggono direttamente |
 | Tetto alle righe a video su `query` e `preview`; `hidden_columns` solo su `preview` | Tutto anche sulle query; tutto solo sull'anteprima | PRD §6: anche le righe delle query arrivano al modello; sulle query il nome della colonna, con gli alias, non garantisce nulla |
-| `max_rows` (100) e `hidden_columns` nel profilo; `--max-rows` può solo abbassare; nessuna opzione per le colonne nascoste | Opzione libera e `--show-hidden`; solo opzioni del comando | Il limite lo decide chi configura il profilo, l'agente non lo scavalca |
+| `max_rows` (100) e `hidden_columns` nel profilo; `--max-rows` del comando può solo abbassare; variabile e opzione globale possono solo stringere (unione per `hidden_columns`, minimo per `max_rows`), mai allargare (ADR 0001); nessuna opzione per mostrare le colonne nascoste | Opzione libera e `--show-hidden`; solo opzioni del comando; precedenza piena di RF-001; solo il file | Il limite lo decide chi configura il profilo, l'agente non lo scavalca; variabile e opzione restano utili per stringere, anche sul server |
+| In `config show`, provenienza = la sorgente che determina il valore effettivo | Elenco di tutte le sorgenti; nuova provenienza `combined` | La forma dell'uscita di RF-001a non cambia e dice comunque da dove viene il limite |
+| `--dry-run` con `--export` → 2; NaN e infiniti come testo; valore che il Parquet non sa rappresentare → 2; file esportato con i permessi del file sostituito o della umask | Ignorare `--export`; `NaN` nudo o `null`; traceback; permessi `0600` | Correzioni della revisione del codice: nessuna opzione ignorata in silenzio, JSON sempre valido, come l'export di BigQuery, errori leggibili, file condivisibili come prima |
 | `preview` mostra 10 righe, entro `max_rows` | `preview` fino a `max_rows` | Un'anteprima resta piccola |
 | Non-lettura → 2; costo oltre il tetto → nuovo codice 6, anche quando è BigQuery a fermare il job | 2 e 5; nuovi 6 e 7 | Il costo si distingue da un guasto: uno script o un agente può alzare il tetto consapevolmente; il rifiuto di una non-lettura è un errore d'uso |
 | `--dry-run` esce con 0 anche con la stima oltre il tetto | Uscita 6 | Serve proprio a misurare la stima prima di cambiare il tetto |
