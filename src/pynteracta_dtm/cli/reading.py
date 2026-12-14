@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -12,8 +13,10 @@ import typer
 
 from pynteracta_dtm import export, reading
 from pynteracta_dtm.cli._common import (
+    EXIT_GENERIC,
     CliState,
     OutputFormat,
+    fail,
     get_state,
     print_json,
     print_table,
@@ -62,8 +65,40 @@ def print_result(state: CliState, result: reading.ReadResult) -> None:
 
 _MAX_ROWS_HELP = "Show at most N rows; never more than max_rows of the profile."
 
+ExportOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--export",
+        metavar="PATH",
+        help="Write the rows to PATH instead of the screen; format from the extension.",
+    ),
+]
+ExportFormatOption = Annotated[
+    str | None,
+    typer.Option("--export-format", help="Export format override: csv, json, yaml or parquet."),
+]
 
-def query(
+
+def _export_format(state: CliState, path: Path | None, fmt: str | None) -> str | None:
+    """Il formato dell'export, controllato con la sua libreria prima di ogni richiesta."""
+    if path is None:
+        return None
+    with read_errors(state):
+        chosen = export.export_format(path, fmt)
+        export.require_format_library(chosen)
+    return chosen
+
+
+def _write(path: Path, fmt: str, write: Callable[[], int]) -> None:
+    """Esegue la scrittura e stampa il riepilogo su stderr; un file non scrivibile dà 1."""
+    try:
+        count = write()
+    except OSError as exc:
+        raise fail(f"cannot write '{path}' ({type(exc).__name__})", EXIT_GENERIC) from None
+    typer.echo(f"Wrote {count} rows to {path} ({fmt})", err=True)
+
+
+def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ctx: typer.Context,
     sql: Annotated[
         str | None, typer.Argument(help="The SQL of a single read (SELECT).", show_default=False)
@@ -79,13 +114,17 @@ def query(
     max_rows: Annotated[
         int | None, typer.Option("--max-rows", min=1, metavar="N", help=_MAX_ROWS_HELP)
     ] = None,
+    export_path: ExportOption = None,
+    export_format: ExportFormatOption = None,
 ) -> None:
     """Run a read-only SQL query on the datamart, within the bytes billed cap.
 
-    Unqualified table names are in the read dataset of the profile.
+    Unqualified table names are in the read dataset of the profile. With --export every row
+    is written to the file, page by page.
     """
     state = get_state(ctx)
     text = _sql_text(sql, file)
+    fmt = None if dry_run else _export_format(state, export_path, export_format)
     if dry_run:
         with read_errors(state):
             plan = reading.dry_run(state.resolve(), text)
@@ -103,6 +142,9 @@ def query(
         return
     with read_errors(state):
         resolved = state.resolve()
+        if export_path is not None and fmt is not None:
+            _write(export_path, fmt, lambda: export.export_query(resolved, text, export_path, fmt))
+            return
         result = reading.run_query(resolved, text, max_rows=rows_shown(resolved, max_rows))
     print_result(state, result)
 
@@ -114,7 +156,7 @@ class DatasetChoice(StrEnum):
     CUSTOM = "custom"
 
 
-def preview(
+def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ctx: typer.Context,
     name: Annotated[str, typer.Argument(help="Table or view name, without project or dataset.")],
     dataset: Annotated[
@@ -130,12 +172,15 @@ def preview(
             help="Show N rows (default 10); never more than max_rows of the profile.",
         ),
     ] = None,
+    export_path: ExportOption = None,
+    export_format: ExportFormatOption = None,
 ) -> None:
     """Show a few rows of a table or view, without the hidden columns of the profile.
 
     Tables are read directly, at no cost; views with a capped query.
     """
     state = get_state(ctx)
+    fmt = _export_format(state, export_path, export_format)
     with read_errors(state):
         resolved = state.resolve()
         result = reading.preview(
@@ -144,6 +189,9 @@ def preview(
             dataset=dataset.value,
             max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
         )
+    if export_path is not None and fmt is not None:
+        _write(export_path, fmt, lambda: export.export_result(result, export_path, fmt))
+        return
     print_result(state, result)
 
 

@@ -220,7 +220,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `preview` a `cli/reading.py` e registrarlo.
 
-### [ ] T14 – `--export` e `--export-format` su `query` e `preview`
+### [x] T14 – `--export` e `--export-format` su `query` e `preview`
 
 - Criteri: 05-C09, 05-C10 (`--output json`), 05-C12, 05-C13 (CLI)
 - Dipende da: T11, T13

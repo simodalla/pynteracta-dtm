@@ -7,14 +7,17 @@ import base64
 import csv
 import io
 import json
+import os
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import bigquery_fakes as bf
 import pytest
 from ruamel.yaml import YAML
+from typer.testing import CliRunner
 
 from pynteracta_dtm import export
+from pynteracta_dtm.cli import app
 from pynteracta_dtm.exceptions import ConfigurationError, ExportFormatError
 from pynteracta_dtm.reading import ReadResult
 
@@ -412,3 +415,173 @@ def test_export_query_error_on_a_page_keeps_the_previous_file(streaming, catalog
     assert path.read_bytes() == b"previous content"
     assert sorted(p.name for p in tmp_path.iterdir() if p.suffix != ".toml") == ["out.csv"]
     assert streaming.methods()[-1] == "close"
+
+
+# --- `--export` e `--export-format` sui comandi (T14) -----------------------------------------
+
+GENERIC_ERROR = 1
+USAGE_ERROR = 2
+CONFIG_ERROR = 3
+runner = CliRunner()
+SEVEN = 7
+
+
+def _cli(config, *args):
+    return runner.invoke(app, ["--config-file", str(config), *args])
+
+
+@pytest.fixture
+def table(reading_bigquery):
+    reading_bigquery.add(
+        bf.READ_DATASET,
+        "EXAMPLE_TABLE",
+        bf.FakeObject(
+            "TABLE",
+            columns=[bf.column("example_name"), bf.column("EXAMPLE_EMAIL")],
+            rows=[
+                {"example_name": f"Example Person {i}", "EXAMPLE_EMAIL": "person@example.com"}
+                for i in range(SEVEN)
+            ],
+        ),
+    )
+    return reading_bigquery
+
+
+@pytest.mark.criterio("05-C09")
+@pytest.mark.parametrize(
+    ("name", "option", "fmt"),
+    [
+        ("out.csv", [], "csv"),
+        ("out.json", [], "json"),
+        ("out.yaml", [], "yaml"),
+        ("out.yml", [], "yaml"),
+        ("out.parquet", [], "parquet"),
+        ("out.data", ["--export-format", "json"], "json"),
+    ],
+)
+def test_query_export(streaming, catalog_config, tmp_path, name, option, fmt):  # noqa: PLR0913, PLR0917
+    path = tmp_path / name
+
+    result = _cli(catalog_config, "query", "--export", str(path), *option, "SELECT 1")
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout == ""
+    assert result.stderr == f"Wrote {MANY} rows to {path} ({fmt})\n"
+    assert _count(path, fmt) == MANY
+
+
+@pytest.mark.criterio("05-C09")
+def test_preview_export_writes_the_preview_without_hidden_columns(table, catalog_config, tmp_path):
+    path = tmp_path / "out.json"
+
+    result = _cli(
+        catalog_config,
+        "--hidden-columns",
+        "example_email",
+        "preview",
+        "--export",
+        str(path),
+        "--max-rows",
+        "3",
+        "EXAMPLE_TABLE",
+    )
+
+    assert result.exit_code == 0, result.stderr
+    assert result.stdout == ""
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    assert rows == [{"example_name": f"Example Person {i}"} for i in range(3)]
+    assert "person@example.com" not in path.read_text(encoding="utf-8")
+    assert result.stderr == f"Wrote 3 rows to {path} (json)\n"
+
+
+@pytest.mark.criterio("05-C09")
+@pytest.mark.parametrize(
+    ("name", "option"), [("out.txt", []), ("out.csv", ["--export-format", "xml"])]
+)
+@pytest.mark.parametrize("command", [["query", "SELECT 1"], ["preview", "EXAMPLE_TABLE"]])
+def test_unknown_export_format_is_a_usage_error(  # noqa: PLR0913, PLR0917
+    streaming, catalog_config, tmp_path, name, option, command
+):
+    result = _cli(catalog_config, command[0], "--export", str(tmp_path / name), *option, command[1])
+
+    assert result.exit_code == USAGE_ERROR
+    assert "csv, json, yaml, parquet" in result.stderr
+    assert streaming.built == 0
+
+
+@pytest.mark.criterio("05-C09")
+def test_export_format_without_export_is_ignored(streaming, catalog_config):
+    result = _cli(catalog_config, "--output", "json", "query", "--export-format", "xml", "SELECT 1")
+
+    assert result.exit_code == 0, result.stderr
+    assert len(json.loads(result.stdout)) == 100  # noqa: PLR2004
+
+
+@pytest.mark.criterio("05-C10")
+def test_output_json_on_screen_uses_the_export_values(reading_bigquery, catalog_config):
+    reading_bigquery.query_result = bf.FakeQuery(columns=COLUMNS, rows=[ROW])
+
+    result = _cli(catalog_config, "--output", "json", "query", "SELECT 1")
+
+    assert json.loads(result.stdout) == [AS_JSON]
+
+
+@pytest.mark.criterio("05-C10")
+def test_table_on_screen_uses_the_csv_text(reading_bigquery, catalog_config):
+    reading_bigquery.query_result = bf.FakeQuery(
+        columns=[bf.column("example_ts", "TIMESTAMP"), bf.column("example_null")],
+        rows=[{"example_ts": ROW["example_ts"], "example_null": None}],
+    )
+
+    result = _cli(catalog_config, "query", "SELECT 1")
+
+    assert result.exit_code == 0, result.stderr
+    assert bf.table_rows(result.stdout) == [[AS_CSV["example_ts"], ""]]
+
+
+@pytest.mark.criterio("05-C12")
+@pytest.mark.parametrize(
+    ("command", "name", "extra", "blocked"),
+    [
+        (["query", "SELECT 1"], "out.parquet", "parquet", "pyarrow"),
+        (["preview", "EXAMPLE_TABLE"], "out.yaml", "yaml", "ruamel.yaml"),
+    ],
+)
+def test_missing_library_exits_with_3_before_the_client(  # noqa: PLR0913, PLR0917
+    table, catalog_config, tmp_path, no_extra, command, name, extra, blocked
+):
+    no_extra(blocked)
+
+    result = _cli(catalog_config, command[0], "--export", str(tmp_path / name), command[1])
+
+    assert result.exit_code == CONFIG_ERROR
+    assert f"pynteracta-dtm[{extra}]" in result.stderr
+    assert table.built == 0
+
+
+@pytest.mark.criterio("05-C13")
+def test_export_creates_directories_and_replaces_files(streaming, catalog_config, tmp_path):
+    path = tmp_path / "a" / "b" / "out.csv"
+
+    first = _cli(catalog_config, "query", "--export", str(path), "SELECT 1")
+    second = _cli(catalog_config, "query", "--export", str(path), "SELECT 1")
+
+    assert (first.exit_code, second.exit_code) == (0, 0)
+    assert _count(path, "csv") == MANY
+
+
+@pytest.mark.criterio("05-C13")
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a non-root user")
+def test_unwritable_directory_exits_with_1(streaming, catalog_config, tmp_path):
+    folder = tmp_path / "locked"
+    folder.mkdir()
+    (folder / "out.csv").write_bytes(b"previous content")
+    folder.chmod(0o500)
+    try:
+        result = _cli(catalog_config, "query", "--export", str(folder / "out.csv"), "SELECT 1")
+    finally:
+        folder.chmod(0o700)
+
+    assert result.exit_code == GENERIC_ERROR
+    assert str(folder / "out.csv") in result.stderr
+    assert (folder / "out.csv").read_bytes() == b"previous content"
