@@ -260,7 +260,8 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
     campi di testo con varianti avevano l'infisso `_column_<id>` nel nome. Dopo T15 la stessa
     vista dà un solo campo link con tipo Interacta `LINK`, nessun infisso e nessuna colonna
     `id_`/`wf_` tra le fisse.
-  - Il test di integrazione `test_catalog_live.py` non è stato lanciato.
+  - Il test di integrazione `test_catalog_live.py`, con le variabili `DTM_IT_*` del profilo
+    dell'ente e la stessa vista per community, passa: 2 test su 2 (dopo T15).
 
 ### [x] T14 – Chiusura: PRD e documenti
 

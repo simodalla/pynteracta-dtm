@@ -51,6 +51,7 @@ login (03-C04), verdi prima e dopo il passaggio a `_bigquery.bigquery_errors`; `
 | `uv run pytest -m "not integration"` | verde: 690 passati, 3 deselezionati (integrazione) |
 | `uv run mkdocs build --strict` | verde |
 | `uv run pre-commit run --all-files` | verde |
+| `uv run pytest -m integration tests/integration/test_catalog_live.py` (facoltativo, con le variabili `DTM_IT_*` non versionate) | verde: 2 passati sul datamart reale |
 
 ## Copertura
 
