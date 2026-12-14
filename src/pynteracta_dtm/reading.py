@@ -4,7 +4,7 @@
 Ogni query passa da quattro passi: controllo locale del testo, prova a secco di BigQuery (che deve
 dire ``SELECT``), confronto della stima con il tetto ai byte del profilo, job con il tetto e con il
 dataset di lettura come dataset predefinito. Nessun job ha una tabella di destinazione: la lettura
-non scrive mai (RNF-004). Le chiamate sono letture e si ritentano da sole (RNF-005).
+non scrive mai. Le chiamate sono letture e si ritentano da sole.
 
 Gli errori arrivano come eccezioni di :mod:`pynteracta_dtm.exceptions`:
 
@@ -15,7 +15,7 @@ Gli errori arrivano come eccezioni di :mod:`pynteracta_dtm.exceptions`:
 - :class:`~pynteracta_dtm.exceptions.BigQueryError`: errore di BigQuery o della rete.
 
 Nessuna funzione scrive sullo standard output o legge lo standard input. I log riportano tipo di
-istruzione, id dei job, byte e conteggi: mai il testo SQL né i valori delle righe (RNF-007).
+istruzione, id dei job, byte e conteggi: mai il testo SQL né i valori delle righe.
 """
 
 from __future__ import annotations
@@ -289,8 +289,11 @@ def iter_query(
         Lo schema del risultato e il generatore delle pagine, ciascuna un elenco di righe.
 
     Raises:
-        Le stesse eccezioni di :func:`run_query`; gli errori durante le pagine arrivano dal
-        generatore.
+        ConfigurationError: manca ``project`` o ``read_dataset``, prima di ogni richiesta.
+        QueryRejectedError: il SQL non è una sola lettura.
+        CostLimitError: la stima supera ``max_bytes_billed``, o BigQuery ferma il job al tetto.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: errore di BigQuery o della rete; durante le pagine arriva dal generatore.
     """
     target = _target(resolved)
     _sql.check_read_only(sql)

@@ -18,13 +18,16 @@ your organisation's OAuth client and keeps the session in the system keychain (o
 file with strict permissions if the profile asks for it), `auth status` and `auth logout` check
 and close it, and the `catalog` commands: `catalog list` lists the tables and views of the
 datasets, `catalog schema` shows the columns of one of them, `catalog fields` maps the columns of
-a per-community view to Interacta fields, with their labels on request. The same features are
-available from Python. See the
+a per-community view to Interacta fields, with their labels on request, `query` runs read-only
+SQL queries under the cap on the bytes billed, and `preview` shows a few rows of a table or view
+without the columns the profile hides; both export rows to CSV, JSON, YAML (extra `[yaml]`) or
+Parquet (extra `[parquet]`, or `[export]` for both). The same features are available from
+Python. See the
 [configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/), the
 [authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/) and the
-[catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/). The planned features —
-read-only queries with a cap on the bytes billed, custom views kept as SQL files, exports —
-arrive one at a time.
+[catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/) and the
+[reading guide](https://simodalla.github.io/pynteracta-dtm/reading/). The planned features —
+custom views kept as SQL files, materialised results — arrive one at a time.
 
 ## Documentation
 

@@ -31,6 +31,8 @@ read_dataset = "example_read"
 custom_dataset = "example_custom"
 google_client_id = "000000000000-example.apps.googleusercontent.com"
 max_bytes_billed = 1073741824
+max_rows = 100
+hidden_columns = ["example_email"]
 content_dir = "~/example-content"
 pynteracta_profile = "example"
 ```
@@ -48,6 +50,8 @@ If the file does not exist, the configuration is empty and the current profile i
 | `session_store` | where the Google session is kept | `keychain` | `keychain` or `file` |
 | `session_dir` | directory of the session when `session_store = "file"` | none | path; required with `file`, ignored with `keychain` |
 | `max_bytes_billed` | cap on the bytes billed by each query | `1073741824` (1 GiB) | integer greater than zero |
+| `max_rows` | most rows a query or a preview shows on the screen | `100` | integer greater than zero |
+| `hidden_columns` | columns that `preview` never shows nor exports | none | list of column names; in `config set`, in environment variables and options, names separated by commas |
 | `content_dir` | directory of the content repository | none | path |
 | `pynteracta_profile` | `pynteracta` profile used for field labels | none | not empty |
 
@@ -91,7 +95,7 @@ configuration error that names the variable or the option.
 |---|---|
 | `PYNTERACTA_DTM_CONFIG_FILE` | path of the config file |
 | `PYNTERACTA_DTM_PROFILE` | profile to use |
-| `PYNTERACTA_DTM_PROJECT`, `PYNTERACTA_DTM_READ_DATASET`, `PYNTERACTA_DTM_CUSTOM_DATASET`, `PYNTERACTA_DTM_GOOGLE_CLIENT_ID`, `PYNTERACTA_DTM_SESSION_STORE`, `PYNTERACTA_DTM_SESSION_DIR`, `PYNTERACTA_DTM_MAX_BYTES_BILLED`, `PYNTERACTA_DTM_CONTENT_DIR`, `PYNTERACTA_DTM_PYNTERACTA_PROFILE` | one per profile key |
+| `PYNTERACTA_DTM_PROJECT`, `PYNTERACTA_DTM_READ_DATASET`, `PYNTERACTA_DTM_CUSTOM_DATASET`, `PYNTERACTA_DTM_GOOGLE_CLIENT_ID`, `PYNTERACTA_DTM_SESSION_STORE`, `PYNTERACTA_DTM_SESSION_DIR`, `PYNTERACTA_DTM_MAX_BYTES_BILLED`, `PYNTERACTA_DTM_MAX_ROWS`, `PYNTERACTA_DTM_HIDDEN_COLUMNS`, `PYNTERACTA_DTM_CONTENT_DIR`, `PYNTERACTA_DTM_PYNTERACTA_PROFILE` | one per profile key |
 
 ## Global options
 
@@ -109,7 +113,11 @@ pynteracta-dtm --profile example --output json config show
   (except for `--help`, which still works);
 - one option per profile key: `--project`, `--read-dataset`, `--custom-dataset`,
   `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
-  `--content-dir`, `--pynteracta-profile`.
+  `--max-rows`, `--hidden-columns`, `--content-dir`, `--pynteracta-profile`.
+
+`max_rows` and `hidden_columns` are used by the [reading](reading.md) commands. The global
+`--max-rows` changes the profile value; the `--max-rows` option of `query` and `preview`, after
+the command name, can only lower it.
 
 ## The `config` commands
 
@@ -132,6 +140,7 @@ pynteracta-dtm config set project example-project-123
 pynteracta-dtm config set read_dataset example_read
 pynteracta-dtm config set custom_dataset example_custom
 pynteracta-dtm config set max_bytes_billed 2147483648
+pynteracta-dtm config set hidden_columns "example_email,example_phone"
 pynteracta-dtm config show
 ```
 
@@ -194,6 +203,7 @@ The real `show` output lists every key.
 | 3 | configuration error: unreadable TOML, unknown key, invalid value from any source, profile not found, profile already existing in `add-profile`; unusable keychain or wrong permissions of the session file |
 | 4 | Google session missing, expired or revoked, or login failed; see [authentication](authentication.md#exit-codes) |
 | 5 | BigQuery error or network error towards Google or BigQuery |
+| 6 | query refused because it would bill more bytes than `max_bytes_billed`; see [reading](reading.md#exit-codes) |
 
 Error messages go to standard error and say what to fix: the file and, when known, the profile,
 the key, the environment variable or the option the wrong value comes from.

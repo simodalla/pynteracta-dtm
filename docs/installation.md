@@ -21,6 +21,25 @@ With `pip`, inside a virtual environment:
 python -m pip install git+https://github.com/simodalla/pynteracta-dtm
 ```
 
+## Optional extras
+
+Exporting rows to YAML or Parquet needs an extra library, installed with an extra of the
+package; CSV and JSON need nothing more:
+
+| Extra | Adds | For |
+| --- | --- | --- |
+| `[yaml]` | `ruamel.yaml` | `--export` to `.yaml` and `.yml` files |
+| `[parquet]` | `pyarrow` | `--export` to `.parquet` files |
+| `[export]` | both | every export format |
+
+```bash
+uv tool install "pynteracta-dtm[export] @ git+https://github.com/simodalla/pynteracta-dtm"
+python -m pip install "pynteracta-dtm[parquet] @ git+https://github.com/simodalla/pynteracta-dtm"
+```
+
+Without the extra, an export to that format stops before any query and says what to install;
+see [reading](reading.md#formats) for the `query` and `preview` commands.
+
 ## Check the installation
 
 ```bash

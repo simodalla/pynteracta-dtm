@@ -270,7 +270,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
 - Passi:
   1. Scrivere il test e le variabili in `CONTRIBUTING.md`.
 
-### [ ] T17 – Documentazione
+### [x] T17 – Documentazione
 
 - Criteri: 05-C19
 - Dipende da: T14
