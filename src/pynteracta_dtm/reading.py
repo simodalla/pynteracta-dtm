@@ -26,23 +26,33 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
-from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField
+from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
 
 from pynteracta_dtm import _sql, auth
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
-from pynteracta_dtm.catalog import Column, _column
-from pynteracta_dtm.exceptions import CostLimitError, QueryRejectedError
+from pynteracta_dtm.catalog import Column, DatasetRole, _column, _dataset_id, _where
+from pynteracta_dtm.exceptions import (
+    BigQueryError,
+    CostLimitError,
+    PreviewError,
+    QueryRejectedError,
+)
 
 if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
+    "PREVIEW_ROWS",
     "DryRun",
     "ReadResult",
     "dry_run",
+    "preview",
     "run_query",
     "to_json",
 ]
+
+PREVIEW_ROWS = 10
+"""Le righe dell'anteprima, se non se ne chiedono meno (mai oltre ``max_rows`` del profilo)."""
 
 _WHERE = "query"
 _log = structlog.get_logger("pynteracta_dtm.reading")
@@ -167,28 +177,31 @@ def _result(
     )
 
 
-def _query(
-    resolved: ResolvedProfile, sql: str, max_rows: int | None, *, user_sql: bool
+def _run(
+    client: Any, sql: str, target: _Target, max_rows: int | None, *, user_sql: bool
 ) -> ReadResult:
+    job = _start(client, sql, target, user_sql=user_sql)
+    with bigquery_errors(_WHERE, limit=target.limit):
+        iterator = job.result(max_results=max_rows, retry=READ_RETRY)
+        rows = _materialize(iterator)
+    total = iterator.total_rows
+    return _result(job, iterator.schema, rows, None if total is None else int(total))
+
+
+def _query(resolved: ResolvedProfile, sql: str, max_rows: int | None) -> ReadResult:
     target = _target(resolved)
-    if user_sql:
-        _sql.check_read_only(sql)
+    _sql.check_read_only(sql)
     client = auth.bigquery_client(resolved)
     try:
-        job = _start(client, sql, target, user_sql=user_sql)
-        with bigquery_errors(_WHERE, limit=target.limit):
-            iterator = job.result(max_results=max_rows, retry=READ_RETRY)
-            rows = _materialize(iterator)
+        result = _run(client, sql, target, max_rows, user_sql=True)
     finally:
         client.close()
-    total = iterator.total_rows
-    result = _result(job, iterator.schema, rows, None if total is None else int(total))
     _log.info(
         "reading.query_done",
         job_id=result.job_id,
         bytes_processed=result.bytes_processed,
         bytes_billed=result.bytes_billed,
-        rows=len(rows),
+        rows=len(result.rows),
         total_rows=result.total_rows,
     )
     return result
@@ -236,4 +249,89 @@ def run_query(resolved: ResolvedProfile, sql: str, *, max_rows: int | None = Non
         AuthenticationError: sessione Google assente o rifiutata.
         BigQueryError: errore di BigQuery o della rete.
     """
-    return _query(resolved, sql, max_rows, user_sql=True)
+    return _query(resolved, sql, max_rows)
+
+
+def _view_sql(project: str, dataset_id: str, name: str, excluded: list[str], rows: int) -> str:
+    q = _sql.quote_identifier
+    except_ = f"EXCEPT({', '.join(q(column) for column in excluded)}) " if excluded else ""
+    return f"SELECT * {except_}FROM {q(project)}.{q(dataset_id)}.{q(name)} LIMIT {rows}"
+
+
+def preview(
+    resolved: ResolvedProfile,
+    name: str,
+    *,
+    dataset: DatasetRole = "read",
+    max_rows: int | None = None,
+) -> ReadResult:
+    """Poche righe di una tabella o vista, senza le colonne nascoste del profilo.
+
+    Le righe sono :data:`PREVIEW_ROWS`, o ``max_rows`` se dato, mai oltre ``max_rows`` del
+    profilo. Le colonne di primo livello in ``hidden_columns`` (senza distinguere maiuscole e
+    minuscole) non si leggono. Una tabella si legge direttamente, senza job e senza costi; ogni
+    altro oggetto con una query costruita dallo strumento, con prova a secco e tetto ai byte.
+
+    Args:
+        resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
+        name: il nome dell'oggetto, senza progetto né dataset.
+        dataset: ``read`` (predefinito) o ``custom``.
+        max_rows: quante righe mostrare, entro ``max_rows`` del profilo.
+
+    Raises:
+        ConfigurationError: manca ``project``, ``read_dataset`` o, con ``dataset="custom"``,
+            ``custom_dataset``. Prima di ogni richiesta.
+        PreviewError: tutte le colonne dell'oggetto sono nascoste; nessuna riga letta.
+        CostLimitError: la query sulla vista supera il tetto ai byte.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: oggetto non trovato (anche un nome con ``.``, senza richieste), negato,
+            errore di BigQuery o della rete. Il messaggio nomina dataset e oggetto.
+    """
+    target = _target(resolved)
+    dataset_id = _dataset_id(resolved, dataset)
+    cap = resolved.settings.max_rows
+    rows = min(PREVIEW_ROWS if max_rows is None else max_rows, cap)
+    place = _where(target.project, dataset_id)
+    not_found = f"BigQuery did not find '{name}' in {place}"
+    if not name or "." in name:
+        raise BigQueryError(not_found)
+    hidden = {column.casefold() for column in resolved.settings.hidden_columns}
+
+    client = auth.bigquery_client(resolved)
+    try:
+        with bigquery_errors(f"object '{name}' in {place}", not_found=not_found):
+            table = client.get_table(
+                TableReference(DatasetReference(target.project, dataset_id), name),
+                retry=READ_RETRY,
+                timeout=READ_TIMEOUT,
+            )
+        visible = [f for f in table.schema if f.name.casefold() not in hidden]
+        if not visible:
+            raise PreviewError(f"all the columns of '{name}' are hidden by hidden_columns")
+        if table.table_type == "TABLE":
+            with bigquery_errors(f"object '{name}' in {place}", not_found=not_found):
+                iterator = client.list_rows(
+                    table,
+                    selected_fields=visible,
+                    max_results=rows,
+                    retry=READ_RETRY,
+                    timeout=READ_TIMEOUT,
+                )
+                found = _materialize(iterator)
+            result = _result(None, visible, found, int(iterator.total_rows or 0))
+        else:
+            excluded = [f.name for f in table.schema if f.name.casefold() in hidden]
+            sql = _view_sql(target.project, dataset_id, name, excluded, rows)
+            result = dataclasses.replace(
+                _run(client, sql, target, rows, user_sql=False), total_rows=None, truncated=False
+            )
+    finally:
+        client.close()
+    _log.info(
+        "reading.previewed",
+        dataset=dataset,
+        object=name,
+        source=result.source,
+        rows=len(result.rows),
+    )
+    return result

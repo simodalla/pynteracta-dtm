@@ -125,7 +125,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. Creare `src/pynteracta_dtm/reading.py` con `DryRun`, `ReadResult`, `to_json`, `dry_run`,
      `run_query` come nel piano; log `reading.dry_run` e `reading.query_done`.
 
-### [ ] T08 – Anteprima nella libreria
+### [x] T08 – Anteprima nella libreria
 
 - Criteri: 05-C07, 05-C08 (libreria)
 - Dipende da: T07
