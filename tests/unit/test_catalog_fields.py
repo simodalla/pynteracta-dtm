@@ -236,6 +236,8 @@ def test_cli_fields_json_has_the_same_content(catalog_config, community_view):
         "value": "id_101_example_text",
         "plain": "id_101_example_text_plain",
         "formatted": "id_101_example_text_delta",
+        "link_label": None,
+        "link_url": None,
     }
     assert data["fields"][0]["found"] is None
     assert [c["name"] for c in data["fixed_columns"]] == EXPECTED_FIXED
@@ -258,3 +260,99 @@ def test_field_map_rejects_other_names_before_any_request(catalog_profile, fake_
         catalog.field_map(catalog_profile(), "EXAMPLE_VIEW")
 
     assert fake_bigquery.built == 0
+
+
+# --- Campi link e infisso _column_<id> (04-C15) ----------------------------------------------
+
+
+LINK_COLUMNS = [
+    column("ID_EXAMPLE", "INTEGER"),
+    column("id_301_example_link_label"),
+    column("id_302_example_title_label"),
+    column("id_101_example_text_column_101_plain"),
+    column("id_301_example_link_url"),
+    column("id_101_example_text_column_101_delta"),
+    column("id_103_example_note_column_9_plain"),
+]
+
+
+@pytest.mark.criterio("04-C15")
+def test_link_columns_are_one_field_and_the_column_infix_is_removed():
+    fields, fixed = catalog.parse_columns(_columns(LINK_COLUMNS))
+
+    assert [(f.field_id, f.column_label, f.columns) for f in fields] == [
+        (
+            101,
+            "example_text",
+            FieldColumns(
+                plain="id_101_example_text_column_101_plain",
+                formatted="id_101_example_text_column_101_delta",
+            ),
+        ),
+        (103, "example_note_column_9", FieldColumns(plain="id_103_example_note_column_9_plain")),
+        (
+            301,
+            "example_link",
+            FieldColumns(
+                link_label="id_301_example_link_label", link_url="id_301_example_link_url"
+            ),
+        ),
+        (302, "example_title_label", FieldColumns(value="id_302_example_title_label")),
+    ]
+    assert [c.name for c in fixed] == ["ID_EXAMPLE"]
+
+
+@pytest.mark.criterio("04-C15")
+def test_a_lone_url_column_is_the_value():
+    fields, _ = catalog.parse_columns(_columns([column("id_7_example_site_url")]))
+
+    assert [(f.column_label, f.columns) for f in fields] == [
+        ("example_site_url", FieldColumns(value="id_7_example_site_url"))
+    ]
+
+
+@pytest.fixture
+def link_view(fake_bigquery):
+    fake_bigquery.add(READ_DATASET, COMMUNITY_VIEW, FakeObject(columns=LINK_COLUMNS))
+    return fake_bigquery
+
+
+@pytest.mark.criterio("04-C15")
+def test_cli_shows_link_columns_only_when_needed(catalog_config, link_view, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "260")
+
+    result = _cli(catalog_config, "catalog", "fields", COMMUNITY_VIEW)
+
+    assert result.exit_code == 0, result.stderr
+    header = " ".join(line for line in result.stdout.splitlines() if line.startswith("┃"))
+    assert "Link label" in header
+    assert "Link URL" in header
+    rows = {row[1]: row for row in table_rows(result.stdout) if row[0] == "post"}
+    assert rows["301"][-2:] == ["id_301_example_link_label", "id_301_example_link_url"]
+    assert rows["101"][2] == "example_text"
+    assert "id_301_example_link_url" not in [row[0] for row in table_rows(result.stdout)]
+
+
+@pytest.mark.criterio("04-C15")
+def test_cli_without_links_has_no_link_columns(catalog_config, community_view):
+    result = _cli(catalog_config, "catalog", "fields", COMMUNITY_VIEW)
+
+    assert result.exit_code == 0, result.stderr
+    assert "Link" not in result.stdout
+
+
+@pytest.mark.criterio("04-C15")
+def test_cli_json_has_link_roles(catalog_config, link_view):
+    result = _cli(catalog_config, "--output", "json", "catalog", "fields", COMMUNITY_VIEW)
+
+    assert result.exit_code == 0, result.stderr
+    data = json.loads(result.stdout)
+    link = next(f for f in data["fields"] if f["columns"]["link_url"])
+    assert link["columns"] == {
+        "value": None,
+        "plain": None,
+        "formatted": None,
+        "link_label": "id_301_example_link_label",
+        "link_url": "id_301_example_link_url",
+    }
+    assert [c["name"] for c in data["fixed_columns"]] == ["ID_EXAMPLE"]

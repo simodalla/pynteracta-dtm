@@ -77,17 +77,20 @@ community id. Besides a set of fixed columns, the view has one or more columns f
 | `wf_<field id>_<name>` | value of a field of the workflow screens |
 | `…_plain` | plain text version of a text field |
 | `…_delta` | formatted text version of a text field |
+| `…_label` and `…_url` | text and address of a link field, when both are present |
 
 A field with more than one value has a repeated column (`ARRAY<STRUCT<…>>`). A post field and a
-workflow screen field can share the same id: they are different fields.
+workflow screen field can share the same id: they are different fields. A `…_label` or `…_url`
+column alone is an ordinary value column: a field label may end with those words. Text fields
+with variants often carry a `_column_<field id>` tail in their name; the name shown drops it.
 
 ```bash
 pynteracta-dtm catalog fields DATAMART_COMM1234_POST_M
 ```
 
 The command prints one row per field (origin `post` or `workflow`, field id, name from the
-column, type, whether it is multiple, and the value, plain and formatted columns), then the
-fixed columns. Any other name gives exit code 2 before any request to BigQuery.
+column, type, whether it is multiple, and the value, plain and formatted columns, plus the link
+columns when a field has them), then the fixed columns. Any other name gives exit code 2 before any request to BigQuery.
 
 For example, the columns `id_101_example_text`, `id_101_example_text_plain`,
 `id_101_example_text_delta` and `wf_202_example_choice` become two fields: post field 101 with

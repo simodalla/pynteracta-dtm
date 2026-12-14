@@ -121,8 +121,10 @@ def fields_command(
         print_json(catalog.to_json(mapping))
         return
     loaded = mapping.labels == "loaded"
+    links = any(f.columns.link_label or f.columns.link_url for f in mapping.fields)
     columns = ["Origin", "Field id", "Column label", "Type", "Multiple", "Value", "Plain"]
-    columns += ["Formatted", *(["Label", "Interacta type"] if loaded else [])]
+    columns += ["Formatted", *(["Link label", "Link URL"] if links else [])]
+    columns += ["Label", "Interacta type"] if loaded else []
     rows = []
     for f in mapping.fields:
         row: list[object] = [
@@ -135,6 +137,8 @@ def fields_command(
             f.columns.plain,
             f.columns.formatted,
         ]
+        if links:
+            row += [f.columns.link_label, f.columns.link_url]
         if loaded:
             row += [f.label if f.found else "(not found)", f.interacta_type]
         rows.append(row)

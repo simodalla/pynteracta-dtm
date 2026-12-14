@@ -67,7 +67,13 @@ COMMUNITY_VIEW_PATTERN = re.compile(r"^DATAMART_COMM([0-9]+)_POST_M$")
 """La forma del nome delle viste per community; il gruppo è l'id della community."""
 
 _FIELD = re.compile(r"^(id|wf)_([0-9]+)_(.+)$")
-_SUFFIXES = (("_plain", "plain"), ("_delta", "formatted"))
+_SUFFIXES = (
+    ("_plain", "plain"),
+    ("_delta", "formatted"),
+    ("_label", "link_label"),
+    ("_url", "link_url"),
+)
+_LINK_ROLES = frozenset({"link_label", "link_url"})
 
 _log = structlog.get_logger("pynteracta_dtm.catalog")
 
@@ -152,11 +158,15 @@ class FieldColumns:
         value: la colonna del valore (``id_<n>_<nome>``).
         plain: la variante di testo semplice (``…_plain``).
         formatted: la variante di testo formattato (``…_delta``).
+        link_label: il testo di un campo link (``…_label``).
+        link_url: l'indirizzo di un campo link (``…_url``).
     """
 
     value: str | None = None
     plain: str | None = None
     formatted: str | None = None
+    link_label: str | None = None
+    link_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -371,11 +381,20 @@ def community_id(view: str) -> int:
 
 
 def _role(rest: str) -> tuple[str, str]:
-    """Ruolo della colonna e nome del campo, dal resto del nome dopo ``<origine>_<id>_``."""
+    """Ruolo della colonna e nome del campo, dal resto del nome dopo ``<origine>_<id>_``.
+
+    I ruoli del link (``link_label``, ``link_url``) sono candidati: valgono solo in coppia.
+    """
     for suffix, role in _SUFFIXES:
         if rest.endswith(suffix) and len(rest) > len(suffix):
             return role, rest[: -len(suffix)]
     return "value", rest
+
+
+def _label(name: str, field_id: int) -> str:
+    """Il nome dalla colonna senza la coda ``_column_<id>`` del campo stesso."""
+    tail = f"_column_{field_id}"
+    return name[: -len(tail)] if name.endswith(tail) and len(name) > len(tail) else name
 
 
 def parse_columns(columns: Sequence[Column]) -> tuple[list[Field], list[Column]]:
@@ -383,46 +402,54 @@ def parse_columns(columns: Sequence[Column]) -> tuple[list[Field], list[Column]]
 
     Una colonna ``id_<n>_<nome>`` è un campo del post, ``wf_<n>_<nome>`` un campo delle schermate
     del workflow; i suffissi ``_plain`` e ``_delta`` sono le varianti di testo semplice e
-    formattato. Le colonne dello stesso campo (origine e id) si raggruppano; una seconda colonna
-    con lo stesso ruolo resta tra le fisse, così nessuna colonna sparisce.
+    formattato, ``_label`` e ``_url`` il testo e l'indirizzo di un campo link, ma solo quando il
+    campo ha tutte e due le colonne (da sola, una delle due è la colonna del valore). Le colonne
+    dello stesso campo (origine e id) si raggruppano; una seconda colonna con lo stesso ruolo
+    resta tra le fisse, così nessuna colonna sparisce. Dal nome dalla colonna si toglie la coda
+    ``_column_<id>`` quando l'id è quello del campo.
 
     Returns:
         I campi, prima quelli del post e poi quelli del workflow, per id; le colonne fisse,
         nell'ordine dello schema.
     """
-    groups: dict[tuple[FieldOrigin, int], dict[str, tuple[Column, str]]] = {}
-    fixed: list[Column] = []
+    candidates: dict[tuple[FieldOrigin, int], list[tuple[Column, str, str, str]]] = {}
     for col in columns:
         match = _FIELD.fullmatch(col.name)
         if match is None:
-            fixed.append(col)
             continue
         key = (_ORIGINS[match.group(1)], int(match.group(2)))
         role, name = _role(match.group(3))
-        roles = groups.setdefault(key, {})
-        if role in roles:
-            fixed.append(col)
-            continue
-        roles[role] = (col, name)
+        candidates.setdefault(key, []).append((col, role, name, match.group(3)))
 
+    taken: set[str] = set()
     fields: list[Field] = []
-    for (origin, field_id), roles in groups.items():
+    for (origin, field_id), entries in candidates.items():
+        link = {"link_label", "link_url"} <= {role for _, role, _, _ in entries}
+        roles: dict[str, tuple[Column, str]] = {}
+        for col, found, short, rest in entries:
+            role, name = ("value", rest) if found in _LINK_ROLES and not link else (found, short)
+            if role not in roles:
+                roles[role] = (col, name)
+                taken.add(col.name)
         main, name = roles.get("value") or next(iter(roles.values()))
         fields.append(
             Field(
                 origin=origin,
                 field_id=field_id,
-                column_label=name,
+                column_label=_label(name, field_id),
                 type=main.type,
                 multiple=main.mode == "REPEATED",
                 columns=FieldColumns(
                     value=_name(roles, "value"),
                     plain=_name(roles, "plain"),
                     formatted=_name(roles, "formatted"),
+                    link_label=_name(roles, "link_label"),
+                    link_url=_name(roles, "link_url"),
                 ),
             )
         )
     fields.sort(key=lambda f: (f.origin != "post", f.field_id))
+    fixed = [col for col in columns if col.name not in taken]
     return fields, fixed
 
 

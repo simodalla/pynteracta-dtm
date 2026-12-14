@@ -262,7 +262,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   2. Controllare che `CLAUDE.md` (stack: `pynteracta` ≥ 0.21.0 per le etichette) e `README.md`
      siano coerenti con il lavoro fatto.
 
-### [ ] T15 – Campi link e infisso `_column_<id>` (correzione dopo T13)
+### [x] T15 – Campi link e infisso `_column_<id>` (correzione dopo T13)
 
 - Criteri: 04-C15
 - Dipende da: T09, T12, T14

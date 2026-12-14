@@ -109,9 +109,10 @@ spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
   `DATAMART_COMM<id>_POST_M`, da cui viene l'id della community; un altro nome è un errore d'uso
   (codice 2). Le colonne dei campi hanno la forma `id_<id>_<nome>` (campo del post) o
   `wf_<id>_<nome>` (campo delle schermate del workflow), con i suffissi `_plain` e `_delta` per le
-  varianti di testo semplice e formattato; un campo a valori multipli ha la colonna ripetuta
-  (`ARRAY<STRUCT<…>>`). La mappa dà un campo per coppia origine e id, con le colonne per ruolo, e
-  le colonne fisse a parte (spec 04).
+  varianti di testo semplice e formattato e la coppia `_label`/`_url` per testo e indirizzo dei
+  campi link; dal nome si toglie la coda `_column_<id>` del campo; un campo a valori multipli ha
+  la colonna ripetuta (`ARRAY<STRUCT<…>>`). La mappa dà un campo per coppia origine e id, con le
+  colonne per ruolo, e le colonne fisse a parte (spec 04).
 - RF-009. Etichette da Interacta, facoltative: con un profilo `pynteracta` configurato, la mappa
   di RF-008 si arricchisce con etichette e tipi presi dalle definizioni dei post. Senza, tutto il
   resto funziona lo stesso. Le etichette si chiedono con `--labels` e usano il profilo
@@ -330,5 +331,6 @@ Da chiudere prima o durante le prime spec.
   `catalog list`, `catalog schema` e `catalog fields`, i dataset predefiniti, la forma delle viste
   per community e delle colonne dei campi e il comportamento di `--labels` quando Interacta non
   risponde; le etichette dei campi delle schermate usano la facciata pubblica di `pynteracta`
-  0.21.0. Aggiunta alle questioni aperte quella sulle fonti della mappa dei campi nel datamart.
-  Nessun requisito nuovo.
+  0.21.0. Dopo la prova sul datamart reale, RF-008 riconosce anche i campi link (`_label`/`_url`
+  in coppia) e toglie l'infisso `_column_<id>` dal nome. Aggiunta alle questioni aperte quella
+  sulle fonti della mappa dei campi nel datamart. Nessun requisito nuovo.
