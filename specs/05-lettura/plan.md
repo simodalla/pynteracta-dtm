@@ -44,15 +44,15 @@ e documentazione.
 | File | Nuovo o modificato | Responsabilità |
 |---|---|---|
 | `pyproject.toml`, `uv.lock` | modificato | dipendenza `sqlglot>=30.40,<31`; extra `yaml = ["ruamel.yaml>=0.19"]`, `parquet = ["pyarrow>=26"]`, `export` con tutti e due; `pyarrow` e `ruamel.yaml` anche nel gruppo `dev`, per i test |
-| `src/pynteracta_dtm/config.py` | modificato | campi `max_rows: int = 100` (> 0, stesso validatore intero di `max_bytes_billed`) e `hidden_columns: tuple[str, ...] = ()` (validatore `before`: testo separato da virgole o elenco; nomi ripuliti dagli spazi, vuoti scartati, doppioni tolti senza distinguere maiuscole e minuscole); docstring di `Profile` |
+| `src/pynteracta_dtm/config.py` | modificato | campi `max_rows: int = 100` (> 0, stesso validatore intero di `max_bytes_billed`) e `hidden_columns: tuple[str, ...] = ()` (validatore `before`: testo separato da virgole o elenco; nomi ripuliti dagli spazi, vuoti scartati, doppioni tolti senza distinguere maiuscole e minuscole); docstring di `Profile`. In `resolve_profile`, per questi due campi le sorgenti non si sostituiscono ma si combinano (ADR 0001, 05-C20): minimo per `max_rows`, unione per `hidden_columns`, con la provenienza della sorgente che determina il valore |
 | `src/pynteracta_dtm/exceptions.py` | modificato | `QueryRejectedError(DtmError, ValueError)` (con `reason`); `CostLimitError(DtmError)` (con `estimated_bytes: int \| None`, `limit: int`); `PreviewError(DtmError, ValueError)` (tutte le colonne nascoste); `ExportFormatError(DtmError, ValueError)` (formato sconosciuto o non deducibile) |
 | `src/pynteracta_dtm/_bigquery.py` | modificato | `bigquery_errors` riconosce l'errore con motivo `bytesBilledLimitExceeded` e solleva `CostLimitError`; nuovo parametro `report_reason: bool = False`, che aggiunge al messaggio di `BadRequest` il primo motivo dato da BigQuery (solo per la prova a secco dell'SQL dell'utente); senza il parametro i messaggi restano quelli di oggi |
 | `src/pynteracta_dtm/_sql.py` | nuovo, privato | `check_read_only(sql: str) -> None`: `sqlglot.parse(sql, read="bigquery")` con il logger `sqlglot` silenziato durante l'analisi; accetta una sola istruzione non vuota di tipo `exp.Select`, `exp.SetOperation` o `exp.Subquery` che ne contiene una; altrimenti `QueryRejectedError` con il motivo (`empty`, `multiple statements`, `not a read: <Tipo>`, `cannot be parsed`); `quote_identifier(name) -> str` (backtick, con i backtick e le barre rovesciate protetti) |
-| `src/pynteracta_dtm/reading.py` | nuovo, pubblico | tipi `DryRun`, `ReadResult`; funzioni `dry_run()`, `run_query()`, `preview()`, `iter_query()` (generatore di pagine per lo streaming, usato da `export.export_query`), `to_json()`; costante `PREVIEW_ROWS = 10`; `__all__` |
-| `src/pynteracta_dtm/export.py` | nuovo, pubblico | `ExportFormat = Literal["csv", "json", "yaml", "parquet"]`, `EXPORT_FORMATS`, `export_format(path, override) -> ExportFormat`, `require_format_library(fmt)`, `export_result(result, path, fmt=None) -> int`, `export_query(resolved, sql, path, fmt=None) -> int`, `json_value(value)` (conversione dei valori per JSON e YAML); scrittori privati per formato; schema Arrow dallo schema di BigQuery; scrittura atomica |
+| `src/pynteracta_dtm/reading.py` | nuovo, pubblico | tipi `DryRun`, `ReadResult`, `QueryPages` (pagine per lo streaming, con `close()` che chiude il client anche se nessuna pagina è stata letta); funzioni `dry_run()`, `run_query()`, `preview()`, `iter_query()` (usato da `export.export_query`), `to_json()`; costante `PREVIEW_ROWS = 10`; `__all__` |
+| `src/pynteracta_dtm/export.py` | nuovo, pubblico | `ExportFormat = Literal["csv", "json", "yaml", "parquet"]`, `EXPORT_FORMATS`, `export_format(path, override) -> ExportFormat`, `require_format_library(fmt)`, `export_result(result, path, fmt=None) -> int`, `export_query(resolved, sql, path, fmt=None) -> int`, `json_value(value)` (conversione dei valori per JSON e YAML, `float` non finiti come testo), `text_value(value)` (CSV e tabella a video); scrittori privati per formato; schema Arrow dallo schema di BigQuery, errori di pyarrow tradotti in `ExportFormatError`; scrittura atomica con `_atomic(path)`, che crea cartella e file temporaneo prima della query e dà al file i permessi del file sostituito o della umask |
 | `src/pynteracta_dtm/catalog.py` | modificato | nessun cambio di comportamento: `_column` e `_dataset_id` diventano usati anche da `reading` (stesso pacchetto) |
 | `src/pynteracta_dtm/cli/_common.py` | modificato | `EXIT_COST = 6`; `auth_errors` traduce `CostLimitError` in 6; nuovo `read_errors(state)` che aggiunge a `auth_errors` `QueryRejectedError`, `PreviewError` ed `ExportFormatError` → 2 e `OSError` dell'export → 1 con il percorso; `print_rows(columns, rows)` per la tabella delle righe |
-| `src/pynteracta_dtm/cli/reading.py` | nuovo | comandi `query` e `preview` registrati sull'app radice; opzioni `--file`, `--dry-run`, `--max-rows` (`min=1`), `--dataset`, `--export`, `--export-format`; avviso di troncamento e riepilogo dell'export su stderr |
+| `src/pynteracta_dtm/cli/reading.py` | nuovo | comandi `query` e `preview` registrati sull'app radice; opzioni `--file`, `--dry-run`, `--max-rows` (`min=1`), `--dataset`, `--export`, `--export-format`; `--dry-run` con `--export` → 2; avviso di troncamento (per `preview` suggerisce `query --export`) e riepilogo dell'export su stderr |
 | `src/pynteracta_dtm/cli/__init__.py` | modificato | registra `query` e `preview`; opzioni globali `--max-rows` e `--hidden-columns` (pannello "Profile overrides"), come gli altri campi |
 | `src/pynteracta_dtm/cli/config.py` | modificato | in `config show` e `config get`, in tabella, `hidden_columns` si mostra come nomi separati da virgola; in JSON resta un elenco |
 | `tests/unit/bigquery_fakes.py` | modificato | `FakeBigQueryClient(reads=False)`; con `reads=True` sono permessi `query` e `list_rows`: `FakeQuery` (testo, configurazione registrata, tipo di istruzione, byte stimati, righe, errori programmabili per prova a secco e job) e `FakeJob`/`FakeRowIterator` con `Row` e `SchemaField` veri; le scritture restano vietate in tutte e due le modalità; il valore predefinito lascia identici i test del catalogo |
@@ -61,15 +61,16 @@ e documentazione.
 | `tests/unit/test_reading_query.py` | nuovo | 05-C01, 05-C03, 05-C04, 05-C05, 05-C06 |
 | `tests/unit/test_reading_preview.py` | nuovo | 05-C07, 05-C08 |
 | `tests/unit/test_export_formats.py` | nuovo | 05-C09, 05-C10, 05-C11, 05-C12, 05-C13 |
-| `tests/unit/test_config_reading_fields.py` | nuovo | 05-C14 |
+| `tests/unit/test_config_reading_fields.py` | nuovo | 05-C14, 05-C20 |
 | `tests/unit/test_reading_library.py` | nuovo | 05-C15 |
 | `tests/unit/test_reading_secrets.py` | nuovo | 05-C16 |
 | `tests/unit/test_reading_errors.py` | nuovo | 05-C17 |
 | `tests/unit/test_reading_isolation.py` | nuovo | 05-C18 |
 | `tests/unit/test_docs_site.py` | modificato | 05-C19 |
+| 05-C20 | `test_config_reading_fields.py`, con `resolve_profile` e dalla CLI: file `hidden_columns = ["a"]` più `--hidden-columns b` o `PYNTERACTA_DTM_HIDDEN_COLUMNS=B` → `("a", "b")`, provenienza `cli` o `env`; `--hidden-columns ""` e variabile `,` → `("a",)`, provenienza `file`, e `preview` di una tabella finta non chiede la colonna `a`; file `max_rows = 50` più opzione o variabile `500` → 50 (`file`), `20` → 20 (`cli`/`env`); senza `max_rows` nel file `500` → 100 (`default`); valore non valido nella variabile: 3 con il nome della variabile; override da Python come l'opzione; `config show` in tabella e JSON con queste provenienze | unitario |
 | `tests/integration/test_reading_live.py` | nuovo | facoltativo: prova a secco, query piccola, anteprima di una tabella e di una vista, export nei quattro formati |
 | `docs/reading.md`, `docs/api/reading.md`, `docs/api/export.md` | nuovo | pagina "Reading" e riferimento API |
-| `docs/configuration.md`, `docs/installation.md`, `docs/index.md`, `README.md`, `mkdocs.yml` | modificato | campi nuovi, extra, superficie del pacchetto, navigazione |
+| `docs/configuration.md`, `docs/installation.md`, `docs/index.md`, `README.md`, `mkdocs.yml` | modificato | campi nuovi, extra, superficie del pacchetto, navigazione; in `configuration.md` e `reading.md` i due campi che variabile e opzione possono solo stringere |
 | `CONTRIBUTING.md` | modificato | variabili dei test di integrazione della lettura (`DTM_IT_PREVIEW_TABLE`, `DTM_IT_PREVIEW_VIEW`) |
 | `specs/prd.md`, `CLAUDE.md` | modificato | in chiusura: RF-001, RF-010, RF-011, RF-013, RNF-006, RNF-008 confermati e precisati, RF-023c, storia; Stack con `sqlglot` e gli extra |
 
@@ -127,6 +128,19 @@ Schema Arrow dallo schema di BigQuery, per il Parquet:
 | modo `REPEATED` | `list_` del tipo |
 
 ## Flussi
+
+Limiti del profilo (ADR 0001), dentro `resolve_profile`, prima della convalida d'insieme:
+
+```text
+per max_rows e hidden_columns, raccolti per sorgente in ordine (file, env, cli):
+  ogni valore si convalida da solo con le regole del campo; un errore nomina la sua sorgente
+  base = valore del file, altrimenti il predefinito (provenienza "file" o "default")
+  max_rows       = min(base, env, cli)     provenienza: la sorgente del minimo; a parità la più debole
+  hidden_columns = base ∪ env ∪ cli         senza doppioni (casefold), nell'ordine di arrivo
+                                             provenienza: la più forte che ha aggiunto un nome nuovo, altrimenti base
+  un elenco vuoto da env o cli non aggiunge nulla e non cambia la provenienza
+gli altri campi restano con la precedenza di RF-001 (l'ultimo vince)
+```
 
 Controllo locale:
 
@@ -238,6 +252,7 @@ query [SQL] [--file PATH|-] [--dry-run] [--max-rows N] [--export PATH] [--export
   --export: export.export_format(...) e require_format_library(...) prima di tutto (2 / 3)
   with read_errors(state):
     resolved = state.resolve()
+    --dry-run con --export → typer.BadParameter (2), prima di tutto
     --dry-run → DryRun in tabella (Key, Value) o JSON; 0
     --export  → n = export.export_query(...); stderr "Wrote n rows to PATH (fmt)"; stdout vuoto
     altrimenti → r = reading.run_query(resolved, sql, max_rows=min(--max-rows or max_rows, max_rows))
@@ -245,6 +260,7 @@ query [SQL] [--file PATH|-] [--dry-run] [--max-rows N] [--export PATH] [--export
 
 preview NAME [--dataset read|custom] [--max-rows N] [--export PATH] [--export-format F]
   come sopra, con reading.preview(...); --export usa export.export_result(r, ...)
+  l'avviso di troncamento dice "use query --export to write them all"
 
 read_errors: QueryRejectedError, PreviewError, ExportFormatError → 2; CostLimitError → 6 con
   "estimated N bytes, limit M: raise max_bytes_billed in the profile or use --max-bytes-billed";
@@ -327,17 +343,17 @@ con valori di tutti i tipi della tabella della spec. Gli export si rileggono con
 | 05-C01 | parametrizzato su `SELECT`, `WITH … SELECT`, `UNION ALL`, sintassi a pipe: chiamate registrate in ordine (prova a secco, job), il job ha `maximum_bytes_billed` = profilo, `default_dataset` = `example-project.example_read`, nessuna destinazione né disposizione; tabella con le colonne; `--output json` → `json.loads(stdout)` è un elenco di oggetti con le colonne del risultato; uscita 0 | unitario |
 | 05-C02 | `test_sql_check.py`: parametrizzato su `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CREATE TABLE`, `CREATE TEMP FUNCTION …; SELECT`, `DROP`, `TRUNCATE`, `ALTER`, `GRANT`, `CALL`, `EXECUTE IMMEDIATE`, `BEGIN … END`, `DECLARE`, `EXPORT DATA`, `SELECT 1; SELECT 2`, `SELEC 1`, testo vuoto o di soli commenti: `QueryRejectedError` con il motivo; dalla CLI uscita 2 con il motivo in stderr e `calls` vuoto; un `SELECT` che la prova a secco finta classifica `SCRIPT`: 2, solo la prova a secco nelle chiamate | unitario |
 | 05-C03 | stima finta oltre il tetto: 6, stderr con stima e tetto, solo la prova a secco nelle chiamate; job finto che solleva `BadRequest` con motivo `bytesBilledLimitExceeded`: 6; stima pari al tetto: ammessa; `--max-bytes-billed 10` cambia il tetto nel confronto e nel job | unitario |
-| 05-C04 | `--dry-run` con stima sotto e sopra il tetto: 0, tabella e JSON con `statement_type`, `estimated_bytes`, `limit`, `over_limit`; solo la prova a secco nelle chiamate; con `DELETE`: 2 | unitario |
+| 05-C04 | `--dry-run` con stima sotto e sopra il tetto: 0, tabella e JSON con `statement_type`, `estimated_bytes`, `limit`, `over_limit`; solo la prova a secco nelle chiamate; con `DELETE`: 2; con `--export` (anche con `--export-format xml`): 2, client mai costruito, nessun file | unitario |
 | 05-C05 | `--file` con un file in `tmp_path`, `--file -` con l'input del runner: stesse chiamate dell'argomento; argomento più `--file`, nessuno dei due, file inesistente: 2, nessuna chiamata e, per il file, il nome in stderr | unitario |
 | 05-C06 | 250 righe finte, `max_rows` 100: 100 righe a video, stderr `showing 100 of 250 rows`; JSON con 100 elementi; `--max-rows 5` → 5; `--max-rows 500` → 100; risultato di esattamente 100 righe: nessun avviso; `--max-rows 0`: 2 | unitario |
-| 05-C07 | `TABLE` finta con colonne `example_name`, `EXAMPLE_EMAIL`, `example_id` e `hidden_columns = ["example_email", "missing"]`: `list_rows` chiamato con `selected_fields` senza `EXAMPLE_EMAIL` e `max_results` 10, nessuna `query`; la colonna non compare né in tabella né in JSON; con `max_rows` 3 → 3; con `--max-rows 5` e `max_rows` 100 → 5; `--dataset custom` chiede l'oggetto a `example_custom`; tabella vuota: `[]`, 0 | unitario |
+| 05-C07 | `TABLE` finta con colonne `example_name`, `EXAMPLE_EMAIL`, `example_id` e `hidden_columns = ["example_email", "missing"]`: `list_rows` chiamato con `selected_fields` senza `EXAMPLE_EMAIL` e `max_results` 10, nessuna `query`; la colonna non compare né in tabella né in JSON; con `max_rows` 3 → 3; con `--max-rows 5` e `max_rows` 100 → 5; `--dataset custom` chiede l'oggetto a `example_custom`; tabella vuota: `[]`, 0; l'avviso di troncamento cita `query --export` e non `use --export` | unitario |
 | 05-C08 | `VIEW` finta: prova a secco e job sul testo `SELECT * EXCEPT(`EXAMPLE_EMAIL`) FROM `example-project`.`example_read`.`EXAMPLE_VIEW` LIMIT 10` con `maximum_bytes_billed`; stima oltre il tetto: 6, nessun job; tutte le colonne nascoste: 2, nessuna lettura di righe; oggetto assente: 5 con dataset e oggetto in stderr | unitario |
 | 05-C09 | parametrizzato sulle cinque estensioni e su `--export-format` con un'estensione diversa: file scritto nel formato giusto, stdout vuoto, stderr `Wrote N rows to … (fmt)`; `.txt` senza override e `--export-format xml`: 2, nessuna chiamata; `query --export` con 250 righe e `max_rows` 100 scrive 250 righe su più pagine finte; `preview --export` scrive le righe dell'anteprima senza `EXAMPLE_EMAIL` | unitario |
-| 05-C10 | risultato finto con `STRUCT`, `ARRAY<STRUCT>`, `NULL`, `TIMESTAMP` UTC, `DATETIME`, `DATE`, `NUMERIC` con 9 decimali, `BYTES`, `BOOL`: CSV, JSON, YAML e `--output json` riletti e confrontati con i valori attesi della tabella della spec; risultato vuoto: CSV con la sola intestazione, `[]` in JSON e YAML | unitario |
-| 05-C11 | il Parquet dello stesso risultato, riletto con `pyarrow.parquet`, ha `struct`, `list_<struct>`, `timestamp[us, tz=UTC]`, `date32`, `decimal128(38, 9)`, `binary` e i valori uguali a quelli di partenza; risultato vuoto: zero righe e lo stesso schema | unitario |
+| 05-C10 | risultato finto con `STRUCT`, `ARRAY<STRUCT>`, `NULL`, `TIMESTAMP` UTC, `DATETIME`, `DATE`, `NUMERIC` con 9 decimali, `BYTES`, `BOOL`: CSV, JSON, YAML e `--output json` riletti e confrontati con i valori attesi della tabella della spec; risultato vuoto: CSV con la sola intestazione, `[]` in JSON e YAML; NaN e infiniti: `NaN`, `Infinity`, `-Infinity`, e il JSON si rilegge con `parse_constant` che fallisce | unitario |
+| 05-C11 | il Parquet dello stesso risultato, riletto con `pyarrow.parquet`, ha `struct`, `list_<struct>`, `timestamp[us, tz=UTC]`, `date32`, `decimal128(38, 9)`, `binary` e i valori uguali a quelli di partenza; risultato vuoto: zero righe e lo stesso schema; un `BIGNUMERIC` che non entra in `decimal256(76, 38)`: `ExportFormatError` senza il valore, file preesistente intatto, 2 dalla CLI senza traceback | unitario |
 | 05-C12 | con `no_extra("pyarrow")` e `no_extra("ruamel.yaml")`: `query --export x.parquet`, `preview --export x.yaml` escono con 3, stderr con `pynteracta-dtm[parquet]` o `[yaml]`, `calls` vuoto e `auth.bigquery_client` mai chiamato | unitario |
-| 05-C13 | cartella annidata inesistente creata; file esistente sostituito; scrittore che fallisce a metà (pagina che solleva): file preesistente identico byte per byte, nessun `.<nome>.*` nella cartella; cartella non scrivibile: 1 con il percorso in stderr | unitario |
-| 05-C14 | `test_config_reading_fields.py`: predefiniti 100 e `[]` con provenienza `default`; file, `PYNTERACTA_DTM_MAX_ROWS` / `PYNTERACTA_DTM_HIDDEN_COLUMNS` e `--max-rows` / `--hidden-columns` globali con la precedenza di RF-001 e la provenienza in `config show`; `config set max_rows abc` e `0`: 3, file identico; `config set hidden_columns "a, b"` scrive `["a", "b"]` nel TOML e `config show` lo mostra | unitario |
+| 05-C13 | cartella annidata inesistente creata; file esistente sostituito; scrittore che fallisce a metà (pagina che solleva): file preesistente identico byte per byte, nessun `.<nome>.*` nella cartella; cartella non scrivibile: 1 con il percorso in stderr, e da `export_query` nessun client costruito e nessun job; scrittore che fallisce prima della prima pagina: `close` registrato una volta; file sostituito con `0640` lo mantiene, file nuovo con umask `022` ha `0644` | unitario |
+| 05-C14 | `test_config_reading_fields.py`: predefiniti 100 e `[]` con provenienza `default`; file, `PYNTERACTA_DTM_MAX_ROWS` / `PYNTERACTA_DTM_HIDDEN_COLUMNS` e `--max-rows` / `--hidden-columns` globali con la precedenza di RF-001 (salvo 05-C20) e la provenienza in `config show`; `config set max_rows abc` e `0`: 3, file identico; `config set hidden_columns "a, b"` scrive `["a", "b"]` nel TOML e `config show` lo mostra | unitario |
 | 05-C15 | `reading.__all__` ed `export.__all__` contengono i nomi del piano; con `capsys` e `sys.stdin` che fallisce se letto, `dry_run`, `run_query`, `preview`, `export_result`, `export_query` non scrivono su stdout; le eccezioni nuove sono sottoclassi di `DtmError`, `CostLimitError` ha `estimated_bytes` e `limit`; `run_query` senza limite su 250 righe le restituisce tutte; i tipi sono dataclass congelate | unitario |
 | 05-C16 | valori riconoscibili (SQL con `'SQL-SECRET-…'`, righe con `ROW-SECRET-…` e `person@example.com`, token `AT-SECRET-…`) su query riuscite, rifiutate (compreso `CALL`, che fa scrivere un avviso a `sqlglot`), oltre il tetto e fallite, e su export: assenti da `caplog` e `capture_logs`; nei log ci sono id del job, byte e conteggi | unitario |
 | 05-C17 | parametrizzato su `query` e `preview`: senza `project` o `read_dataset` → 3 e client mai costruito; con il `bigquery.Client` vero e rinnovo `invalid_grant` simulato da `respx` → 4 con `pynteracta-dtm auth login`; finto che solleva `requests.ConnectionError` → 5; prova a secco con `BadRequest` di sintassi → 5 con il motivo in stderr | unitario |
@@ -362,15 +378,17 @@ con valori di tutti i tipi della tabella della spec. Gli export si rileggono con
 | Scrittura atomica con file temporaneo nella stessa cartella e `os.replace`, come `config._write_document` | scrittura diretta | un errore a metà lascia il file precedente (05-C13) |
 | YAML in streaming come elementi di un unico elenco, uno per record | un `dump` di tutto l'elenco | permette lo streaming; il risultato è lo stesso documento |
 | Il motivo di BigQuery solo per la prova a secco del SQL dell'utente, con `report_reason=True` | sempre; mai | la spec lo chiede per gli errori di sintassi; altrove i messaggi restano testi fissi (RNF-001) |
+| Limiti combinati in `resolve_profile` (minimo e unione), ogni sorgente convalidata da sola | combinarli nei comandi di lettura; un validatore di `Profile` | `resolve_profile` è il solo punto in cui si vedono le sorgenti: così valgono per CLI e libreria e `config show` dice la provenienza giusta |
+| Cartella e file temporaneo dell'export creati prima della query; `QueryPages.close()` chiude il client | aprire il file dopo la prima pagina; affidarsi al `finally` del generatore | un percorso non scrivibile non avvia job; un generatore mai avviato non esegue il suo `finally` (correzione della revisione) |
 | `ExportFormatError` e `PreviewError` come `ValueError` del pacchetto | `typer.BadParameter` nella libreria | la libreria non dipende da Typer; la CLI li traduce in 2 come `ViewNameError` |
 
 ## Rischi
 
-- **Il tetto `max_rows` si alza con l'opzione globale `--max-rows` o con la variabile**, perché la
-  spec (05-C14) lo tratta come ogni campo del profilo. Inoltre l'opzione globale ha lo stesso nome
-  di quella del comando, che può solo abbassare. Il limite protegge da un errore, non da chi lo
-  vuole scavalcare. Mitigazione: la documentazione distingue le due opzioni; se serve un tetto non
-  scavalcabile, si corregge la spec prima dei task.
+- **I limiti del profilo restano aggirabili da chi può lanciare comandi**: `config set`,
+  `--config-file`, `--profile` o una `query` libera. Con l'ADR 0001 variabile e opzione globale
+  possono solo stringere `max_rows` e `hidden_columns`, quindi non li si allenta per sbaglio o per
+  scorciatoia; non sono una barriera. Mitigazione: la documentazione lo dice. L'opzione globale
+  `--max-rows` ha lo stesso nome di quella del comando: ora tutte e due possono solo abbassare.
 - **`sqlglot` riconosce male una lettura valida**, per esempio con sintassi nuova di BigQuery.
   Mitigazione: rifiuto con messaggio chiaro (decisione della spec); i test fissano i casi
   ammessi; il vincolo `<31` evita sorprese.

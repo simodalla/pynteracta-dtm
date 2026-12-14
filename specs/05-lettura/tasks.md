@@ -310,6 +310,59 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. In `CLAUDE.md`, sezione Stack: `sqlglot` e gli extra `yaml` (`ruamel.yaml`) e `parquet`
      (`pyarrow`).
 
+### [x] T20 – Correzioni della revisione del codice
+
+- Criteri: 05-C04, 05-C07, 05-C10, 05-C11, 05-C13
+- Dipende da: T19
+- Fatto prima dell'aggiornamento di spec, piano e task, su richiesta del maintainer dopo la
+  revisione del codice: commit `f732fc6`. Qui si registra perché il lavoro resti tracciato.
+- Test: in `test_export_formats.py`, `test_reading_preview.py` e `test_reading_query.py`:
+  cartella non scrivibile senza job, client chiuso se la scrittura fallisce prima della prima
+  pagina, NaN e infiniti come testo e JSON valido, `BIGNUMERIC` fuori tipo → 2 senza il valore,
+  `--dry-run` con `--export` → 2, permessi del file sostituito e della umask, avviso di
+  `preview` con `query --export`.
+- Passi:
+  1. Scrivere i test e vederli fallire.
+  2. `QueryPages` in `reading.py`; `_atomic`, `_finite`, traduzione degli errori di pyarrow in
+     `export.py`; `allow_nan=False` in `print_json`; `--dry-run` con `--export` e avviso di
+     `preview` in `cli/reading.py`; `docs/reading.md`.
+
+### [ ] T21 – Limiti del profilo che si possono solo stringere (ADR 0001)
+
+- Criteri: 05-C20, 05-C14
+- Dipende da: T03, T20
+- Test: in `tests/unit/test_config_reading_fields.py`, con `resolve_profile` e dalla CLI:
+  - `hidden_columns = ["a"]` nel file più `--hidden-columns b` o
+    `PYNTERACTA_DTM_HIDDEN_COLUMNS=B` → `("a", "b")` con provenienza `cli` o `env`;
+  - `--hidden-columns ""` e variabile `,` → `("a",)` con provenienza `file`; `preview` di
+    una tabella finta non chiede la colonna `a`;
+  - `max_rows = 50` nel file più opzione o variabile `500` → 50 (`file`), `20` → 20; senza
+    `max_rows` nel file `500` → 100 (`default`);
+  - valore non valido nella variabile → 3 con il nome della variabile; override da Python come
+    l'opzione; `config show` in tabella e JSON con queste provenienze.
+  - I test di T03 che si basavano sulla sostituzione si adattano a 05-C20.
+- Passi:
+  1. Scrivere i test e vederli fallire.
+  2. In `config.resolve_profile`, raccogliere per sorgente `max_rows` e `hidden_columns`,
+     convalidare ogni valore da solo e combinarli (minimo, unione) con la provenienza del piano;
+     docstring di `resolve_profile` e di `Profile`.
+  3. Aiuto delle opzioni globali `--max-rows` e `--hidden-columns` che dice che possono solo
+     stringere.
+
+### [ ] T22 – Chiusura: documentazione dei limiti
+
+- Criteri: 05-C19, 05-C20
+- Dipende da: T21
+- Test: in `tests/unit/test_docs_site.py`, `configuration.md` dice che variabile e opzione
+  possono solo stringere `max_rows` e `hidden_columns`; `mkdocs build --strict`; controlli di
+  verifica aggiuntivi verdi.
+- Passi:
+  1. Scrivere il test e vederlo fallire.
+  2. Aggiornare `docs/configuration.md` (tabella dei campi, precedenza, opzioni globali) e
+     `docs/reading.md` (righe a video, colonne nascoste: unione e minimo, limiti aggirabili con
+     `config set`, `--config-file`, `--profile` e le query libere).
+  3. PRD e `CLAUDE.md` sono già aggiornati dall'ADR 0001: controllare che restino coerenti.
+
 ## Copertura dei criteri
 
 | Criterio | Task |
@@ -317,19 +370,20 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
 | 05-C01 | T07, T12 |
 | 05-C02 | T05, T07, T12 |
 | 05-C03 | T04, T07, T12 |
-| 05-C04 | T07, T12 |
+| 05-C04 | T07, T12, T20 |
 | 05-C05 | T12 |
 | 05-C06 | T07, T12 |
-| 05-C07 | T08, T13 |
+| 05-C07 | T08, T13, T20 |
 | 05-C08 | T08, T13 |
 | 05-C09 | T09, T11, T14 |
-| 05-C10 | T09, T14 |
-| 05-C11 | T10 |
+| 05-C10 | T09, T14, T20 |
+| 05-C11 | T10, T20 |
 | 05-C12 | T09, T10, T14 |
-| 05-C13 | T09, T11, T14 |
-| 05-C14 | T03 |
+| 05-C13 | T09, T11, T14, T20 |
+| 05-C14 | T03, T21 |
 | 05-C15 | T04, T07, T11, T15 |
 | 05-C16 | T05, T15 |
 | 05-C17 | T15 |
 | 05-C18 | T06, T15 |
-| 05-C19 | T17 |
+| 05-C19 | T17, T22 |
+| 05-C20 | T21, T22 |
