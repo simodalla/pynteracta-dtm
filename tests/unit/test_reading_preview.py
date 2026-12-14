@@ -173,7 +173,7 @@ def test_all_columns_hidden(objects, catalog_profile, name):
 @pytest.mark.parametrize(
     ("name", "error"),
     [
-        ("MISSING_OBJECT", None),
+        ("EXAMPLE_MISSING", None),
         (TABLE, api_exceptions.Forbidden("denied")),
         (f"{bf.READ_DATASET}.{TABLE}", None),
     ],
@@ -284,9 +284,9 @@ def test_preview_with_every_column_hidden_exits_with_2(objects, catalog_config):
 
 @pytest.mark.criterio("05-C08")
 def test_preview_of_a_missing_object_exits_with_5(objects, catalog_config):
-    result = _cli(catalog_config, "preview", "MISSING_OBJECT")
+    result = _cli(catalog_config, "preview", "EXAMPLE_MISSING")
 
     assert result.exit_code == BIGQUERY_ERROR
     assert bf.READ_DATASET in result.stderr
-    assert "MISSING_OBJECT" in result.stderr
+    assert "EXAMPLE_MISSING" in result.stderr
     assert result.stdout == ""

@@ -238,7 +238,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. Aggiungere le due opzioni ai comandi, il controllo del formato e della libreria prima della
      rete, `OSError` → 1 in `read_errors`, il riepilogo su stderr.
 
-### [ ] T15 – Segreti, errori comuni e rete chiusa
+### [x] T15 – Segreti, errori comuni e rete chiusa
 
 - Criteri: 05-C15, 05-C16, 05-C17, 05-C18
 - Dipende da: T14
