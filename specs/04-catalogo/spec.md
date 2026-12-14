@@ -1,6 +1,6 @@
 # 04 – Catalogo del datamart
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_04_catalogo`
 Requisiti del PRD: RF-006, RF-007, RF-008, RF-009; toccati RF-013 (solo tabella e JSON a video),
 RF-014, RF-023b, RNF-001, RNF-003, RNF-006, RNF-007, RNF-009, RNF-012
@@ -200,8 +200,8 @@ In inglese, con valori finti e riconoscibili (RNF-003):
 ## Casi limite
 
 - Dataset vuoto → elenco vuoto, uscita 0; in JSON un elenco vuoto (04-C01).
-- Profilo con `custom_dataset` uguale a `read_dataset` → si elencano tutti e due, con il loro
-  ruolo; nessuna deduplicazione (04-C01).
+- Profilo con `custom_dataset` uguale a `read_dataset` → non si arriva al catalogo: la
+  configurazione lo rifiuta (spec 02) e il comando esce con 3.
 - Account con accesso al dataset di lettura ma non al personalizzato → `catalog list` senza
   opzioni esce con 5 nominando il personalizzato; `--dataset read` funziona (04-C02).
 - Nome passato a `catalog schema` con il prefisso del dataset o del progetto → si cerca come nome
@@ -281,6 +281,11 @@ Nessuna obbligatoria: tutti i criteri si dimostrano con BigQuery e `pynteracta` 
 la spec 03, un test di integrazione facoltativo, fuori dal giro normale, può elencare i due
 dataset e mappare una vista per community di un progetto reale indicato da variabili d'ambiente
 (RNF-009).
+
+Esito della prova sul datamart reale (T13, 2026-12-14): i tre comandi riescono sul dataset di
+lettura e le etichette arrivano anche per i campi delle schermate del workflow. La prova ha
+trovato i campi link e l'infisso `_column_<id>`, corretti con 04-C15 (T15). Il dettaglio, in soli
+conteggi, è in `tasks.md`.
 
 ## Domande aperte
 
