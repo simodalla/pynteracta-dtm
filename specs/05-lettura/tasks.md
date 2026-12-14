@@ -89,7 +89,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. Creare `src/pynteracta_dtm/_sql.py` con `check_read_only` (tipi ammessi, filtro sul logger
      `sqlglot` aggiunto e tolto attorno all'analisi) e `quote_identifier`.
 
-### [ ] T06 – Client BigQuery finto con le letture
+### [x] T06 – Client BigQuery finto con le letture
 
 - Criteri: 05-C18 (preparazione), 04-C11 (resta valido)
 - Dipende da: nessuno
