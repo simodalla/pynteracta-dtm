@@ -35,7 +35,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
 - Passi:
   1. Scrivere i test sul codice di oggi e vederli verdi, senza toccare il codice.
 
-### [ ] T03 – Campi del profilo `max_rows` e `hidden_columns`
+### [x] T03 – Campi del profilo `max_rows` e `hidden_columns`
 
 - Criteri: 05-C14
 - Dipende da: T02

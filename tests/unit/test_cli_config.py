@@ -52,6 +52,8 @@ def test_show_without_file_reports_the_defaults(config_path):
         "max_bytes_billed",
         "content_dir",
         "pynteracta_profile",
+        "max_rows",
+        "hidden_columns",
     }
 
 

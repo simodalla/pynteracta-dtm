@@ -166,6 +166,22 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             rich_help_panel=_PROFILE_PANEL,
         ),
     ] = None,
+    max_rows: Annotated[
+        str | None,
+        typer.Option(
+            "--max-rows",
+            help="Cap on the rows shown on screen by query and preview.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    hidden_columns: Annotated[
+        str | None,
+        typer.Option(
+            "--hidden-columns",
+            help="Comma-separated columns that preview never reads or shows.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
 ) -> None:
     _setup_logging(log_level, help_requested=bool(ctx.meta.get(_HELP_REQUESTED)))
     ctx.obj = CliState(
@@ -182,6 +198,8 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             "max_bytes_billed": max_bytes_billed,
             "content_dir": content_dir,
             "pynteracta_profile": pynteracta_profile,
+            "max_rows": max_rows,
+            "hidden_columns": hidden_columns,
         },
     )
     # Senza argomenti si mostra l'aiuto e si esce con 0: `no_args_is_help=True` mostrerebbe lo

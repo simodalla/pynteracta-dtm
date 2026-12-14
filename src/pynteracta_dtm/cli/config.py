@@ -53,9 +53,16 @@ def show(ctx: typer.Context) -> None:
         return
     print_table(
         ["Key", "Value", "Source"],
-        [(name, value, resolved.sources[name]) for name, value in values.items()],
+        [(name, _as_text(value), resolved.sources[name]) for name, value in values.items()],
         title=f"Profile '{resolved.name}' ({resolved.config_file})",
     )
+
+
+def _as_text(value: object) -> object:
+    """Un elenco (``hidden_columns``) come testo separato da virgole, nelle uscite in tabella."""
+    if isinstance(value, list | tuple):
+        return ", ".join(str(item) for item in value)
+    return value
 
 
 @app.command("get")
@@ -81,7 +88,7 @@ def get(
     if state.output is OutputFormat.JSON:
         print_json({"profile": name, "key": key, "value": values[key]})
     else:
-        typer.echo(str(values[key]))
+        typer.echo(str(_as_text(values[key])))
 
 
 @app.command("list")

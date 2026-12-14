@@ -55,6 +55,9 @@ __all__ = [
 DEFAULT_MAX_BYTES_BILLED = 1_073_741_824
 """Tetto predefinito ai byte fatturabili per query: 1 GiB."""
 
+DEFAULT_MAX_ROWS = 100
+"""Tetto predefinito alle righe mostrate a video: 100."""
+
 ENV_PREFIX = "PYNTERACTA_DTM_"
 CONFIG_FILE_ENV = f"{ENV_PREFIX}CONFIG_FILE"
 PROFILE_ENV = f"{ENV_PREFIX}PROFILE"
@@ -89,6 +92,11 @@ class Profile(BaseModel):
         max_bytes_billed: tetto ai byte fatturabili per query, maggiore di zero.
         content_dir: cartella del repository dei contenuti.
         pynteracta_profile: profilo di ``pynteracta`` da usare per le etichette dei campi.
+        max_rows: tetto alle righe mostrate a video da ``query`` e ``preview``, maggiore di
+            zero.
+        hidden_columns: colonne di primo livello che l'anteprima non legge e non mostra; i
+            nomi si confrontano senza distinguere maiuscole e minuscole. Come testo (comando
+            ``config set``, variabile, opzione) si scrivono separati da virgola.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -102,8 +110,10 @@ class Profile(BaseModel):
     max_bytes_billed: int = Field(default=DEFAULT_MAX_BYTES_BILLED, gt=0)
     content_dir: Path | None = None
     pynteracta_profile: NonEmptyText | None = None
+    max_rows: int = Field(default=DEFAULT_MAX_ROWS, gt=0)
+    hidden_columns: tuple[str, ...] = ()
 
-    @field_validator("max_bytes_billed", mode="before")
+    @field_validator("max_bytes_billed", "max_rows", mode="before")
     @classmethod
     def _integer_only(cls, value: object) -> object:
         # Un intero vero o un testo di sole cifre: niente float, niente booleani.
@@ -116,6 +126,26 @@ class Profile(BaseModel):
             if text.lstrip("-").isdecimal():
                 return int(text)
         raise ValueError("must be an integer")
+
+    @field_validator("hidden_columns", mode="before")
+    @classmethod
+    def _column_names(cls, value: object) -> object:
+        # Testo con virgole o elenco di testi; nomi ripuliti, vuoti scartati, doppioni tolti
+        # senza distinguere maiuscole e minuscole (come BigQuery).
+        if isinstance(value, str):
+            value = value.split(",")
+        if not isinstance(value, list | tuple):
+            raise ValueError("must be a list of column names")
+        names: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError("must be a list of column names")
+            name = item.strip()
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                names.append(name)
+        return tuple(names)
 
     @field_validator("session_dir", "content_dir", mode="before")
     @classmethod
@@ -476,6 +506,8 @@ def set_profile_value(
     stored: object = value
     if key not in _PATH_FIELDS and not isinstance(getattr(validated, key), str):
         stored = getattr(validated, key)
+        if isinstance(stored, tuple):
+            stored = list(stored)
     doc = _load_document(path)
     profiles = _profiles_table(doc)
     if name not in profiles:
