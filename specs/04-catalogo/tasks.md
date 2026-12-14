@@ -246,8 +246,13 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   `DTM_IT_COMMUNITY_VIEW`; controllare codici di uscita, colonne riconosciute ed etichette.
 - Esito (2026-12-14, maintainer e assistente, profilo del datamart dell'ente; solo conteggi):
   - `catalog list`: uscita 0, 146 oggetti del dataset di lettura (121 viste per community, altre
-    viste e 2 tabelle), ordinati, data in UTC. Il profilo non ha il dataset personalizzato: quella
-    parte non è provata dal vivo.
+    viste e 2 tabelle), ordinati, data in UTC. Poi, con un `custom_dataset` aggiunto al profilo:
+    `catalog list` senza opzioni dà 163 oggetti, 146 con ruolo `read` e 17 con ruolo `custom`
+    (15 viste, 2 tabelle); `--dataset custom` dà solo i 17; `catalog schema --dataset custom` su
+    una vista del personalizzato riesce (uscita 0), lo stesso nome con `--dataset read` esce con 5;
+    `catalog fields --dataset custom` sulla vista per community, che nel personalizzato non c'è,
+    esce con 5 nominando il dataset. Il personalizzato non ha viste per community: la mappa dei
+    campi su quel dataset non si è potuta provare dal vivo.
   - `catalog schema` su una vista per community: uscita 0, colonne ripetute con i sottocampi e il
     percorso puntato, descrizioni delle colonne presenti.
   - `catalog fields --labels` sulla stessa vista: uscita 0, 36 campi (32 del post, 4 delle

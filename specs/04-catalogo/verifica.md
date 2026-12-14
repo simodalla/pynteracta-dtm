@@ -11,7 +11,7 @@ manuale, T13, con l'esito compilato), ogni criterio ha i suoi test e non restano
 | Task | Stato |
 |---|---|
 | T01–T12, T14 | fatti, un commit ciascuno (`04-T01`…`04-T12`, `04-T14`) |
-| T13 – Prova sul datamart reale (manuale) | fatto, esito in `tasks.md` e in "Verifica manuale" della spec; ha trovato i campi link e l'infisso `_column_<id>` |
+| T13 – Prova sul datamart reale (manuale) | fatto, esito in `tasks.md` e in "Verifica manuale" della spec, sul dataset di lettura e su quello personalizzato; ha trovato i campi link e l'infisso `_column_<id>` |
 | T15 – Campi link e infisso `_column_<id>` | fatto (`04-T15`), dopo la correzione di spec, piano e task approvata dal maintainer (`4174c06`) e riprovato sullo stesso datamart reale |
 
 ## Criteri → test
