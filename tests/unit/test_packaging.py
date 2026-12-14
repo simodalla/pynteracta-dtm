@@ -51,3 +51,37 @@ def test_sdist_is_built_from_the_package_source_only():
     sdist = pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]
 
     assert sdist == {"include": ["/src"]}
+
+
+def _requirements(extra: str | None = None) -> dict[str, str]:
+    """I requisiti dichiarati nei metadati installati, per nome normalizzato."""
+    found: dict[str, str] = {}
+    for line in metadata.requires("pynteracta-dtm") or []:
+        requirement, _, marker = line.partition(";")
+        marker = marker.replace('"', "'").strip()
+        if marker != ("" if extra is None else f"extra == '{extra}'"):
+            continue
+        name = requirement.split("[")[0].split(">")[0].split("<")[0].split("=")[0].strip()
+        found[name.lower().replace("_", "-").replace(".", "-")] = requirement.strip()
+    return found
+
+
+@pytest.mark.criterio("05-C02")
+def test_sqlglot_is_a_direct_dependency_below_the_next_major():
+    requirement = _requirements()["sqlglot"]
+
+    assert ">=30.40" in requirement
+    assert "<31" in requirement
+
+
+@pytest.mark.criterio("05-C12")
+@pytest.mark.parametrize(
+    ("extra", "names"),
+    [
+        ("yaml", {"ruamel-yaml"}),
+        ("parquet", {"pyarrow"}),
+        ("export", {"ruamel-yaml", "pyarrow"}),
+    ],
+)
+def test_export_extras_are_declared(extra, names):
+    assert set(_requirements(extra)) == names

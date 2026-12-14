@@ -11,7 +11,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
 
 ## Elenco
 
-### [ ] T01 – Dipendenze: `sqlglot` ed extra dell'export
+### [x] T01 – Dipendenze: `sqlglot` ed extra dell'export
 
 - Criteri: preparazione di 05-C02, 05-C11, 05-C12
 - Dipende da: nessuno
