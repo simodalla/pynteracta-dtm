@@ -106,7 +106,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
      job.
   3. Aggiungere a `tests/unit/conftest.py` le fixture `reading_bigquery` e `no_extra`.
 
-### [ ] T07 – Prova a secco e query nella libreria
+### [x] T07 – Prova a secco e query nella libreria
 
 - Criteri: 05-C01, 05-C02 (prova a secco), 05-C03, 05-C04 (libreria), 05-C15 (query)
 - Dipende da: T03, T04, T05, T06
