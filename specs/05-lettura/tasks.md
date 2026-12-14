@@ -71,7 +71,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. Aggiungere le quattro eccezioni a `exceptions.py`, con docstring e `__all__`.
   3. Estendere `bigquery_errors` con il riconoscimento del tetto e `report_reason`.
 
-### [ ] T05 – Controllo locale del SQL
+### [x] T05 – Controllo locale del SQL
 
 - Criteri: 05-C02 (controllo locale), 05-C16 (logger di `sqlglot`)
 - Dipende da: T01, T04
