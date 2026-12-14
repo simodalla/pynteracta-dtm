@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
+import json
+
 import bigquery_fakes as bf
 import pytest
 from google.api_core import exceptions as api_exceptions
+from typer.testing import CliRunner
 
 from pynteracta_dtm import reading
+from pynteracta_dtm.cli import app
 from pynteracta_dtm.exceptions import BigQueryError, CostLimitError, PreviewError
 
 GIB = 1_073_741_824
@@ -184,3 +188,105 @@ def test_missing_or_denied_object(objects, catalog_profile, name, error):
 
     assert bf.READ_DATASET in str(raised.value)
     assert name.split(".")[-1] in str(raised.value)
+
+
+# --- Comando `preview` (T13) ------------------------------------------------------------------
+
+USAGE_ERROR = 2
+CONFIG_ERROR = 3
+BIGQUERY_ERROR = 5
+COST_ERROR = 6
+runner = CliRunner()
+
+
+def _cli(config, *args):
+    return runner.invoke(app, ["--config-file", str(config), *args])
+
+
+@pytest.mark.criterio("05-C07")
+@pytest.mark.parametrize("output", ["table", "json"])
+def test_preview_hides_columns_on_screen(objects, catalog_config, output):
+    result = _cli(catalog_config, "--hidden-columns", HIDDEN, "--output", output, "preview", TABLE)
+
+    assert result.exit_code == 0, result.stderr
+    assert "EXAMPLE_EMAIL" not in result.stdout
+    assert "person@example.com" not in result.stdout
+    if output == "json":
+        rows = json.loads(result.stdout)
+        assert len(rows) == DEFAULT_ROWS
+        assert set(rows[0]) == {"example_name", "example_id"}
+    else:
+        assert len(bf.table_rows(result.stdout)) == DEFAULT_ROWS
+    assert "showing 10 of 40 rows" in result.stderr
+
+
+@pytest.mark.criterio("05-C07")
+@pytest.mark.parametrize(
+    ("global_args", "option", "expected"),
+    [
+        ([], [], DEFAULT_ROWS),
+        ([], ["--max-rows", "5"], OPTION_ROWS),
+        (["--max-rows", "3"], [], PROFILE_ROWS),
+        (["--max-rows", "3"], ["--max-rows", "5"], PROFILE_ROWS),
+        ([], ["--max-rows", "500"], 100),
+    ],
+)
+def test_preview_rows(objects, catalog_config, global_args, option, expected):
+    objects.datasets[bf.READ_DATASET][TABLE].rows = _rows(40)
+
+    result = _cli(catalog_config, *global_args, "--output", "json", "preview", *option, TABLE)
+
+    assert result.exit_code == 0, result.stderr
+    assert objects.calls[1].max_results == expected
+
+
+@pytest.mark.criterio("05-C07")
+def test_preview_custom_dataset_and_empty_table(objects, catalog_config):
+    objects.datasets[bf.CUSTOM_DATASET][TABLE].rows = []
+
+    result = _cli(catalog_config, "--output", "json", "preview", "--dataset", "custom", TABLE)
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout) == []
+    assert objects.calls[0].target == f"{bf.CUSTOM_DATASET}.{TABLE}"
+    assert result.stderr == ""
+
+
+@pytest.mark.criterio("05-C07")
+def test_preview_custom_without_custom_dataset_exits_with_3(objects, catalog_config):
+    result = _cli(catalog_config, "--profile", "nocustom", "preview", "--dataset", "custom", TABLE)
+
+    assert result.exit_code == CONFIG_ERROR
+    assert "custom_dataset" in result.stderr
+    assert objects.calls == []
+
+
+@pytest.mark.criterio("05-C08")
+def test_preview_view_over_the_cap_exits_with_6(objects, catalog_config):
+    objects.query_result.estimated_bytes = GIB + 1
+
+    result = _cli(catalog_config, "preview", VIEW)
+
+    assert result.exit_code == COST_ERROR
+    assert objects.jobs == []
+
+
+@pytest.mark.criterio("05-C08")
+def test_preview_with_every_column_hidden_exits_with_2(objects, catalog_config):
+    hidden = "example_name,EXAMPLE_EMAIL,example_id"
+
+    result = _cli(catalog_config, "--hidden-columns", hidden, "preview", TABLE)
+
+    assert result.exit_code == USAGE_ERROR
+    assert "hidden" in result.stderr
+    assert "list_rows" not in objects.methods()
+
+
+@pytest.mark.criterio("05-C08")
+def test_preview_of_a_missing_object_exits_with_5(objects, catalog_config):
+    result = _cli(catalog_config, "preview", "MISSING_OBJECT")
+
+    assert result.exit_code == BIGQUERY_ERROR
+    assert bf.READ_DATASET in result.stderr
+    assert "MISSING_OBJECT" in result.stderr
+    assert result.stdout == ""

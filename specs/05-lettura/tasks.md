@@ -209,7 +209,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   3. Creare `src/pynteracta_dtm/cli/reading.py` con `query` (senza `--export`) e registrarlo in
      `cli/__init__.py`.
 
-### [ ] T13 – Comando `preview`
+### [x] T13 – Comando `preview`
 
 - Criteri: 05-C07, 05-C08 (CLI)
 - Dipende da: T08, T12

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -106,6 +107,47 @@ def query(
     print_result(state, result)
 
 
+class DatasetChoice(StrEnum):
+    """Il dataset del profilo in cui cercare l'oggetto."""
+
+    READ = "read"
+    CUSTOM = "custom"
+
+
+def preview(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Argument(help="Table or view name, without project or dataset.")],
+    dataset: Annotated[
+        DatasetChoice,
+        typer.Option("--dataset", help="Dataset of the profile to look in. Default: read."),
+    ] = DatasetChoice.READ,
+    max_rows: Annotated[
+        int | None,
+        typer.Option(
+            "--max-rows",
+            min=1,
+            metavar="N",
+            help="Show N rows (default 10); never more than max_rows of the profile.",
+        ),
+    ] = None,
+) -> None:
+    """Show a few rows of a table or view, without the hidden columns of the profile.
+
+    Tables are read directly, at no cost; views with a capped query.
+    """
+    state = get_state(ctx)
+    with read_errors(state):
+        resolved = state.resolve()
+        result = reading.preview(
+            resolved,
+            name,
+            dataset=dataset.value,
+            max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
+        )
+    print_result(state, result)
+
+
 def register(app: typer.Typer) -> None:
     """Registra i comandi della lettura sull'app radice."""
     app.command("query")(query)
+    app.command("preview")(preview)
