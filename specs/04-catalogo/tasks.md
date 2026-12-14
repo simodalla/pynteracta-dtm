@@ -262,6 +262,21 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   2. Controllare che `CLAUDE.md` (stack: `pynteracta` ≥ 0.21.0 per le etichette) e `README.md`
      siano coerenti con il lavoro fatto.
 
+### [ ] T15 – Campi link e infisso `_column_<id>` (correzione dopo T13)
+
+- Criteri: 04-C15
+- Dipende da: T09, T12, T14
+- Test: `tests/unit/test_catalog_fields.py`: `parse_columns` e `catalog fields` sui casi del piano
+  per 04-C15 (campo link con `_label` e `_url`, `_label` da sola, infisso `_column_<id>` con l'id
+  del campo e con un id diverso); tabella con `Link label` e `Link URL` solo se un campo ha il
+  link; JSON con `link_label` e `link_url`. `test_docs_site.py` resta verde con la pagina aggiornata.
+- Passi:
+  1. Scrivere i test e vederli fallire.
+  2. In `catalog.py`: ruoli `link_label` e `link_url` in `FieldColumns`, riconosciuti solo in
+     coppia; tolta la coda `_column_<id>` del campo dal nome dalla colonna.
+  3. In `cli/catalog.py`: le due colonne del link nella tabella, solo quando servono.
+  4. Aggiornare `docs/catalog.md` (colonne `_label`/`_url`) e, nel PRD, RF-008 e la storia.
+
 ## Copertura dei criteri
 
 | Criterio | Task |
@@ -280,4 +295,5 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
 | 04-C12 | T10 |
 | 04-C13 | T12 |
 | 04-C14 | T07, T10 |
+| 04-C15 | T15 |
 | Verifica manuale (facoltativa) | T11, T13 |

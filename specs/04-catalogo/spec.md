@@ -95,9 +95,15 @@ quale forma è attesa, senza richieste a BigQuery.
   l'etichetta può essere cambiata nel frattempo.
 
 Un campo di testo può avere più colonne con lo stesso `<origine>_<id campo>`: quella del valore e
-le varianti che finiscono con `_plain` (testo semplice) e `_delta` (testo formattato). Il campo
-compare una volta sola, con le sue colonne divise per ruolo: valore, semplice, formattato. Il nome
-dalla colonna è quello della colonna del valore o, se manca, di una variante senza il suffisso.
+le varianti che finiscono con `_plain` (testo semplice) e `_delta` (testo formattato). Un campo
+link ha due colonne, una che finisce con `_label` (testo del link) e una con `_url` (indirizzo del
+link): valgono come colonne del link solo quando ci sono tutte e due per lo stesso campo, perché
+un'etichetta qualsiasi può finire con quelle parole; da sola, una delle due è la colonna del
+valore. Il campo compare una volta sola, con le sue colonne divise per ruolo: valore, semplice,
+formattato, testo del link, indirizzo del link. Il nome dalla colonna è quello della colonna del
+valore o, se manca, di un'altra colonna del campo senza il suffisso. Se il nome finisce con
+`_column_<id campo>`, con lo stesso id del campo, quella parte si toglie: il datamart la aggiunge
+ai campi di testo con varianti.
 
 Un campo è **a valori multipli** se la sua colonna del valore è ripetuta (`ARRAY`, per esempio di
 `STRUCT` con id e valori).
@@ -189,6 +195,7 @@ In inglese, con valori finti e riconoscibili (RNF-003):
 | 04-C12 | In una serie di test con valori riconoscibili (token, email dell'account, etichette lette da Interacta), su comandi riusciti e falliti, nessuno di questi valori compare nei log; le etichette compaiono solo nell'uscita di `catalog fields --labels`. | RNF-001, RNF-007 |
 | 04-C13 | `docs/catalog.md` e la pagina di riferimento API del catalogo esistono, sono nella navigazione del sito e `mkdocs build --strict` riesce; README e home citano il catalogo. | RF-014, RNF-003 |
 | 04-C14 | I test di questa spec non chiamano BigQuery, Google né Interacta: client BigQuery e `pynteracta` sono simulati, un test fallisce se durante il giro normale parte una connessione di rete, e nomi di dataset, viste, colonne, campi e community nei test e nella documentazione sono finti e riconoscibili. | RNF-009, RNF-003 |
+| 04-C15 | Data una vista per community simulata con le colonne `_label` e `_url` dello stesso campo, `catalog fields` riporta un solo campo con le due colonne nei ruoli testo e indirizzo del link e nessuna delle due tra le colonne fisse, in tabella e in JSON; una colonna `_label` o `_url` senza l'altra è la colonna del valore del suo campo; il nome dalla colonna non ha l'infisso `_column_<id>` quando l'id è quello del campo, e lo conserva quando è diverso. | RF-008 |
 
 ## Casi limite
 
@@ -207,6 +214,10 @@ In inglese, con valori finti e riconoscibili (RNF-003):
   (04-C05).
 - Due colonne dello stesso campo con nomi dalla colonna diversi (etichetta cambiata tra due
   ricostruzioni) → un solo campo; il nome è quello della colonna del valore (04-C05).
+- Colonne `_label` e `_url` dello stesso campo → un campo link con le due colonne nei loro ruoli;
+  una sola delle due → colonna del valore, con il suffisso nel nome dalla colonna (04-C15).
+- Nome dalla colonna che finisce con `_column_<n>` con `<n>` diverso dall'id del campo → resta
+  com'è (04-C15).
 - `catalog fields` su una vista per community che non esiste nel dataset → uscita 5 (04-C09).
 - `--labels` con una community che Interacta non trova o non mostra all'utente `pynteracta` →
   mappa senza etichette, avviso, uscita 0 (04-C08).
@@ -262,6 +273,7 @@ Nessun id nuovo. Con il task di chiusura il PRD:
 | `catalog schema` e `catalog fields` cercano nel dataset di lettura; `--dataset custom` per il personalizzato; mai in tutti e due | Predefinito sul personalizzato; ricerca in tutti e due | Le viste del datamart, comprese quelle per community, stanno nel dataset di lettura; nessuna ambiguità tra oggetti con lo stesso nome |
 | Colonne annidate: in tabella una riga per colonna con percorso puntato; in JSON struttura annidata | Solo il primo livello, con il tipo composto come testo | Chi scrive una vista ha bisogno dei percorsi dei sottocampi |
 | La tabella di metadati dei campi e la vista delle colonne delle schermate presenti nel datamart non si usano | Usarle come fonte di etichette senza Interacta | Il PRD chiede di ricavare la mappa dai nomi; le tabelle osservate sono vuote e leggere la vista richiede una query con costo |
+| I campi link hanno due ruoli propri, testo (`_label`) e indirizzo (`_url`), riconosciuti solo quando ci sono tutte e due le colonne; dal nome dalla colonna si toglie l'infisso `_column_<id>` del campo | Lasciare la seconda colonna tra le fisse; riconoscere `_label` e `_url` anche da sole | Correzione dopo la prova sul datamart reale (T13), approvata dal maintainer: un campo link stava metà tra i campi e metà tra le colonne fisse. Una colonna sola con quel suffisso può essere un campo qualsiasi la cui etichetta finisce con quelle parole |
 
 ## Verifica manuale
 

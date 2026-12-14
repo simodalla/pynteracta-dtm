@@ -50,7 +50,7 @@ Il sito guadagna la pagina "Catalog" e il riferimento API. In chiusura si aggior
 | `tests/unit/conftest.py` | modificato | fixture `fake_bigquery` (sostituisce `catalog.auth.bigquery_client`), `fake_interacta` (sostituisce la fabbrica del client di `_labels`), `pynteracta_config` (`PYNTERACTA_CONFIG_FILE` in `tmp_path`, con un profilo `example-interacta` finto); l'autouse `_isolated_config` esistente resta |
 | `tests/unit/test_catalog_list.py` | nuovo | 04-C01, 04-C02 |
 | `tests/unit/test_catalog_schema.py` | nuovo | 04-C03, 04-C04 |
-| `tests/unit/test_catalog_fields.py` | nuovo | 04-C05, 04-C06 |
+| `tests/unit/test_catalog_fields.py` | nuovo | 04-C05, 04-C06, 04-C15 |
 | `tests/unit/test_catalog_labels.py` | nuovo | 04-C07, 04-C08 |
 | `tests/unit/test_catalog_errors.py` | nuovo | 04-C09 |
 | `tests/unit/test_catalog_library.py` | nuovo | 04-C10, 04-C11 |
@@ -74,7 +74,7 @@ con `slots`, come in `auth`.
 | `CatalogObject` | `dataset: DatasetRole`, `dataset_id: str`, `name: str`, `type: str` (il `table_type` di BigQuery: `TABLE`, `VIEW`, `MATERIALIZED_VIEW`, `EXTERNAL`, `SNAPSHOT`…), `created: datetime \| None` (UTC, con fuso) |
 | `Column` | `name`, `path` (puntato dalla radice), `type` (`field_type` di BigQuery: `STRING`, `INTEGER`, `RECORD`…), `mode` (`NULLABLE`, `REQUIRED`, `REPEATED`), `description: str \| None`, `fields: tuple[Column, ...]` |
 | `TableSchema` | `dataset`, `dataset_id`, `name`, `type`, `columns: tuple[Column, ...]` (primo livello, con i sottocampi annidati); metodo `flat()` → tutte le colonne in ordine di schema, contenitori compresi |
-| `FieldColumns` | `value: str \| None`, `plain: str \| None`, `formatted: str \| None`: i nomi delle colonne per ruolo |
+| `FieldColumns` | `value: str \| None`, `plain: str \| None`, `formatted: str \| None`, `link_label: str \| None`, `link_url: str \| None`: i nomi delle colonne per ruolo |
 | `Field` | `origin: Literal["post", "workflow"]`, `field_id: int`, `column_label: str` (il nome dalla colonna), `type: str` (della colonna del valore, o della prima variante), `multiple: bool`, `columns: FieldColumns`, `label: str \| None`, `interacta_type: str \| None`, `found: bool \| None` (`None` senza etichette) |
 | `FieldMap` | `dataset`, `dataset_id`, `view`, `community_id: int`, `fields: tuple[Field, ...]`, `fixed_columns: tuple[Column, ...]`, `labels: Literal["none", "loaded", "unavailable"]`, `labels_problem: str \| None` |
 
@@ -85,8 +85,13 @@ Riconoscimento delle colonne (`parse_columns(columns: Sequence[Column]) -> tuple
 list[Column]]`), solo sulle colonne di primo livello:
 
 - `_FIELD = re.compile(r"^(id|wf)_([0-9]+)_(.+)$")`: `id` → `post`, `wf` → `workflow`;
-- su `<resto>`: se finisce con `_plain` → ruolo `plain`, se con `_delta` → `formatted`, altrimenti
-  `value`; il nome dalla colonna è `<resto>` senza il suffisso;
+- su `<resto>`: se finisce con `_plain` → ruolo `plain`, se con `_delta` → `formatted`, se con
+  `_label` → candidato `link_label`, se con `_url` → candidato `link_url`, altrimenti `value`; il
+  nome dalla colonna è `<resto>` senza il suffisso;
+- i candidati del link diventano `link_label` e `link_url` solo se lo stesso campo li ha tutti e
+  due; altrimenti la colonna torna `value`, con il nome intero (suffisso compreso), e segue la
+  regola del primo nome per ruolo;
+- dal nome dalla colonna si toglie una coda `_column_<id>` uguale all'id del campo (04-C15);
 - le colonne si raggruppano per (origine, id), nell'ordine dello schema. Il primo nome per ruolo
   vince; una seconda colonna con lo stesso ruolo e la stessa chiave va tra le fisse, così nessuna
   colonna sparisce;
@@ -188,7 +193,8 @@ catalog fields VIEW [--dataset read|custom] [--labels]
   with auth_errors(state): m = catalog.field_map(...)
   m.labels == "unavailable" → stderr "Warning: labels not available: <motivo>"
   json: print_json(to_json(m)); tabella "Fields of <view> (community <id>)":
-        Origin, Field id, Column label, Type, Multiple, Value, Plain, Formatted [, Label, Interacta type]
+        Origin, Field id, Column label, Type, Multiple, Value, Plain, Formatted [, Link label, Link URL]
+        (le colonne del link solo se almeno un campo le ha) [, Label, Interacta type]
         (con --labels; un campo non trovato ha Label "(not found)"), poi una tabella "Fixed columns": Column, Type, Mode
 ```
 
@@ -279,6 +285,7 @@ finte, così i tipi e i campi sono quelli della libreria. Interacta è simulato 
 | 04-C12 | valori riconoscibili (`AT-SECRET-…` nel finto delle credenziali, email `user@example.com` nella sessione, etichette `LABEL-SECRET-…` dalla definizione finta) su `list`, `schema`, `fields --labels` riusciti e falliti: assenti dai log catturati (`structlog.testing.capture_logs`, `caplog`) e da stderr; le etichette presenti solo nello stdout di `fields --labels` | unitario |
 | 04-C13 | la build del sito produce `catalog/index.html` e `api/catalog/index.html`; la pagina API contiene `list_objects`, `table_schema`, `field_map`, `parse_columns`, `ViewNameError`; i blocchi di codice di `docs/catalog.md` usano solo valori `example` e `DATAMART_COMM1234_POST_M`; README e `docs/index.md` citano `catalog` | unitario |
 | 04-C14 | tutti i test sopra girano sotto la guardia di rete; un test esegue i tre comandi senza `fake_bigquery` ma con sessione valida e rinnovo simulato da `respx`, e controlla che la chiamata a BigQuery sia fermata dalla guardia (`NetworkAccessBlocked` tradotto in 5); un test di repository cerca nei file nuovi di `tests/` e `docs/` nomi di colonne che non siano `example`, `EXAMPLE` o colonne fisse dichiarate finte | unitario |
+| 04-C15 | vista con `id_301_example_link_label` e `id_301_example_link_url`, `id_302_example_title_label` da sola, `id_101_example_text_column_101_plain`/`_delta` e `id_103_example_note_column_9_plain`: campo 301 con i due ruoli del link e nome `example_link`, nessuna delle due tra le fisse; 302 con valore `id_302_example_title_label` e nome `example_title_label`; 101 con nome `example_text`; 103 con nome `example_note_column_9`; tabella con `Link label` e `Link URL`, JSON con `link_label` e `link_url`; più test diretti di `parse_columns` | unitario |
 | verifica manuale | nessuna obbligatoria; `tests/integration/test_catalog_live.py` sul profilo `DTM_IT_PROFILE` elenca il dataset di lettura, legge lo schema del primo oggetto e, con `DTM_IT_COMMUNITY_VIEW`, mappa una vista per community | integrazione |
 
 ## Scelte tecniche
