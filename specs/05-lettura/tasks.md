@@ -144,7 +144,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `preview` e `PREVIEW_ROWS` a `reading.py`; log `reading.previewed`.
 
-### [ ] T09 – Export in CSV, JSON e YAML
+### [x] T09 – Export in CSV, JSON e YAML
 
 - Criteri: 05-C09 (formato), 05-C10, 05-C13 (libreria), 05-C12 (YAML)
 - Dipende da: T04, T07

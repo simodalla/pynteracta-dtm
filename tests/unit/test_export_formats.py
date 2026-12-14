@@ -1,0 +1,226 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Esportazione su file: formati, valori, scrittura atomica (spec 05, da T09 a T11 e T14)."""
+
+from __future__ import annotations
+
+import base64
+import csv
+import io
+import json
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+import bigquery_fakes as bf
+import pytest
+from ruamel.yaml import YAML
+
+from pynteracta_dtm import export
+from pynteracta_dtm.exceptions import ConfigurationError, ExportFormatError
+from pynteracta_dtm.reading import ReadResult
+
+STRUCT = bf.column(
+    "example_struct",
+    "RECORD",
+    fields=[bf.column("example_a", "INTEGER"), bf.column("example_b")],
+)
+COLUMNS = [
+    STRUCT,
+    {**STRUCT, "name": "example_list", "mode": "REPEATED"},
+    bf.column("example_null"),
+    bf.column("example_ts", "TIMESTAMP"),
+    bf.column("example_dt", "DATETIME"),
+    bf.column("example_date", "DATE"),
+    bf.column("example_num", "NUMERIC"),
+    bf.column("example_bytes", "BYTES"),
+    bf.column("example_bool", "BOOLEAN"),
+]
+BYTES = b"\x00\x01example"
+ROW = {
+    "example_struct": {"example_a": 1, "example_b": "Example Person"},
+    "example_list": [{"example_a": 2, "example_b": None}],
+    "example_null": None,
+    "example_ts": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+    "example_dt": datetime(2026, 1, 2, 3, 4, 5),  # DATETIME non ha fuso
+    "example_date": date(2026, 1, 2),
+    "example_num": Decimal("12.345678901"),
+    "example_bytes": BYTES,
+    "example_bool": True,
+}
+AS_JSON = {
+    "example_struct": {"example_a": 1, "example_b": "Example Person"},
+    "example_list": [{"example_a": 2, "example_b": None}],
+    "example_null": None,
+    "example_ts": "2026-01-02T03:04:05+00:00",
+    "example_dt": "2026-01-02T03:04:05",
+    "example_date": "2026-01-02",
+    "example_num": "12.345678901",
+    "example_bytes": base64.b64encode(BYTES).decode(),
+    "example_bool": True,
+}
+AS_CSV = {
+    "example_struct": '{"example_a":1,"example_b":"Example Person"}',
+    "example_list": '[{"example_a":2,"example_b":null}]',
+    "example_null": "",
+    "example_ts": "2026-01-02T03:04:05+00:00",
+    "example_dt": "2026-01-02T03:04:05",
+    "example_date": "2026-01-02",
+    "example_num": "12.345678901",
+    "example_bytes": base64.b64encode(BYTES).decode(),
+    "example_bool": "true",
+}
+NAMES = [c["name"] for c in COLUMNS]
+
+
+def _result(rows: list[dict[str, object]]) -> ReadResult:
+    schema = tuple(bf.schema_fields(COLUMNS))
+    return ReadResult(
+        columns=(),
+        rows=tuple(rows),
+        total_rows=len(rows),
+        truncated=False,
+        job_id=None,
+        bytes_processed=None,
+        bytes_billed=None,
+        source="table",
+        schema=schema,
+    )
+
+
+def _read_yaml(text: str) -> object:
+    return YAML(typ="safe", pure=True).load(text)
+
+
+# --- Formato ----------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("05-C09")
+@pytest.mark.parametrize(
+    ("name", "override", "expected"),
+    [
+        ("out.csv", None, "csv"),
+        ("out.json", None, "json"),
+        ("out.yaml", None, "yaml"),
+        ("out.YML", None, "yaml"),
+        ("out.parquet", None, "parquet"),
+        ("out.data", "csv", "csv"),
+        ("out.json", "parquet", "parquet"),
+    ],
+)
+def test_format_from_extension_or_override(tmp_path, name, override, expected):
+    assert export.export_format(tmp_path / name, override) == expected
+
+
+@pytest.mark.criterio("05-C09")
+@pytest.mark.parametrize(("name", "override"), [("out.txt", None), ("out", None), ("o.csv", "xml")])
+def test_unknown_format(tmp_path, name, override):
+    with pytest.raises(ExportFormatError) as raised:
+        export.export_format(tmp_path / name, override)
+
+    assert "csv, json, yaml, parquet" in str(raised.value)
+
+
+# --- Valori -----------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("05-C10")
+def test_csv_values(tmp_path):
+    path = tmp_path / "out.csv"
+
+    written = export.export_result(_result([ROW]), path)
+
+    assert written == 1
+    rows = list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))))
+    assert rows == [AS_CSV]
+
+
+@pytest.mark.criterio("05-C10")
+def test_json_values(tmp_path):
+    path = tmp_path / "out.json"
+
+    export.export_result(_result([ROW, ROW]), path)
+
+    assert json.loads(path.read_text(encoding="utf-8")) == [AS_JSON, AS_JSON]
+
+
+@pytest.mark.criterio("05-C10")
+def test_yaml_values(tmp_path):
+    path = tmp_path / "out.yaml"
+
+    export.export_result(_result([ROW, ROW]), path)
+
+    assert _read_yaml(path.read_text(encoding="utf-8")) == [AS_JSON, AS_JSON]
+
+
+@pytest.mark.criterio("05-C10")
+def test_json_value_conversion_is_recursive():
+    value = {"a": [datetime(2026, 1, 2, tzinfo=UTC), Decimal("1.5")], "b": b"x"}
+
+    assert export.json_value(value) == {"a": ["2026-01-02T00:00:00+00:00", "1.5"], "b": "eA=="}
+
+
+@pytest.mark.criterio("05-C10")
+@pytest.mark.parametrize(
+    ("fmt", "expected"),
+    [("csv", ",".join(NAMES) + "\n"), ("json", "[]\n"), ("yaml", "[]\n")],
+)
+def test_empty_result(tmp_path, fmt, expected):
+    path = tmp_path / f"out.{fmt}"
+
+    assert export.export_result(_result([]), path) == 0
+    assert path.read_text(encoding="utf-8").replace("\r\n", "\n") == expected
+
+
+# --- Scrittura atomica ------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("05-C13")
+def test_missing_directories_are_created_and_files_replaced(tmp_path):
+    path = tmp_path / "a" / "b" / "out.json"
+
+    export.export_result(_result([ROW]), path)
+    export.export_result(_result([]), path)
+
+    assert path.read_text(encoding="utf-8") == "[]\n"
+    assert sorted(p.name for p in path.parent.iterdir()) == ["out.json"]
+
+
+def _failing_pages():
+    yield [ROW]
+    raise RuntimeError("broken page")
+
+
+@pytest.mark.criterio("05-C13")
+@pytest.mark.parametrize("fmt", ["csv", "json", "yaml"])
+def test_failure_halfway_keeps_the_previous_file(tmp_path, fmt):
+    path = tmp_path / f"out.{fmt}"
+    path.write_bytes(b"previous content")
+    schema = bf.schema_fields(COLUMNS)
+
+    with pytest.raises(RuntimeError):
+        export._write_atomic(path, fmt, schema, _failing_pages())
+
+    assert path.read_bytes() == b"previous content"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
+
+
+# --- Librerie facoltative ---------------------------------------------------------------------
+
+
+@pytest.mark.criterio("05-C12")
+def test_yaml_without_ruamel(tmp_path, no_extra):
+    no_extra("ruamel.yaml")
+
+    with pytest.raises(ConfigurationError) as raised:
+        export.export_result(_result([ROW]), tmp_path / "out.yaml")
+
+    assert "pynteracta-dtm[yaml]" in str(raised.value)
+    assert not (tmp_path / "out.yaml").exists()
+
+
+@pytest.mark.criterio("05-C12")
+def test_libraries_are_not_needed_for_csv_and_json(no_extra):
+    no_extra("ruamel.yaml")
+    no_extra("pyarrow")
+
+    export.require_format_library("csv")
+    export.require_format_library("json")
