@@ -25,7 +25,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   3. Controllare che `uv run python -c "import sqlglot, pyarrow, ruamel.yaml"` riesca e che i
      controlli bloccanti restino verdi.
 
-### [ ] T02 – Caratterizzazione di `config show` e `config get`
+### [x] T02 – Caratterizzazione di `config show` e `config get`
 
 - Criteri: caratterizzazione prevista dal piano, prima di 05-C14
 - Dipende da: nessuno

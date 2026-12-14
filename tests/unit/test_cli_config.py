@@ -495,3 +495,78 @@ def test_writing_commands_never_touch_an_unreadable_file(config_path, content, n
     if named:
         assert named in result.stderr
     assert config_path.read_bytes() == before
+
+
+# --- Caratterizzazione di `config show` e `config get` (spec 05, T02) ------------------------
+
+FULL = """\
+current_profile = "example"
+
+[profiles.example]
+project = "example-project-123"
+read_dataset = "example_read"
+custom_dataset = "example_custom"
+google_client_id = "example-client.apps.example.com"
+session_store = "keychain"
+max_bytes_billed = 2048
+content_dir = "/example/content"
+pynteracta_profile = "example-interacta"
+"""
+
+FULL_VALUES = {
+    "project": ("example-project-123", "file"),
+    "read_dataset": ("example_read", "file"),
+    "custom_dataset": ("example_custom", "file"),
+    "google_client_id": ("example-client.apps.example.com", "file"),
+    "session_store": ("keychain", "file"),
+    "session_dir": (None, None),
+    "max_bytes_billed": (2048, "file"),
+    "content_dir": ("/example/content", "file"),
+    "pynteracta_profile": ("example-interacta", "file"),
+}
+
+
+def _table_cells(stdout):
+    return {
+        cells[0]: cells[1:]
+        for cells in (
+            [cell.strip() for cell in line.split("│")[1:-1]]
+            for line in stdout.splitlines()
+            if line.startswith("│")
+        )
+    }
+
+
+@pytest.fixture
+def full(config_path):
+    config_path.write_text(FULL, encoding="utf-8")
+    return config_path
+
+
+@pytest.mark.criterio("02-C13")
+def test_show_json_reports_every_field_of_a_full_profile(full):
+    fields = _show(full)["fields"]
+
+    for name, (value, source) in FULL_VALUES.items():
+        assert fields[name] == {"value": value, "source": source}, name
+
+
+@pytest.mark.criterio("02-C13")
+def test_show_table_reports_every_field_of_a_full_profile(full):
+    result = _run(full, "config", "show")
+    cells = _table_cells(result.stdout)
+
+    assert result.exit_code == 0
+    for name, (value, source) in FULL_VALUES.items():
+        assert cells[name] == ["" if value is None else str(value), source or ""], name
+
+
+@pytest.mark.criterio("02-C11")
+@pytest.mark.parametrize("name", [n for n, (v, _) in FULL_VALUES.items() if v is not None])
+def test_get_prints_every_field_of_a_full_profile(full, name):
+    value = FULL_VALUES[name][0]
+    text = _run(full, "config", "get", name)
+    as_json = _run(full, "--output", "json", "config", "get", name)
+
+    assert text.stdout == f"{value}\n"
+    assert json.loads(as_json.stdout) == {"profile": "example", "key": name, "value": value}
