@@ -297,7 +297,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   codici ed esiti, nessun dato.
 - Esito: <compilato a mano>
 
-### [ ] T19 – Chiusura: PRD e documenti
+### [x] T19 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T17 (e T18, se svolto)

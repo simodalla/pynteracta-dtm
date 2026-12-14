@@ -62,7 +62,9 @@ Python ≥ 3.12, con `typer` (che porta `rich`) per la CLI; `pydantic` v2, `plat
 `tomlkit` per profili e configurazione (dalla spec 02); `pynteracta` (extra `google`) per il login
 Google, `google-auth` e `google-cloud-bigquery` per credenziali e client BigQuery, `structlog` per
 i log (dalla spec 03); `pynteracta` ≥ 0.21.0 anche per le etichette dei campi, facoltative, lette
-con un suo profilo (dalla spec 04). Gestore delle dipendenze `uv` con
+con un suo profilo (dalla spec 04); `sqlglot` per il controllo locale del SQL di sola lettura, ed
+extra facoltativi per l'export, `yaml` (`ruamel.yaml`) e `parquet` (`pyarrow`), riuniti in
+`export` (dalla spec 05). Gestore delle dipendenze `uv` con
 `uv.lock` versionato, build `hatchling`, lint e formato con `ruff`, tipi con `ty` (fissato alla
 minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, `pre-commit`, sito
 con `mkdocs-material` e `mkdocstrings` (pubblica `docs/`: PRD, ADR e spec non vanno lì), CI su
