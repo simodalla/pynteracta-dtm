@@ -48,8 +48,12 @@ def rows_shown(resolved: ResolvedProfile, option: int | None, default: int | Non
     return cap if wanted is None else min(wanted, cap)
 
 
-def print_result(state: CliState, result: reading.ReadResult) -> None:
-    """Le righe in tabella o in JSON, con l'avviso su stderr se ne mancano."""
+_QUERY_HINT = "use --export to write them all"
+_PREVIEW_HINT = "use query --export to write them all"
+
+
+def print_result(state: CliState, result: reading.ReadResult, hint: str = _QUERY_HINT) -> None:
+    """Le righe in tabella o in JSON, con l'avviso su stderr (e ``hint``) se ne mancano."""
     names = [column.name for column in result.columns]
     if state.output is OutputFormat.JSON:
         print_json([export.json_value(row) for row in result.rows])
@@ -57,8 +61,7 @@ def print_result(state: CliState, result: reading.ReadResult) -> None:
         print_table(names, [[export.text_value(row.get(n)) for n in names] for row in result.rows])
     if result.truncated:
         typer.echo(
-            f"Warning: showing {len(result.rows)} of {result.total_rows} rows; "
-            "use --export to write them all",
+            f"Warning: showing {len(result.rows)} of {result.total_rows} rows; {hint}",
             err=True,
         )
 
@@ -123,8 +126,10 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     is written to the file, page by page.
     """
     state = get_state(ctx)
+    if dry_run and export_path is not None:
+        raise typer.BadParameter("cannot be used with --dry-run", param_hint="--export")
     text = _sql_text(sql, file)
-    fmt = None if dry_run else _export_format(state, export_path, export_format)
+    fmt = _export_format(state, export_path, export_format)
     if dry_run:
         with read_errors(state):
             plan = reading.dry_run(state.resolve(), text)
@@ -192,7 +197,7 @@ def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     if export_path is not None and fmt is not None:
         _write(export_path, fmt, lambda: export.export_result(result, export_path, fmt))
         return
-    print_result(state, result)
+    print_result(state, result, _PREVIEW_HINT)
 
 
 def register(app: typer.Typer) -> None:

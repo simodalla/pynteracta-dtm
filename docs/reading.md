@@ -70,6 +70,7 @@ pynteracta-dtm --output json query --dry-run "SELECT example_id FROM EXAMPLE_TAB
 ```
 
 An estimate over the cap is shown with `over_limit` set to `true` and exit code 0: nothing ran.
+`--dry-run` cannot be combined with `--export` (exit code 2).
 
 ### Rows on the screen
 
@@ -103,6 +104,10 @@ without project or dataset.
 - A **table** is read directly through the BigQuery API: no query runs and nothing is billed.
 - A **view** (or any other object) is read with a query limited to the requested rows, which
   goes through the same dry run and cap as `query`.
+
+When the object has more rows than the preview shows, a warning on standard error says how many
+there are; `preview --export` writes only the rows of the preview, so to write them all use
+`query --export`.
 
 A missing object gives exit code 5 with the dataset and the name; `--dataset custom` without
 `custom_dataset` in the profile gives exit code 3.
@@ -149,9 +154,11 @@ request to BigQuery.
   `max_rows` does not apply. The cap on the bytes billed still does.
 - `preview --export` writes the rows of the preview, without the hidden columns.
 
-Missing directories are created. An existing file is replaced only when the new one is complete:
-if the query or the writing fails, the old file is left as it was. A file that cannot be written
-gives exit code 1.
+Missing directories and a temporary file next to the destination are created before the query
+runs, so a path that cannot be written gives exit code 1 without starting any query. An existing
+file is replaced only when the new one is complete, and keeps its permissions; a new file gets
+the usual permissions of your umask. If the query or the writing fails, the old file is left as
+it was.
 
 ### Formats
 
@@ -173,12 +180,16 @@ Values are written as follows; `--output json` on the screen uses the JSON colum
 | `NULL` | empty | `null` | null |
 | `BOOL` | `true` / `false` | boolean | boolean |
 | `INT64`, `FLOAT64` | number | number | int64, double |
+| `FLOAT64` NaN and infinities | `NaN`, `Infinity`, `-Infinity` | the same, as text | double |
 | `NUMERIC`, `BIGNUMERIC` | text | text, to keep every digit | decimal |
 | `STRING`, `JSON`, `GEOGRAPHY` | text | text | string |
 | `BYTES` | base64 | base64 | binary |
 | `DATE`, `TIME`, `DATETIME` | ISO 8601 | ISO 8601 text | date, time, timestamp |
 | `TIMESTAMP` | ISO 8601 with offset | ISO 8601 text with offset | timestamp in UTC |
 | `RECORD`, repeated | compact JSON | nested objects and lists | struct, list |
+
+A value that does not fit its Parquet type, such as a `BIGNUMERIC` beyond 38 integer digits,
+stops the export with exit code 2 and leaves the old file as it was; use another format.
 
 ## From Python
 
@@ -217,7 +228,7 @@ On top of the [configuration exit codes](configuration.md#exit-codes):
 | Code | Meaning |
 | --- | --- |
 | 1 | the export file cannot be written |
-| 2 | the SQL is not a single read; SQL given both as argument and `--file`, or neither; unknown export format; every column hidden |
+| 2 | the SQL is not a single read; SQL given both as argument and `--file`, or neither; `--dry-run` with `--export`; unknown export format or a value Parquet cannot hold; every column hidden |
 | 3 | `project` or `read_dataset` missing; `--dataset custom` without `custom_dataset`; export library missing |
 | 4 | Google session missing, expired or revoked: run `pynteracta-dtm auth login` |
 | 5 | object missing or denied, query refused by BigQuery, BigQuery or network error |

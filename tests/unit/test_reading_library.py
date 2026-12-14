@@ -65,6 +65,7 @@ def test_query_rejected_error_carries_the_reason():
 READING_NAMES = {
     "PREVIEW_ROWS",
     "DryRun",
+    "QueryPages",
     "ReadResult",
     "dry_run",
     "iter_query",

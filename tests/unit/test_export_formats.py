@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import dataclasses
 import io
 import json
 import os
@@ -585,3 +586,131 @@ def test_unwritable_directory_exits_with_1(streaming, catalog_config, tmp_path):
     assert result.exit_code == GENERIC_ERROR
     assert str(folder / "out.csv") in result.stderr
     assert (folder / "out.csv").read_bytes() == b"previous content"
+
+
+# --- Correzioni dopo la revisione --------------------------------------------------------------
+
+
+@pytest.mark.criterio("05-C13")
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs a non-root user")
+def test_unwritable_directory_starts_no_query(streaming, catalog_profile, tmp_path):
+    folder = tmp_path / "locked"
+    folder.mkdir()
+    folder.chmod(0o500)
+    try:
+        with pytest.raises(OSError):  # noqa: PT011
+            export.export_query(catalog_profile(), "SELECT 1", folder / "out.csv")
+    finally:
+        folder.chmod(0o700)
+
+    assert streaming.built == 0
+    assert streaming.jobs == []
+
+
+@pytest.mark.criterio("05-C13")
+def test_writer_failing_before_the_first_page_closes_the_client(
+    streaming, catalog_profile, tmp_path, monkeypatch
+):
+    def broken(path, schema, pages):
+        raise RuntimeError("writer broken")
+
+    monkeypatch.setitem(export._WRITERS, "csv", broken)
+
+    with pytest.raises(RuntimeError):
+        export.export_query(catalog_profile(), "SELECT 1", tmp_path / "out.csv")
+
+    assert streaming.methods().count("close") == 1
+    assert streaming.methods()[-1] == "close"
+    assert list(tmp_path.glob(".out.csv.*")) == []
+
+
+@pytest.mark.criterio("05-C10")
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(float("nan"), "NaN"), (float("inf"), "Infinity"), (float("-inf"), "-Infinity")],
+)
+def test_non_finite_floats_are_valid_json(tmp_path, value, text):
+    path = tmp_path / "out.json"
+    result = _result([{"example_null": value}])
+
+    export.export_result(result, path)
+
+    rows = json.loads(path.read_text(encoding="utf-8"), parse_constant=pytest.fail)
+    assert rows[0]["example_null"] == text
+    assert export.text_value(value) == text
+
+
+@pytest.mark.criterio("05-C10")
+def test_non_finite_floats_on_screen_are_valid_json(reading_bigquery, catalog_config):
+    reading_bigquery.query_result = bf.FakeQuery(
+        columns=[bf.column("example_x", "FLOAT")], rows=[{"example_x": float("nan")}]
+    )
+
+    result = _cli(catalog_config, "--output", "json", "query", "SELECT 1")
+
+    assert result.exit_code == 0, result.stderr
+    assert json.loads(result.stdout, parse_constant=pytest.fail) == [{"example_x": "NaN"}]
+
+
+@pytest.mark.criterio("05-C11")
+def test_parquet_value_out_of_range_is_an_export_error(tmp_path):
+    path = tmp_path / "out.parquet"
+    path.write_bytes(b"previous content")
+    schema = tuple(bf.schema_fields([bf.column("example_big", "BIGNUMERIC")]))
+    result = dataclasses.replace(_result([{"example_big": Decimal("5" + "0" * 38)}]), schema=schema)
+
+    with pytest.raises(ExportFormatError) as raised:
+        export.export_result(result, path)
+
+    assert "Parquet" in str(raised.value)
+    assert "500000" not in str(raised.value)
+    assert path.read_bytes() == b"previous content"
+
+
+@pytest.mark.criterio("05-C11")
+def test_parquet_value_out_of_range_exits_with_2(reading_bigquery, catalog_config, tmp_path):
+    reading_bigquery.query_result = bf.FakeQuery(
+        columns=[bf.column("example_big", "BIGNUMERIC")],
+        rows=[{"example_big": Decimal("5" + "0" * 38)}],
+    )
+
+    result = _cli(catalog_config, "query", "--export", str(tmp_path / "o.parquet"), "SELECT 1")
+
+    assert result.exit_code == USAGE_ERROR
+    assert "Parquet" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+@pytest.mark.criterio("05-C09")
+@pytest.mark.parametrize("extra", [[], ["--export-format", "xml"]])
+def test_dry_run_with_export_is_a_usage_error(streaming, catalog_config, tmp_path, extra):
+    out = tmp_path / "out.csv"
+
+    result = _cli(catalog_config, "query", "--dry-run", "--export", str(out), *extra, "SELECT 1")
+
+    assert result.exit_code == USAGE_ERROR
+    assert "--dry-run" in result.stderr
+    assert streaming.built == 0
+    assert not out.exists()
+
+
+GROUP_READ = 0o640
+UMASK_022 = 0o644
+
+
+@pytest.mark.criterio("05-C13")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_export_keeps_the_mode_of_the_replaced_file_or_follows_the_umask(tmp_path):
+    existing = tmp_path / "existing.csv"
+    existing.write_text("old", encoding="utf-8")
+    existing.chmod(GROUP_READ)
+    fresh = tmp_path / "fresh.csv"
+    old_umask = os.umask(0o022)
+    try:
+        export.export_result(_result([ROW]), existing)
+        export.export_result(_result([ROW]), fresh)
+    finally:
+        os.umask(old_umask)
+
+    assert existing.stat().st_mode & 0o777 == GROUP_READ
+    assert fresh.stat().st_mode & 0o777 == UMASK_022

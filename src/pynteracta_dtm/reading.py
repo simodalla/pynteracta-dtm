@@ -21,7 +21,7 @@ istruzione, id dei job, byte e conteggi: mai il testo SQL né i valori delle rig
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PREVIEW_ROWS",
     "DryRun",
+    "QueryPages",
     "ReadResult",
     "dry_run",
     "iter_query",
@@ -253,47 +254,66 @@ def run_query(resolved: ResolvedProfile, sql: str, *, max_rows: int | None = Non
     return _query(resolved, sql, max_rows)
 
 
-def _pages(
-    client: Any, job: Any, iterator: Any, target: _Target
-) -> Generator[list[dict[str, Any]]]:
-    """Le pagine del risultato; chiude il client quando finiscono o si interrompono."""
-    count = 0
-    try:
-        with bigquery_errors(_WHERE, limit=target.limit):
-            for page in iterator.pages:
-                rows = [dict(row.items()) for row in page]
-                count += len(rows)
-                yield rows
-    finally:
-        client.close()
-    _log.info(
-        "reading.query_done",
-        job_id=job.job_id,
-        bytes_processed=job.total_bytes_processed,
-        bytes_billed=job.total_bytes_billed,
-        rows=count,
-        total_rows=iterator.total_rows,
-    )
+class QueryPages:
+    """Le pagine di un risultato, ciascuna un elenco di righe, lette mentre si consumano.
+
+    Il client BigQuery si chiude quando le pagine finiscono, quando una pagina fallisce o con
+    :meth:`close`, anche se nessuna pagina è stata letta. Si usa una volta sola.
+    """
+
+    def __init__(self, client: Any, job: Any, iterator: Any, limit: int) -> None:
+        self._client: Any = client
+        self._pages = self._read(job, iterator, limit)
+
+    def __iter__(self) -> Iterator[list[dict[str, Any]]]:
+        return self._pages
+
+    def close(self) -> None:
+        """Smette di leggere e chiude il client; chiamarla più volte non fa danni."""
+        self._pages.close()
+        self._close_client()
+
+    def _close_client(self) -> None:
+        client, self._client = self._client, None
+        if client is not None:
+            client.close()
+
+    def _read(self, job: Any, iterator: Any, limit: int) -> Generator[list[dict[str, Any]]]:
+        count = 0
+        try:
+            with bigquery_errors(_WHERE, limit=limit):
+                for page in iterator.pages:
+                    rows = [dict(row.items()) for row in page]
+                    count += len(rows)
+                    yield rows
+        finally:
+            self._close_client()
+        _log.info(
+            "reading.query_done",
+            job_id=job.job_id,
+            bytes_processed=job.total_bytes_processed,
+            bytes_billed=job.total_bytes_billed,
+            rows=count,
+            total_rows=iterator.total_rows,
+        )
 
 
-def iter_query(
-    resolved: ResolvedProfile, sql: str
-) -> tuple[tuple[SchemaField, ...], Generator[list[dict[str, Any]]]]:
+def iter_query(resolved: ResolvedProfile, sql: str) -> tuple[tuple[SchemaField, ...], QueryPages]:
     """Esegue una query come :func:`run_query` e ne restituisce le righe a pagine.
 
     Serve a scrivere risultati grandi senza tenerli in memoria. Controlli, prova a secco, tetto
     e job avvengono subito; le pagine si leggono mentre si consumano, e il client si chiude
-    quando finiscono o quando il generatore si chiude.
+    quando finiscono o con :meth:`QueryPages.close`, da chiamare sempre se non si leggono tutte.
 
     Returns:
-        Lo schema del risultato e il generatore delle pagine, ciascuna un elenco di righe.
+        Lo schema del risultato e le sue pagine.
 
     Raises:
         ConfigurationError: manca ``project`` o ``read_dataset``, prima di ogni richiesta.
         QueryRejectedError: il SQL non è una sola lettura.
         CostLimitError: la stima supera ``max_bytes_billed``, o BigQuery ferma il job al tetto.
         AuthenticationError: sessione Google assente o rifiutata.
-        BigQueryError: errore di BigQuery o della rete; durante le pagine arriva dal generatore.
+        BigQueryError: errore di BigQuery o della rete; durante le pagine arriva dall'iterazione.
     """
     target = _target(resolved)
     _sql.check_read_only(sql)
@@ -305,7 +325,8 @@ def iter_query(
     except BaseException:
         client.close()
         raise
-    return tuple(iterator.schema), _pages(client, job, iterator, target)
+    schema: tuple[SchemaField, ...] = tuple(iterator.schema)
+    return schema, QueryPages(client, job, iterator, target.limit)
 
 
 def _view_sql(project: str, dataset_id: str, name: str, excluded: list[str], rows: int) -> str:

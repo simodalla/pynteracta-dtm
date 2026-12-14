@@ -23,9 +23,11 @@ from __future__ import annotations
 import base64
 import csv
 import json
+import math
 import os
 import tempfile
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
 from datetime import date, datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -120,7 +122,8 @@ def json_value(value: Any) -> Any:
     """Un valore di BigQuery in forma adatta a JSON e YAML, ricorsivamente.
 
     ``datetime``, ``date`` e ``time`` in ISO 8601; ``Decimal`` come stringa; ``bytes`` in base64;
-    ``dict`` e ``list`` voce per voce; il resto com'è.
+    i ``float`` non finiti come ``"NaN"``, ``"Infinity"`` e ``"-Infinity"`` (come l'export di
+    BigQuery: JSON non li ammette come numeri); ``dict`` e ``list`` voce per voce; il resto com'è.
     """
     if isinstance(value, dict):
         return {str(key): json_value(item) for key, item in value.items()}
@@ -132,6 +135,13 @@ def json_value(value: Any) -> Any:
         return str(value)
     if isinstance(value, bytes):
         return base64.b64encode(value).decode("ascii")
+    return _finite(value)
+
+
+def _finite(value: Any) -> Any:
+    """Un ``float`` non finito come testo; ogni altro valore com'è."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return "NaN" if math.isnan(value) else ("Infinity" if value > 0 else "-Infinity")
     return value
 
 
@@ -172,7 +182,8 @@ def _write_json(path: Path, schema: Sequence[SchemaField], pages: Iterable[Page]
         for page in pages:
             for row in page:
                 handle.write(",\n" if count else "\n")
-                handle.write(json.dumps(json_value(row), ensure_ascii=False, indent=2))
+                text = json.dumps(json_value(row), ensure_ascii=False, indent=2, allow_nan=False)
+                handle.write(text)
                 count += 1
         handle.write("\n]\n" if count else "]\n")
     return count
@@ -261,7 +272,15 @@ def _write_parquet(path: Path, schema: Sequence[SchemaField], pages: Iterable[Pa
     with pq.ParquetWriter(path, arrow) as writer:
         for page in pages:
             rows = [{f.name: _arrow_value(f, row.get(f.name)) for f in schema} for row in page]
-            writer.write_table(pa.Table.from_pylist(rows, schema=arrow))
+            try:
+                table = pa.Table.from_pylist(rows, schema=arrow)
+            except (pa.lib.ArrowException, OverflowError) as exc:
+                # Il messaggio di pyarrow può citare un valore: non si riporta (RNF-007).
+                raise ExportFormatError(
+                    "cannot write the rows as Parquet: a value does not fit the type of its "
+                    f"column ({type(exc).__name__}); use another export format"
+                ) from None
+            writer.write_table(table)
             count += len(rows)
     return count
 
@@ -274,21 +293,44 @@ _WRITERS: dict[str, Writer] = {
 }
 
 
-def _write_atomic(
-    path: Path, fmt: ExportFormat, schema: Sequence[SchemaField], pages: Iterable[Page]
-) -> int:
-    """Scrive su un file temporaneo nella cartella di ``path``, poi lo sostituisce a ``path``."""
+def _file_mode(path: Path) -> int:
+    """I permessi del file sostituito, o quelli di un file nuovo secondo la umask."""
+    try:
+        return path.stat().st_mode & 0o7777
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
+
+
+@contextmanager
+def _atomic(path: Path) -> Generator[Path]:
+    """Un file temporaneo nella cartella di ``path``, che sostituisce ``path`` a blocco riuscito.
+
+    Cartella e file temporaneo si creano subito, prima di ogni lettura: un percorso non
+    scrivibile si scopre senza aver avviato query. Il file finale ha i permessi del file che
+    sostituisce, o quelli predefiniti dalla umask.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
     ) as handle:
         temporary = Path(handle.name)
     try:
-        count = _WRITERS[fmt](temporary, schema, pages)
+        yield temporary
+        temporary.chmod(_file_mode(path))
         os.replace(temporary, path)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def _write_atomic(
+    path: Path, fmt: ExportFormat, schema: Sequence[SchemaField], pages: Iterable[Page]
+) -> int:
+    """Scrive le pagine in ``path`` attraverso un file temporaneo (vedi :func:`_atomic`)."""
+    with _atomic(path) as temporary:
+        count = _WRITERS[fmt](temporary, schema, pages)
     _log.info("export.written", format=fmt, rows=count)
     return count
 
@@ -306,7 +348,8 @@ def export_result(result: ReadResult, path: Path, fmt: str | None = None) -> int
         Il numero di righe scritte.
 
     Raises:
-        ExportFormatError: formato sconosciuto o non deducibile.
+        ExportFormatError: formato sconosciuto o non deducibile, o un valore che il formato non
+            può rappresentare (Parquet).
         ConfigurationError: manca la libreria facoltativa del formato.
         OSError: il file non si scrive; il file precedente resta com'era.
     """
@@ -325,15 +368,16 @@ def export_query(resolved: ResolvedProfile, sql: str, path: Path, fmt: str | Non
     Args:
         resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
         sql: il testo della query.
-        path: il file di destinazione; le cartelle mancanti si creano, un file esistente si
-            sostituisce solo a scrittura finita.
+        path: il file di destinazione; cartelle mancanti e file temporaneo si creano prima della
+            query, un file esistente si sostituisce solo a scrittura finita.
         fmt: il formato; ``None`` lo deduce dall'estensione.
 
     Returns:
         Il numero di righe scritte.
 
     Raises:
-        ExportFormatError: formato sconosciuto o non deducibile.
+        ExportFormatError: formato sconosciuto o non deducibile, o un valore che il formato non
+            può rappresentare (Parquet).
         ConfigurationError: manca la libreria del formato, o un campo del profilo.
         QueryRejectedError, CostLimitError, AuthenticationError, BigQueryError: come
             :func:`pynteracta_dtm.reading.run_query`; il file precedente resta com'era.
@@ -343,8 +387,11 @@ def export_query(resolved: ResolvedProfile, sql: str, path: Path, fmt: str | Non
 
     chosen = export_format(path, fmt)
     require_format_library(chosen)
-    schema, pages = reading.iter_query(resolved, sql)
-    try:
-        return _write_atomic(path, chosen, schema, pages)
-    finally:
-        pages.close()
+    with _atomic(path) as temporary:
+        schema, pages = reading.iter_query(resolved, sql)
+        try:
+            count = _WRITERS[chosen](temporary, schema, pages)
+        finally:
+            pages.close()
+    _log.info("export.written", format=chosen, rows=count)
+    return count

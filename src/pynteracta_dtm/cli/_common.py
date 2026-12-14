@@ -162,7 +162,7 @@ def read_errors(state: CliState) -> Generator[None]:
 
 def print_json(data: Any) -> None:
     """Stampa ``data`` come documento JSON sullo standard output, senza Rich."""
-    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False))
 
 
 def print_table(

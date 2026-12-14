@@ -290,3 +290,13 @@ def test_preview_of_a_missing_object_exits_with_5(objects, catalog_config):
     assert bf.READ_DATASET in result.stderr
     assert "EXAMPLE_MISSING" in result.stderr
     assert result.stdout == ""
+
+
+@pytest.mark.criterio("05-C07")
+def test_preview_warning_does_not_promise_every_row_with_export(objects, catalog_config):
+    result = _cli(catalog_config, "preview", TABLE)
+
+    assert result.exit_code == 0, result.stderr
+    assert "showing 10 of 40 rows" in result.stderr
+    assert "use --export" not in result.stderr
+    assert "query --export" in result.stderr

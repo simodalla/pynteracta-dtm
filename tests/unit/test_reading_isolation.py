@@ -168,6 +168,8 @@ ALLOWED_UPPER = {
     "TABLE_ENV",
     "VIEW_ENV",
     "GENERATE_ARRAY",
+    "GROUP_READ",
+    "UMASK_022",
 }
 
 

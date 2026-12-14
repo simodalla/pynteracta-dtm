@@ -370,3 +370,12 @@ def test_max_rows_below_one_is_a_usage_error(results, catalog_config, value):
 
     assert result.exit_code == USAGE_ERROR
     assert results.calls == []
+
+
+@pytest.mark.criterio("05-C06")
+def test_query_warning_suggests_export(results, catalog_config):
+    results.query_result.rows = _rows(MANY)
+
+    result = _cli(catalog_config, "query", "SELECT 1")
+
+    assert "use --export to write them all" in result.stderr
