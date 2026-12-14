@@ -300,3 +300,20 @@ def test_preview_warning_does_not_promise_every_row_with_export(objects, catalog
     assert "showing 10 of 40 rows" in result.stderr
     assert "use --export" not in result.stderr
     assert "query --export" in result.stderr
+
+
+@pytest.mark.criterio("05-C20")
+def test_empty_hidden_columns_option_does_not_reveal_columns(objects, catalog_config):
+    config = catalog_config.read_text(encoding="utf-8")
+    catalog_config.write_text(
+        config.replace(
+            "[profiles.example]\n", '[profiles.example]\nhidden_columns = ["example_email"]\n'
+        ),
+        encoding="utf-8",
+    )
+
+    result = _cli(catalog_config, "--hidden-columns", "", "--output", "json", "preview", TABLE)
+
+    assert result.exit_code == 0, result.stderr
+    assert "EXAMPLE_EMAIL" not in objects.calls[1].selected_fields
+    assert "EXAMPLE_EMAIL" not in result.stdout

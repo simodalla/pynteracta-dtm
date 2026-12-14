@@ -170,6 +170,9 @@ ALLOWED_UPPER = {
     "GENERATE_ARRAY",
     "GROUP_READ",
     "UMASK_022",
+    "FILE_ROWS",
+    "LOWER_ROWS",
+    "HIGHER_ROWS",
 }
 
 

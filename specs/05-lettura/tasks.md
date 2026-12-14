@@ -327,7 +327,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
      `export.py`; `allow_nan=False` in `print_json`; `--dry-run` con `--export` e avviso di
      `preview` in `cli/reading.py`; `docs/reading.md`.
 
-### [ ] T21 – Limiti del profilo che si possono solo stringere (ADR 0001)
+### [x] T21 – Limiti del profilo che si possono solo stringere (ADR 0001)
 
 - Criteri: 05-C20, 05-C14
 - Dipende da: T03, T20

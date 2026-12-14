@@ -172,7 +172,10 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
         str | None,
         typer.Option(
             "--max-rows",
-            help="Cap on the rows shown on screen by query and preview.",
+            help=(
+                "Cap on the rows shown on screen by query and preview; "
+                "it can only lower the profile value."
+            ),
             rich_help_panel=_PROFILE_PANEL,
         ),
     ] = None,
@@ -180,7 +183,10 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
         str | None,
         typer.Option(
             "--hidden-columns",
-            help="Comma-separated columns that preview never reads or shows.",
+            help=(
+                "Comma-separated columns that preview never reads or shows, "
+                "added to those of the profile."
+            ),
             rich_help_panel=_PROFILE_PANEL,
         ),
     ] = None,
