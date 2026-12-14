@@ -152,3 +152,62 @@ def test_authentication_examples_use_only_fake_values():
 @pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
 def test_readme_and_home_mention_the_login(page):
     assert "auth login" in (REPO_ROOT / page).read_text(encoding="utf-8")
+
+
+CATALOG_PAGE = REPO_ROOT / "docs" / "catalog.md"
+# Nomi negli esempi della pagina del catalogo: viste, colonne dei campi, oggetti, profili.
+CATALOG_EXAMPLE_NAMES = [
+    *EXAMPLE_VALUES,
+    re.compile(r"\b(DATAMART_COMM[0-9]+_POST_M)\b"),
+    re.compile(r"\b((?:id|wf)_[0-9]+_[\w]+)"),
+    re.compile(r"catalog schema\s+([\w.-]+)"),
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r'resolve_profile\("([^"]+)"\)'),
+    re.compile(r'"dataset_id":\s*"([^"]+)"'),
+]
+
+
+@pytest.mark.criterio("04-C13")
+@pytest.mark.parametrize("page", ["catalog/index.html", "api/catalog/index.html"])
+def test_site_has_catalog_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("04-C13")
+def test_catalog_pages_are_in_the_navigation():
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    pages = yaml.safe_dump(config["nav"])
+
+    assert "catalog.md" in pages
+    assert "api/catalog.md" in pages
+
+
+@pytest.mark.criterio("04-C13")
+def test_api_page_documents_the_catalog_module(site):
+    html = (site / "api" / "catalog" / "index.html").read_text(encoding="utf-8")
+
+    for name in ("list_objects", "table_schema", "field_map", "parse_columns", "ViewNameError"):
+        assert name in html
+
+
+@pytest.mark.criterio("04-C13")
+def test_catalog_examples_use_only_fake_values():
+    blocks = FENCE.findall(CATALOG_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in CATALOG_EXAMPLE_NAMES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    fake = ("example", "DATAMART_COMM1234_POST_M")
+    assert [
+        value for value in values if not value.startswith(fake) and "example" not in value
+    ] == []
+
+
+@pytest.mark.criterio("04-C13")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_the_catalog(page):
+    assert "catalog" in (REPO_ROOT / page).read_text(encoding="utf-8")

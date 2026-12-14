@@ -54,7 +54,8 @@ Da confermare.
 ## 3. Requisiti funzionali
 
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
-02, e RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, e RF-006…RF-009, confermati con la
+spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -94,16 +95,37 @@ Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintain
 
 ### Catalogo
 
-- RF-006. Elenco di tabelle e viste dei due dataset, con tipo e data di creazione.
-- RF-007. Schema di una tabella o vista: colonne, tipi, colonne annidate.
+- RF-006. Elenco di tabelle e viste dei due dataset, con tipo e data di creazione. Il comando è
+  `catalog list`: senza opzioni elenca tutti e due i dataset (solo quello di lettura se il
+  profilo non ha il personalizzato), con `--dataset read|custom` uno solo. Un dataset negato o
+  assente fa uscire con 5 senza elenco parziale. Si leggono solo i metadati con l'API di
+  BigQuery: nessuna query, nessun job, nessun costo (spec 04).
+- RF-007. Schema di una tabella o vista: colonne, tipi, colonne annidate. Il comando è
+  `catalog schema <nome>`, che cerca nel dataset di lettura, o nel personalizzato con
+  `--dataset custom`, mai in tutti e due; le colonne annidate hanno in tabella il percorso
+  puntato e in JSON la struttura annidata (spec 04).
 - RF-008. Mappa campo ↔ colonna delle viste per community: lo strumento distingue le colonne
   fisse da quelle dei campi, riconosce dal nome l'id del campo, la sua origine (campo del post o
   campo di una schermata di workflow) e le varianti di testo semplice e formattato, e indica i
   campi a valori multipli. La mappa si ricava dai soli nomi delle colonne, perché nel datamart può
-  non esserci una tabella che la fornisce.
+  non esserci una tabella che la fornisce. Il comando è `catalog fields <vista>` (dataset di
+  lettura per impostazione predefinita). Le viste per community si riconoscono dal nome
+  `DATAMART_COMM<id>_POST_M`, da cui viene l'id della community; un altro nome è un errore d'uso
+  (codice 2). Le colonne dei campi hanno la forma `id_<id>_<nome>` (campo del post) o
+  `wf_<id>_<nome>` (campo delle schermate del workflow), con i suffissi `_plain` e `_delta` per le
+  varianti di testo semplice e formattato e la coppia `_label`/`_url` per testo e indirizzo dei
+  campi link; dal nome si toglie la coda `_column_<id>` del campo; un campo a valori multipli ha
+  la colonna ripetuta (`ARRAY<STRUCT<…>>`). La mappa dà un campo per coppia origine e id, con le
+  colonne per ruolo, e le colonne fisse a parte (spec 04).
 - RF-009. Etichette da Interacta, facoltative: con un profilo `pynteracta` configurato, la mappa
   di RF-008 si arricchisce con etichette e tipi presi dalle definizioni dei post. Senza, tutto il
-  resto funziona lo stesso.
+  resto funziona lo stesso. Le etichette si chiedono con `--labels` e usano il profilo
+  `pynteracta` indicato da `pynteracta_profile`: i campi del post vengono dalla definizione del
+  post della community, quelli delle schermate del workflow dalla stessa definizione
+  (`pynteracta` ≥ 0.21.0). Un campo assente dalla definizione è segnato come non trovato. Se le
+  etichette non arrivano (profilo assente o non valido, sessione di Interacta scaduta, Interacta
+  che non risponde) la mappa resta senza etichette, un avviso con il motivo va sullo standard
+  error e il comando esce con 0 (spec 04).
 
 ### Lettura
 
@@ -285,6 +307,11 @@ Da chiudere prima o durante le prime spec.
 - Scritture nei test di integrazione (RNF-009): decidere se possono creare nel dataset
   personalizzato oggetti di prova, per esempio una vista con un prefisso riservato, o se restano
   di sola lettura.
+- Fonti della mappa dei campi nel datamart: il dataset di lettura osservato ha tabelle di
+  metadati dei campi del post e delle schermate, oggi vuote, e una vista con la corrispondenza
+  tra colonne ed etichette dei campi delle schermate. Potrebbero dare la mappa di RF-008 e le
+  etichette di RF-009 senza Interacta; la vista però si legge solo con una query, che ha un
+  costo, e le tabelle vuote non dicono che forma avranno. Per ora la spec 04 non le usa.
 
 ## Storia del documento
 
@@ -302,3 +329,10 @@ Da chiudere prima o durante le prime spec.
 - 2026-12-13: prova di durata della sessione, rimasta come debito della spec 03. Sessione ancora
   valida oltre 36 ore dopo il login, con `auth status --check` riuscito ogni ora; esce dalle
   questioni aperte e l'esito è in RF-005.
+- 2026-12-13: spec 04 (catalogo del datamart). Confermati RF-006…RF-009 e precisati con i comandi
+  `catalog list`, `catalog schema` e `catalog fields`, i dataset predefiniti, la forma delle viste
+  per community e delle colonne dei campi e il comportamento di `--labels` quando Interacta non
+  risponde; le etichette dei campi delle schermate usano la facciata pubblica di `pynteracta`
+  0.21.0. Dopo la prova sul datamart reale, RF-008 riconosce anche i campi link (`_label`/`_url`
+  in coppia) e toglie l'infisso `_column_<id>` dal nome. Aggiunta alle questioni aperte quella
+  sulle fonti della mappa dei campi nel datamart. Nessun requisito nuovo.

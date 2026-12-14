@@ -29,14 +29,17 @@ The project is at an early stage. The current release provides the `pynteracta-d
 [configuration profiles](configuration.md) (BigQuery project, datasets, OAuth client, cap on the
 bytes billed), and the `auth` commands: `auth login` signs in to Google with your organisation's
 OAuth client, `auth status` and `auth logout` check and close the session; see
-[authentication](authentication.md). From Python, the library gives an authenticated BigQuery
-client for a profile. Querying the datamart from the command line is not available yet. The
-features listed above arrive one at a time; this page is updated as they land.
+[authentication](authentication.md). The `catalog` commands browse the datamart: `catalog list`,
+`catalog schema` and `catalog fields`, which maps the columns of a per-community view to
+Interacta fields; see [catalog](catalog.md). From Python, the library gives an authenticated
+BigQuery client and the same catalog functions. Querying the datamart from the command line is not
+available yet. The features listed above arrive one at a time; this page is updated as they land.
 
 ## Next steps
 
 - [Installation](installation.md): install the command and check that it runs.
 - [Configuration](configuration.md): set up a profile for your datamart.
 - [Authentication](authentication.md): sign in with `pynteracta-dtm auth login`.
+- [Catalog](catalog.md): browse the tables, views and fields of the datamart.
 - [Source code](https://github.com/simodalla/pynteracta-dtm): issues and contributions are
   welcome; see `CONTRIBUTING.md` in the repository.

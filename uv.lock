@@ -1451,7 +1451,7 @@ wheels = [
 
 [[package]]
 name = "pynteracta"
-version = "0.20.1"
+version = "0.21.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
@@ -1465,9 +1465,9 @@ dependencies = [
     { name = "tomlkit" },
     { name = "typer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8c/bc/caf94edfbc38114821cb54623b86aa60acc305351deea361deae25dab41e/pynteracta-0.20.1.tar.gz", hash = "sha256:62d727e52379b8e427b0c20ade32ec9449ec2d3bc8d87f511151645707aef743", size = 1604734, upload-time = "2026-12-10T10:31:43.771Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7d/21/d794eb7aeaaabc75a77bdef66002ac4703296c8b9f6716599a8f82c3e722/pynteracta-0.21.0.tar.gz", hash = "sha256:efc938facbbacbca79d3c5406f00e7f7f60a704295f1d5158e68ee924fd7576d", size = 1697139, upload-time = "2026-12-13T17:16:41.339Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fd/1e/06f0a00566148a78525b2fd500820a6850c33d39bda2a2f67d19947580b1/pynteracta-0.20.1-py3-none-any.whl", hash = "sha256:662a92f37ae65d84f89778a6f3bced84291e4d702d64e3fed0ab17db405cf773", size = 332119, upload-time = "2026-12-10T10:31:41.904Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/c1/6aea2704aca530c6c1566e3cb384d466360723cb53cc928e4c1a42ed7835/pynteracta-0.21.0-py3-none-any.whl", hash = "sha256:632b41e7e944f756e0f33e3e1d285195f67b9479307c1e2d980858eef19c8777", size = 334588, upload-time = "2026-12-13T17:16:39.331Z" },
 ]
 
 [package.optional-dependencies]
@@ -1508,7 +1508,7 @@ requires-dist = [
     { name = "google-cloud-bigquery", specifier = ">=3.47.1" },
     { name = "platformdirs", specifier = ">=4.14.9" },
     { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pynteracta", extras = ["google"], specifier = ">=0.20.0" },
+    { name = "pynteracta", extras = ["google"], specifier = ">=0.21.0" },
     { name = "structlog", specifier = ">=26.1.0" },
     { name = "tomlkit", specifier = ">=0.15.3" },
     { name = "typer", specifier = ">=0.29.3" },

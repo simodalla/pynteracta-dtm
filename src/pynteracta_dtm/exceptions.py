@@ -5,7 +5,13 @@ Tutte derivano da :class:`DtmError`, così chi usa la libreria può catturare co
 clausola ogni errore che viene da ``pynteracta-dtm``.
 """
 
-__all__ = ["AuthenticationError", "BigQueryError", "ConfigurationError", "DtmError"]
+__all__ = [
+    "AuthenticationError",
+    "BigQueryError",
+    "ConfigurationError",
+    "DtmError",
+    "ViewNameError",
+]
 
 
 class DtmError(Exception):
@@ -35,4 +41,12 @@ class BigQueryError(DtmError):
 
     Il messaggio nomina progetto e dataset quando si conoscono, mai token o dati personali. La
     CLI la traduce nel codice di uscita 5.
+    """
+
+
+class ViewNameError(DtmError, ValueError):
+    """Il nome dato non è quello di una vista per community (``DATAMART_COMM<id>_POST_M``).
+
+    È un errore d'uso, riconosciuto senza richieste a BigQuery: la CLI lo traduce nel codice di
+    uscita 2.
     """
