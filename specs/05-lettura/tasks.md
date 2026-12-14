@@ -349,7 +349,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   3. Aiuto delle opzioni globali `--max-rows` e `--hidden-columns` che dice che possono solo
      stringere.
 
-### [ ] T22 – Chiusura: documentazione dei limiti
+### [x] T22 – Chiusura: documentazione dei limiti
 
 - Criteri: 05-C19, 05-C20
 - Dipende da: T21

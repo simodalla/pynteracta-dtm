@@ -82,12 +82,15 @@ rows are left out, a warning on standard error says how many there are:
 Warning: showing 100 of 2500 rows; use --export to write them all
 ```
 
-Two options share the name, in different places:
+Two options share the name, in different places, and both can only make the limit stricter:
 
-- the **global** option, before the command (`pynteracta-dtm --max-rows 500 query …`), changes
-  `max_rows` of the profile, like every other profile key;
-- the **command** option, after the command (`pynteracta-dtm query --max-rows 5 …`), can only
-  lower it, for that command.
+- the **global** option, before the command (`pynteracta-dtm --max-rows 20 query …`), and the
+  `PYNTERACTA_DTM_MAX_ROWS` variable lower `max_rows` of the profile: the lowest value wins, so
+  `--max-rows 500` with `max_rows = 100` in the file still shows 100 rows;
+- the **command** option, after the command (`pynteracta-dtm query --max-rows 5 …`), lowers it
+  for that command.
+
+To show more rows, raise `max_rows` in the config file with `config set max_rows`.
 
 ## Preview a table or view
 
@@ -130,6 +133,14 @@ pynteracta-dtm --hidden-columns "example_email" preview EXAMPLE_TABLE
 Names are matched without regard to case and only on top-level columns; names that the object
 does not have are ignored. If every column of the object is hidden, the command exits with 2.
 `hidden_columns` applies to `preview`; a query shows the columns it selects.
+
+The global `--hidden-columns` option and the `PYNTERACTA_DTM_HIDDEN_COLUMNS` variable can only
+make them stricter: the hidden columns are the union of the file, the variable and the option,
+and an empty value removes none. Only the config file can show a column again.
+
+These limits protect against showing data by mistake or by shortcut; they are not a security
+boundary. Whoever can run commands can still change the profile with `config set`, pick another
+file or profile with `--config-file` and `--profile`, or select the column in a `query`.
 
 ## Write the rows to a file
 

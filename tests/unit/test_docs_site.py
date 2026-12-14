@@ -318,3 +318,15 @@ def test_readme_home_and_installation_mention_reading_and_extras(page):
 
     for item in ("query", "preview", "[yaml]", "[parquet]", "[export]"):
         assert item in text, item
+
+
+@pytest.mark.criterio("05-C20")
+@pytest.mark.parametrize(
+    "page", [CONFIGURATION_PAGE, READING_PAGE], ids=["configuration", "reading"]
+)
+def test_pages_say_that_the_reading_limits_can_only_be_narrowed(page):
+    text = " ".join(page.read_text(encoding="utf-8").split())
+
+    assert "can only make them stricter" in text
+    assert "union" in text
+    assert "lowest" in text

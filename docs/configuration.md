@@ -76,6 +76,25 @@ Each key is resolved from the weakest to the strongest source:
 4. the global command-line option, for example `--max-bytes-billed`, or the override passed
    from Python.
 
+Two keys are an exception: `max_rows` and `hidden_columns`, the limits of the
+[reading](reading.md) commands. The environment variable and the option can only make them
+stricter, never looser; only the config file loosens them:
+
+- `max_rows` is the lowest of the value in the file (or the default, 100) and those of the
+  variable and the option. Raising it above 100 needs `config set max_rows`.
+- `hidden_columns` is the union of the lists of the file, the variable and the option: they add
+  columns, and an empty value removes none.
+
+`config show` reports as source the one that decides the value: for `max_rows` the source of the
+lowest value, for `hidden_columns` the strongest source that added a column.
+
+```bash
+pynteracta-dtm config set max_rows 50
+pynteracta-dtm --max-rows 500 config show        # max_rows stays 50, source file
+pynteracta-dtm --max-rows 20 config show         # max_rows is 20, source cli
+pynteracta-dtm --hidden-columns "" config show   # the hidden columns of the file stay
+```
+
 The profile to use is the one given with `--profile`, otherwise `PYNTERACTA_DTM_PROFILE`,
 otherwise `current_profile` in the file, otherwise `default`. A profile named in any of these
 ways that does not exist in the file is an error, except `default`, which then counts as an
@@ -115,9 +134,10 @@ pynteracta-dtm --profile example --output json config show
   `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
   `--max-rows`, `--hidden-columns`, `--content-dir`, `--pynteracta-profile`.
 
-`max_rows` and `hidden_columns` are used by the [reading](reading.md) commands. The global
-`--max-rows` changes the profile value; the `--max-rows` option of `query` and `preview`, after
-the command name, can only lower it.
+`max_rows` and `hidden_columns` are used by the [reading](reading.md) commands. Their global
+options can only make them stricter, as explained under [precedence](#precedence); the
+`--max-rows` option of `query` and `preview`, after the command name, also can only lower the
+rows shown.
 
 ## The `config` commands
 
