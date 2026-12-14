@@ -236,7 +236,7 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   3. Aggiornare `mkdocs.yml`, `docs/index.md`, `README.md` e, per `DTM_IT_COMMUNITY_VIEW`,
      `CONTRIBUTING.md`; `uv run mkdocs build --strict` riesce.
 
-### [ ] T13 – Prova sul datamart reale (manuale, facoltativa)
+### [x] T13 – Prova sul datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Chi: maintainer
@@ -244,8 +244,23 @@ del piano: `example-project`, `example_read`, `example_custom`, `DATAMART_COMM12
   `catalog schema <una vista>` e `catalog fields <una vista per community> --labels`, oppure
   `uv run pytest -m integration tests/integration/test_catalog_live.py` con `DTM_IT_PROFILE` e
   `DTM_IT_COMMUNITY_VIEW`; controllare codici di uscita, colonne riconosciute ed etichette.
-- Esito: da riportare qui in forma riassunta (conteggi ed esiti), senza nomi di progetto,
-  dataset, viste, colonne o etichette reali (RNF-003).
+- Esito (2026-12-14, maintainer e assistente, profilo del datamart dell'ente; solo conteggi):
+  - `catalog list`: uscita 0, 146 oggetti del dataset di lettura (121 viste per community, altre
+    viste e 2 tabelle), ordinati, data in UTC. Il profilo non ha il dataset personalizzato: quella
+    parte non è provata dal vivo.
+  - `catalog schema` su una vista per community: uscita 0, colonne ripetute con i sottocampi e il
+    percorso puntato, descrizioni delle colonne presenti.
+  - `catalog fields --labels` sulla stessa vista: uscita 0, 36 campi (32 del post, 4 delle
+    schermate del workflow), varianti `_plain`/`_delta` e campi multipli riconosciuti. Senza
+    `pynteracta_profile`, e poi con un nome di profilo sbagliato, avviso con il motivo e mappa
+    senza etichette, uscita 0. Con il profilo giusto: etichette caricate, 30 campi trovati (4 su 4
+    del workflow, dalla facciata di `pynteracta` 0.21.0) e 6 non trovati, che dai nomi sembrano
+    campi tolti dalla definizione.
+  - Difetti trovati e corretti con T15: un campo link aveva la colonna `_url` tra le fisse; i
+    campi di testo con varianti avevano l'infisso `_column_<id>` nel nome. Dopo T15 la stessa
+    vista dà un solo campo link con tipo Interacta `LINK`, nessun infisso e nessuna colonna
+    `id_`/`wf_` tra le fisse.
+  - Il test di integrazione `test_catalog_live.py` non è stato lanciato.
 
 ### [x] T14 – Chiusura: PRD e documenti
 
