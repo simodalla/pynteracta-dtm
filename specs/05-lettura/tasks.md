@@ -54,7 +54,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   3. Aggiungere le opzioni globali in `cli/__init__.py` e la resa in tabella di `hidden_columns`
      in `cli/config.py`; i test di T02 restano verdi per i campi di prima.
 
-### [ ] T04 – Eccezioni della lettura e superamento del tetto in `_bigquery`
+### [x] T04 – Eccezioni della lettura e superamento del tetto in `_bigquery`
 
 - Criteri: 05-C15 (famiglia delle eccezioni), 05-C03 (riconoscimento di `bytesBilledLimitExceeded`)
 - Dipende da: nessuno

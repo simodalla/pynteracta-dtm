@@ -9,7 +9,11 @@ __all__ = [
     "AuthenticationError",
     "BigQueryError",
     "ConfigurationError",
+    "CostLimitError",
     "DtmError",
+    "ExportFormatError",
+    "PreviewError",
+    "QueryRejectedError",
     "ViewNameError",
 ]
 
@@ -49,4 +53,56 @@ class ViewNameError(DtmError, ValueError):
 
     È un errore d'uso, riconosciuto senza richieste a BigQuery: la CLI lo traduce nel codice di
     uscita 2.
+    """
+
+
+class QueryRejectedError(DtmError, ValueError):
+    """Il SQL non è una sola istruzione di lettura, e non si esegue.
+
+    Lo dicono il controllo locale del testo o la prova a secco di BigQuery; in tutti e due i casi
+    nessun job viene eseguito. È un errore d'uso: la CLI lo traduce nel codice di uscita 2.
+
+    Attributes:
+        reason: il motivo del rifiuto, senza il testo SQL.
+    """
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"the query was refused: {reason}")
+        self.reason = reason
+
+
+class CostLimitError(DtmError):
+    """La query supera il tetto ai byte fatturabili del profilo, e non si esegue.
+
+    La stima della prova a secco supera il tetto, oppure BigQuery ha fermato il job per il tetto
+    (allora la stima non si conosce). La CLI la traduce nel codice di uscita 6.
+
+    Attributes:
+        estimated_bytes: i byte stimati dalla prova a secco, o ``None``.
+        limit: il tetto ai byte fatturabili usato.
+    """
+
+    def __init__(self, estimated_bytes: int | None, limit: int) -> None:
+        if estimated_bytes is None:
+            message = f"BigQuery stopped the query at the limit of {limit} bytes billed"
+        else:
+            message = f"the query would process {estimated_bytes} bytes, over the limit of {limit}"
+        super().__init__(
+            f"{message}: raise max_bytes_billed in the profile or use --max-bytes-billed"
+        )
+        self.estimated_bytes = estimated_bytes
+        self.limit = limit
+
+
+class PreviewError(DtmError, ValueError):
+    """L'anteprima non si può fare: tutte le colonne dell'oggetto sono nascoste.
+
+    Nessuna riga viene letta. La CLI la traduce nel codice di uscita 2.
+    """
+
+
+class ExportFormatError(DtmError, ValueError):
+    """Il formato di esportazione è sconosciuto o non si deduce dall'estensione del file.
+
+    Riconosciuto prima di ogni richiesta di rete. La CLI la traduce nel codice di uscita 2.
     """
