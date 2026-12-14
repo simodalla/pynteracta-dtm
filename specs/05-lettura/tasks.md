@@ -163,7 +163,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
      `export_format`, `require_format_library`, `json_value`, `export_result`, la scrittura
      atomica e gli scrittori CSV, JSON e YAML a pagine; log `export.written`.
 
-### [ ] T10 – Export in Parquet
+### [x] T10 – Export in Parquet
 
 - Criteri: 05-C11, 05-C12 (Parquet)
 - Dipende da: T09

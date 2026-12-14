@@ -224,3 +224,106 @@ def test_libraries_are_not_needed_for_csv_and_json(no_extra):
 
     export.require_format_library("csv")
     export.require_format_library("json")
+
+
+# --- Parquet (T10) ----------------------------------------------------------------------------
+
+
+def _parquet(path):
+    import pyarrow.parquet as pq  # noqa: PLC0415
+
+    return pq.read_table(path)
+
+
+@pytest.mark.criterio("05-C11")
+def test_parquet_keeps_nested_and_typed_values(tmp_path):
+    import pyarrow as pa  # noqa: PLC0415
+
+    path = tmp_path / "out.parquet"
+
+    written = export.export_result(_result([ROW, ROW]), path)
+    table = _parquet(path)
+
+    assert written == 2  # noqa: PLR2004
+    struct = pa.struct([("example_a", pa.int64()), ("example_b", pa.string())])
+    assert table.schema.field("example_struct").type == struct
+    assert table.schema.field("example_list").type == pa.list_(struct)
+    assert table.schema.field("example_null").type == pa.string()
+    assert table.schema.field("example_ts").type == pa.timestamp("us", tz="UTC")
+    assert table.schema.field("example_dt").type == pa.timestamp("us")
+    assert table.schema.field("example_date").type == pa.date32()
+    assert table.schema.field("example_num").type == pa.decimal128(38, 9)
+    assert table.schema.field("example_bytes").type == pa.binary()
+    assert table.schema.field("example_bool").type == pa.bool_()
+    assert table.to_pylist() == [ROW, ROW]
+
+
+@pytest.mark.criterio("05-C11")
+def test_parquet_of_an_empty_result_has_the_schema(tmp_path):
+    path = tmp_path / "out.parquet"
+
+    assert export.export_result(_result([]), path) == 0
+    table = _parquet(path)
+
+    assert table.num_rows == 0
+    assert table.schema.names == NAMES
+
+
+@pytest.mark.criterio("05-C11")
+def test_parquet_other_types(tmp_path):
+    import pyarrow as pa  # noqa: PLC0415
+
+    columns = [
+        bf.column("example_json", "JSON"),
+        bf.column("example_geo", "GEOGRAPHY"),
+        bf.column("example_big", "BIGNUMERIC"),
+        bf.column("example_float", "FLOAT"),
+        bf.column("example_time", "TIME"),
+        bf.column("example_ids", "INTEGER", "REPEATED"),
+    ]
+    row = {
+        "example_json": {"a": [1, 2]},
+        "example_geo": "POINT(1 2)",
+        "example_big": Decimal("1.5"),
+        "example_float": 2.5,
+        "example_time": datetime(2026, 1, 2, 3, 4, 5).time(),
+        "example_ids": [1, 2],
+    }
+    result = ReadResult(
+        (), (row,), 1, False, None, None, None, "table", tuple(bf.schema_fields(columns))
+    )
+    path = tmp_path / "out.parquet"
+
+    export.export_result(result, path)
+    table = _parquet(path)
+
+    assert table.schema.field("example_json").type == pa.string()
+    assert table.schema.field("example_big").type == pa.decimal256(76, 38)
+    assert table.schema.field("example_time").type == pa.time64("us")
+    assert table.schema.field("example_ids").type == pa.list_(pa.int64())
+    values = table.to_pylist()[0]
+    assert json.loads(values["example_json"]) == {"a": [1, 2]}
+    assert values["example_geo"] == "POINT(1 2)"
+    assert values["example_ids"] == [1, 2]
+
+
+@pytest.mark.criterio("05-C12")
+def test_parquet_without_pyarrow(tmp_path, no_extra):
+    no_extra("pyarrow")
+
+    with pytest.raises(ConfigurationError) as raised:
+        export.export_result(_result([ROW]), tmp_path / "out.parquet")
+
+    assert "pynteracta-dtm[parquet]" in str(raised.value)
+
+
+@pytest.mark.criterio("05-C13")
+def test_parquet_failure_halfway_keeps_the_previous_file(tmp_path):
+    path = tmp_path / "out.parquet"
+    path.write_bytes(b"previous content")
+
+    with pytest.raises(RuntimeError):
+        export._write_atomic(path, "parquet", bf.schema_fields(COLUMNS), _failing_pages())
+
+    assert path.read_bytes() == b"previous content"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]

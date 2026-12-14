@@ -195,10 +195,74 @@ def _write_yaml(path: Path, schema: Sequence[SchemaField], pages: Iterable[Page]
     return count
 
 
+# Tipi di BigQuery che in Parquet diventano testo: JSON serializzato, gli altri come ``str``.
+_TEXT_TYPES = frozenset({"STRING", "GEOGRAPHY", "JSON", "INTERVAL", "RANGE"})
+
+
+def _arrow_scalar(pa: Any, field_type: str) -> Any:
+    scalars = {
+        "INTEGER": pa.int64(),
+        "INT64": pa.int64(),
+        "FLOAT": pa.float64(),
+        "FLOAT64": pa.float64(),
+        "NUMERIC": pa.decimal128(38, 9),
+        "BIGNUMERIC": pa.decimal256(76, 38),
+        "BOOLEAN": pa.bool_(),
+        "BOOL": pa.bool_(),
+        "BYTES": pa.binary(),
+        "DATE": pa.date32(),
+        "DATETIME": pa.timestamp("us"),
+        "TIMESTAMP": pa.timestamp("us", tz="UTC"),
+        "TIME": pa.time64("us"),
+    }
+    return scalars.get(field_type, pa.string())
+
+
+def _arrow_type(pa: Any, field: SchemaField) -> Any:
+    """Il tipo Arrow di una colonna di BigQuery: annidato per ``RECORD``, elenco se ripetuta."""
+    field_type = str(field.field_type).upper()
+    if field_type in {"RECORD", "STRUCT"}:
+        base = pa.struct([pa.field(sub.name, _arrow_type(pa, sub)) for sub in field.fields])
+    else:
+        base = _arrow_scalar(pa, field_type)
+    return pa.list_(base) if field.mode == "REPEATED" else base
+
+
+def _arrow_value(field: SchemaField, value: Any, *, item: bool = False) -> Any:
+    """Il valore pronto per il tipo di :func:`_arrow_type`."""
+    if value is None:
+        return None
+    if field.mode == "REPEATED" and not item:
+        return [_arrow_value(field, element, item=True) for element in value]
+    field_type = str(field.field_type).upper()
+    if field_type in {"RECORD", "STRUCT"}:
+        return {sub.name: _arrow_value(sub, value.get(sub.name)) for sub in field.fields}
+    if field_type == "JSON":
+        return json.dumps(json_value(value), ensure_ascii=False)
+    if field_type in _TEXT_TYPES:
+        return str(value)
+    return value
+
+
+def _write_parquet(path: Path, schema: Sequence[SchemaField], pages: Iterable[Page]) -> int:
+    import pyarrow as pa  # noqa: PLC0415  (libreria facoltativa)
+    import pyarrow.parquet as pq  # noqa: PLC0415
+
+    arrow = pa.schema([pa.field(field.name, _arrow_type(pa, field)) for field in schema])
+    count = 0
+    with pq.ParquetWriter(path, arrow) as writer:
+        for page in pages:
+            rows = [{f.name: _arrow_value(f, row.get(f.name)) for f in schema} for row in page]
+            writer.write_table(pa.Table.from_pylist(rows, schema=arrow))
+            count += len(rows)
+    return count
+
+
 _WRITERS: dict[str, Writer] = {
     "csv": _write_csv,
     "json": _write_json,
     "yaml": _write_yaml,
+    "parquet": _write_parquet,
 }
 
 
