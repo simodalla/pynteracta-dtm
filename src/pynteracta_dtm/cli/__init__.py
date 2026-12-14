@@ -17,6 +17,7 @@ from pynteracta_dtm import __version__
 from pynteracta_dtm.cli import auth as _auth_cli
 from pynteracta_dtm.cli import catalog as _catalog_cli
 from pynteracta_dtm.cli import config as _config_cli
+from pynteracta_dtm.cli import reading as _reading_cli
 from pynteracta_dtm.cli._common import EXIT_CONFIG, CliState, LogLevel, OutputFormat, fail
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
@@ -45,6 +46,7 @@ app = typer.Typer(
 app.add_typer(_auth_cli.app, name="auth")
 app.add_typer(_catalog_cli.app, name="catalog")
 app.add_typer(_config_cli.app, name="config")
+_reading_cli.register(app)
 
 _PROFILE_PANEL = "Profile overrides"
 LOG_LEVEL_ENV = "PYNTERACTA_DTM_LOG_LEVEL"

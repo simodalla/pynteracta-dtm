@@ -190,7 +190,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. Aggiungere `iter_query` a `reading.py` (stessi controlli e stesso job di `run_query`) ed
      `export_query` a `export.py`.
 
-### [ ] T12 – Comando `query`
+### [x] T12 – Comando `query`
 
 - Criteri: 05-C01, 05-C02, 05-C03, 05-C04, 05-C05, 05-C06 (CLI)
 - Dipende da: T07

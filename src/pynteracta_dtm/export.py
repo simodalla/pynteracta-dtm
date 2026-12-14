@@ -49,6 +49,7 @@ __all__ = [
     "export_result",
     "json_value",
     "require_format_library",
+    "text_value",
 ]
 
 type ExportFormat = Literal["csv", "json", "yaml", "parquet"]
@@ -134,7 +135,12 @@ def json_value(value: Any) -> Any:
     return value
 
 
-def _csv_value(value: Any) -> str:
+def text_value(value: Any) -> str:
+    """Un valore di BigQuery come testo, come in CSV e nelle tabelle a video.
+
+    ``NULL`` è il testo vuoto, i booleani ``true``/``false``, gli annidati JSON compatto; il
+    resto come :func:`json_value`.
+    """
     converted = json_value(value)
     if converted is None:
         return ""
@@ -153,7 +159,7 @@ def _write_csv(path: Path, schema: Sequence[SchemaField], pages: Iterable[Page])
         writer.writerow(names)
         for page in pages:
             for row in page:
-                writer.writerow([_csv_value(row.get(name)) for name in names])
+                writer.writerow([text_value(row.get(name)) for name in names])
                 count += 1
     return count
 

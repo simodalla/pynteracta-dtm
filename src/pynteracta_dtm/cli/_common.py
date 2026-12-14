@@ -24,7 +24,15 @@ from pynteracta_dtm.config import (
     load_config,
     resolve_profile,
 )
-from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
+from pynteracta_dtm.exceptions import (
+    AuthenticationError,
+    BigQueryError,
+    ConfigurationError,
+    CostLimitError,
+    ExportFormatError,
+    PreviewError,
+    QueryRejectedError,
+)
 
 EXIT_SUCCESS = 0
 EXIT_GENERIC = 1
@@ -32,6 +40,7 @@ EXIT_USAGE = 2  # errore d'uso: lo produce Typer (comando, opzione o valore non 
 EXIT_CONFIG = 3
 EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
 EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
+EXIT_COST = 6  # query rifiutata per costo: stima o job oltre il tetto ai byte
 
 
 class LogLevel(StrEnum):
@@ -121,7 +130,7 @@ def login_command(state: CliState) -> str:
 
 @contextmanager
 def auth_errors(state: CliState, *, login_hint: bool = True) -> Generator[None]:
-    """Traduce gli errori dell'autenticazione e di BigQuery nei codici di uscita 3, 4 e 5.
+    """Traduce gli errori dell'autenticazione e di BigQuery nei codici di uscita 3, 4, 5 e 6.
 
     Per un errore di sessione il messaggio aggiunge il comando per rifare il login, salvo
     ``login_hint=False``: lo usa ``auth login``, dove il comando è quello appena lanciato.
@@ -137,6 +146,18 @@ def auth_errors(state: CliState, *, login_hint: bool = True) -> Generator[None]:
         raise fail(f"{message}. Run '{login_command(state)}'.", EXIT_AUTH) from None
     except BigQueryError as exc:
         raise fail(str(exc), EXIT_BIGQUERY) from None
+    except CostLimitError as exc:
+        raise fail(str(exc), EXIT_COST) from None
+
+
+@contextmanager
+def read_errors(state: CliState) -> Generator[None]:
+    """Come :func:`auth_errors`, più i rifiuti della lettura e dell'export (codice 2)."""
+    try:
+        with auth_errors(state):
+            yield
+    except (QueryRejectedError, PreviewError, ExportFormatError) as exc:
+        raise fail(str(exc), EXIT_USAGE) from None
 
 
 def print_json(data: Any) -> None:
