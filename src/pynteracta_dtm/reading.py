@@ -21,7 +21,7 @@ istruzione, id dei job, byte e conteggi: mai il testo SQL né i valori delle rig
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -46,6 +46,7 @@ __all__ = [
     "DryRun",
     "ReadResult",
     "dry_run",
+    "iter_query",
     "preview",
     "run_query",
     "to_json",
@@ -250,6 +251,58 @@ def run_query(resolved: ResolvedProfile, sql: str, *, max_rows: int | None = Non
         BigQueryError: errore di BigQuery o della rete.
     """
     return _query(resolved, sql, max_rows)
+
+
+def _pages(
+    client: Any, job: Any, iterator: Any, target: _Target
+) -> Generator[list[dict[str, Any]]]:
+    """Le pagine del risultato; chiude il client quando finiscono o si interrompono."""
+    count = 0
+    try:
+        with bigquery_errors(_WHERE, limit=target.limit):
+            for page in iterator.pages:
+                rows = [dict(row.items()) for row in page]
+                count += len(rows)
+                yield rows
+    finally:
+        client.close()
+    _log.info(
+        "reading.query_done",
+        job_id=job.job_id,
+        bytes_processed=job.total_bytes_processed,
+        bytes_billed=job.total_bytes_billed,
+        rows=count,
+        total_rows=iterator.total_rows,
+    )
+
+
+def iter_query(
+    resolved: ResolvedProfile, sql: str
+) -> tuple[tuple[SchemaField, ...], Generator[list[dict[str, Any]]]]:
+    """Esegue una query come :func:`run_query` e ne restituisce le righe a pagine.
+
+    Serve a scrivere risultati grandi senza tenerli in memoria. Controlli, prova a secco, tetto
+    e job avvengono subito; le pagine si leggono mentre si consumano, e il client si chiude
+    quando finiscono o quando il generatore si chiude.
+
+    Returns:
+        Lo schema del risultato e il generatore delle pagine, ciascuna un elenco di righe.
+
+    Raises:
+        Le stesse eccezioni di :func:`run_query`; gli errori durante le pagine arrivano dal
+        generatore.
+    """
+    target = _target(resolved)
+    _sql.check_read_only(sql)
+    client = auth.bigquery_client(resolved)
+    try:
+        job = _start(client, sql, target, user_sql=True)
+        with bigquery_errors(_WHERE, limit=target.limit):
+            iterator = job.result(retry=READ_RETRY)
+    except BaseException:
+        client.close()
+        raise
+    return tuple(iterator.schema), _pages(client, job, iterator, target)
 
 
 def _view_sql(project: str, dataset_id: str, name: str, excluded: list[str], rows: int) -> str:

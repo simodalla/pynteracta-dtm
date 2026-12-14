@@ -327,3 +327,88 @@ def test_parquet_failure_halfway_keeps_the_previous_file(tmp_path):
 
     assert path.read_bytes() == b"previous content"
     assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
+
+
+# --- Export di una query in streaming (T11) ---------------------------------------------------
+
+MANY = 250
+
+
+def _many(count: int) -> list[dict[str, object]]:
+    return [{"example_id": i, "example_name": f"Example Person {i}"} for i in range(count)]
+
+
+@pytest.fixture
+def streaming(reading_bigquery):
+    reading_bigquery.query_result = bf.FakeQuery(
+        columns=[bf.column("example_id", "INTEGER"), bf.column("example_name")],
+        rows=_many(MANY),
+        page_size=100,
+    )
+    return reading_bigquery
+
+
+def _count(path, fmt):
+    text = path.read_text(encoding="utf-8") if fmt != "parquet" else ""
+    if fmt == "csv":
+        return len(list(csv.DictReader(io.StringIO(text))))
+    if fmt == "json":
+        return len(json.loads(text))
+    if fmt == "yaml":
+        return len(_read_yaml(text))
+    return _parquet(path).num_rows
+
+
+@pytest.mark.criterio("05-C09")
+@pytest.mark.parametrize("fmt", ["csv", "json", "yaml", "parquet"])
+def test_export_query_writes_every_row_page_by_page(streaming, catalog_profile, tmp_path, fmt):
+    path = tmp_path / f"out.{fmt}"
+
+    written = export.export_query(catalog_profile(), "SELECT 1", path)
+
+    assert written == MANY
+    assert _count(path, fmt) == MANY
+    assert streaming.methods() == ["dry_run", "query", "result", "close"]
+    assert streaming.calls[2].max_results is None
+    assert streaming.jobs[0][1].maximum_bytes_billed is not None
+
+
+@pytest.mark.criterio("05-C15")
+@pytest.mark.parametrize(("name", "fmt"), [("out.txt", None), ("out.csv", "xml")])
+def test_export_query_checks_the_format_before_the_client(
+    streaming, catalog_profile, tmp_path, name, fmt
+):
+    with pytest.raises(ExportFormatError):
+        export.export_query(catalog_profile(), "SELECT 1", tmp_path / name, fmt)
+
+    assert streaming.built == 0
+
+
+@pytest.mark.criterio("05-C12")
+def test_export_query_checks_the_library_before_the_client(
+    streaming, catalog_profile, tmp_path, no_extra
+):
+    no_extra("pyarrow")
+
+    with pytest.raises(ConfigurationError):
+        export.export_query(catalog_profile(), "SELECT 1", tmp_path / "out.parquet")
+
+    assert streaming.built == 0
+
+
+@pytest.mark.criterio("05-C13")
+def test_export_query_error_on_a_page_keeps_the_previous_file(streaming, catalog_profile, tmp_path):
+    from google.api_core import exceptions as api_exceptions  # noqa: PLC0415
+
+    from pynteracta_dtm.exceptions import BigQueryError  # noqa: PLC0415
+
+    streaming.query_result.page_error = (1, api_exceptions.ServiceUnavailable("down"))
+    path = tmp_path / "out.csv"
+    path.write_bytes(b"previous content")
+
+    with pytest.raises(BigQueryError):
+        export.export_query(catalog_profile(), "SELECT 1", path)
+
+    assert path.read_bytes() == b"previous content"
+    assert sorted(p.name for p in tmp_path.iterdir() if p.suffix != ".toml") == ["out.csv"]
+    assert streaming.methods()[-1] == "close"

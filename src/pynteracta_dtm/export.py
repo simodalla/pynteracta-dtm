@@ -38,12 +38,14 @@ from pynteracta_dtm.exceptions import ConfigurationError, ExportFormatError
 if TYPE_CHECKING:
     from google.cloud.bigquery import SchemaField
 
+    from pynteracta_dtm.config import ResolvedProfile
     from pynteracta_dtm.reading import ReadResult
 
 __all__ = [
     "EXPORT_FORMATS",
     "ExportFormat",
     "export_format",
+    "export_query",
     "export_result",
     "json_value",
     "require_format_library",
@@ -305,3 +307,38 @@ def export_result(result: ReadResult, path: Path, fmt: str | None = None) -> int
     chosen = export_format(path, fmt)
     require_format_library(chosen)
     return _write_atomic(path, chosen, result.schema, [result.rows])
+
+
+def export_query(resolved: ResolvedProfile, sql: str, path: Path, fmt: str | None = None) -> int:
+    """Esegue una query di sola lettura e ne scrive tutte le righe su file, a pagine.
+
+    La query segue le regole di :func:`pynteracta_dtm.reading.run_query`, tetto ai byte
+    compreso. Le righe si scrivono mentre arrivano: la memoria resta costante. Formato e
+    libreria facoltativa si controllano prima di ogni richiesta di rete.
+
+    Args:
+        resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
+        sql: il testo della query.
+        path: il file di destinazione; le cartelle mancanti si creano, un file esistente si
+            sostituisce solo a scrittura finita.
+        fmt: il formato; ``None`` lo deduce dall'estensione.
+
+    Returns:
+        Il numero di righe scritte.
+
+    Raises:
+        ExportFormatError: formato sconosciuto o non deducibile.
+        ConfigurationError: manca la libreria del formato, o un campo del profilo.
+        QueryRejectedError, CostLimitError, AuthenticationError, BigQueryError: come
+            :func:`pynteracta_dtm.reading.run_query`; il file precedente resta com'era.
+        OSError: il file non si scrive; il file precedente resta com'era.
+    """
+    from pynteracta_dtm import reading  # noqa: PLC0415  (reading usa json_value di qui)
+
+    chosen = export_format(path, fmt)
+    require_format_library(chosen)
+    schema, pages = reading.iter_query(resolved, sql)
+    try:
+        return _write_atomic(path, chosen, schema, pages)
+    finally:
+        pages.close()

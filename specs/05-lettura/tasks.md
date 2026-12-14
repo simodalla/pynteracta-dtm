@@ -177,7 +177,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   2. Aggiungere a `export.py` lo schema Arrow dallo schema di BigQuery e lo scrittore Parquet con
      `ParquetWriter` a pagine.
 
-### [ ] T11 – Export di una query in streaming
+### [x] T11 – Export di una query in streaming
 
 - Criteri: 05-C09 (tutte le righe), 05-C15 (`export_query`)
 - Dipende da: T07, T10
