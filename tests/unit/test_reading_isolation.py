@@ -165,6 +165,9 @@ ALLOWED_UPPER = {
     "READING_NAMES",
     "EXPORT_NAMES",
     "EXPORT_FORMATS",
+    "TABLE_ENV",
+    "VIEW_ENV",
+    "GENERATE_ARRAY",
 }
 
 

@@ -259,7 +259,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   1. Scrivere i test; quelli che falliscono indicano un difetto da correggere nel codice dei task
      precedenti.
 
-### [ ] T16 – Test di integrazione della lettura
+### [x] T16 – Test di integrazione della lettura
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T14
