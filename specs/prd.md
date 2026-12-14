@@ -72,7 +72,10 @@ spec 04, e RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05. Uno per 
   Con la spec 05 il profilo aggiunge `max_rows`, righe al più mostrate a video da query e
   anteprime (predefinito 100, intero positivo), e `hidden_columns`, colonne che l'anteprima non
   mostra (elenco vuoto per impostazione predefinita; nomi separati da virgole in `config set`,
-  nelle variabili e nelle opzioni).
+  nelle variabili e nelle opzioni). Per questi due campi variabile e opzione possono solo
+  stringere il limite (ADR 0001): `hidden_columns` effettivo è l'unione degli elenchi di file,
+  variabile e opzione; `max_rows` effettivo è il minimo tra il valore del file (o il
+  predefinito) e quelli di variabile e opzione. Si allentano solo nel file.
 - RF-001a. Profilo risolto in chiaro: un comando mostra il profilo effettivo, campo per campo,
   con la provenienza di ogni valore (predefinito, file, variabile d'ambiente, opzione della CLI).
 - RF-002. Login Google dal browser, sulle postazioni: lo stesso flusso di `pynteracta` (PKCE,
@@ -254,7 +257,9 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
 - RNF-008. Anteprima limitata: tetto alle righe e colonne escludibili, perché quando lo strumento
   è usato da un agente le righe mostrate arrivano al modello. Il tetto (`max_rows`) vale anche
   per le righe di `query` a video; le colonne escludibili (`hidden_columns`) valgono per
-  l'anteprima e il suo export, non per le query libere.
+  l'anteprima e il suo export, non per le query libere. Variabili d'ambiente e opzioni
+  aggiungono colonne nascoste o abbassano il tetto, mai il contrario: i limiti si allentano solo
+  nel file del profilo (ADR 0001).
 - RNF-009. Test senza rete: i test eseguiti normalmente e dai controlli bloccanti non chiamano
   BigQuery, Google o Interacta. I test di integrazione, che usano un progetto reale, stanno in
   una cartella separata, sono esclusi dal giro normale e si lanciano solo su richiesta esplicita,
@@ -371,3 +376,6 @@ Da chiudere prima o durante le prime spec.
   tabelle senza query, il tetto alle righe a video e i formati e valori dell'export; precisato
   RF-001 con `max_rows` (predefinito 100) e `hidden_columns`; aggiunto e confermato RF-023c
   (codice di uscita 6). RF-012 resta a una spec successiva.
+- 2026-12-14: ADR 0001. Per `hidden_columns` e `max_rows` variabile e opzione possono solo
+  stringere il limite del file (unione e minimo), in deroga alla precedenza di RF-001; precisati
+  RF-001 e RNF-008.

@@ -48,7 +48,8 @@ Vincoli che nessuna spec può violare. Ognuna rimanda al requisito del PRD da cu
   che riportano solo identificativi dei job, conteggi, byte ed esiti. (RNF-007)
 - **Anteprima limitata.** Ogni anteprima dei dati ha un tetto alle righe e rispetta l'elenco
   delle colonne da non mostrare, perché quando lo strumento è usato da un agente le righe arrivano
-  al modello. (RNF-008)
+  al modello. Variabili d'ambiente e opzioni possono solo stringere questi limiti; si allentano
+  solo nel file del profilo. (RNF-008, ADR 0001)
 - **Test senza rete.** I test eseguiti normalmente e dai controlli bloccanti non chiamano
   BigQuery, Google o Interacta. I test di integrazione stanno in una cartella separata, sono
   esclusi dal giro normale e prendono progetto e dataset da variabili d'ambiente non versionate.
