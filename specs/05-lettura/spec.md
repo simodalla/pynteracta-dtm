@@ -1,6 +1,6 @@
 # 05 – Lettura del datamart
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_05_lettura`
 Requisiti del PRD: RF-010, RF-011, RF-013, RF-014; toccati RF-001 (campi nuovi del profilo),
 RF-023 (codice di uscita 6), RNF-001, RNF-003, RNF-004, RNF-005, RNF-006, RNF-007, RNF-008,
