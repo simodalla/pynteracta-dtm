@@ -379,6 +379,19 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
      `config set`, `--config-file`, `--profile` e le query libere).
   3. PRD e `CLAUDE.md` sono già aggiornati dall'ADR 0001: controllare che restino coerenti.
 
+### [x] T23 – Seconda revisione del codice: umask e cartelle dell'export
+
+- Criteri: 05-C13
+- Dipende da: T20
+- Fatto dopo la seconda revisione del codice, su richiesta del maintainer.
+- Test: in `test_export_formats.py`, l'export non chiama mai `os.umask`; una query respinta non
+  lascia le cartelle create per l'export né costruisce il client.
+- Passi:
+  1. Scrivere i test e vederli fallire.
+  2. In `export._atomic`, file temporaneo creato con `os.open(…, 0o666)` invece di leggere la
+     umask con `os.umask`, che vale per tutti i thread; cartelle create eliminate, se vuote,
+     quando il blocco fallisce; `docs/reading.md`.
+
 ## Copertura dei criteri
 
 | Criterio | Task |
@@ -395,7 +408,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
 | 05-C10 | T09, T14, T20 |
 | 05-C11 | T10, T20 |
 | 05-C12 | T09, T10, T14 |
-| 05-C13 | T09, T11, T14, T20 |
+| 05-C13 | T09, T11, T14, T20, T23 |
 | 05-C14 | T03, T21 |
 | 05-C15 | T04, T07, T11, T15 |
 | 05-C16 | T05, T15 |

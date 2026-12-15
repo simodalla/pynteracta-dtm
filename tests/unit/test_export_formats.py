@@ -19,7 +19,7 @@ from typer.testing import CliRunner
 
 from pynteracta_dtm import export
 from pynteracta_dtm.cli import app
-from pynteracta_dtm.exceptions import ConfigurationError, ExportFormatError
+from pynteracta_dtm.exceptions import ConfigurationError, ExportFormatError, QueryRejectedError
 from pynteracta_dtm.reading import ReadResult
 
 STRUCT = bf.column(
@@ -714,3 +714,25 @@ def test_export_keeps_the_mode_of_the_replaced_file_or_follows_the_umask(tmp_pat
 
     assert existing.stat().st_mode & 0o777 == GROUP_READ
     assert fresh.stat().st_mode & 0o777 == UMASK_022
+
+
+@pytest.mark.criterio("05-C13")
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_export_never_changes_the_umask_of_the_process(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(export.os, "umask", lambda mask: calls.append(mask) or 0o022)
+
+    export.export_result(_result([ROW]), tmp_path / "fresh.csv")
+
+    assert calls == []
+
+
+@pytest.mark.criterio("05-C13")
+def test_rejected_query_leaves_no_new_directories(streaming, catalog_profile, tmp_path):
+    target = tmp_path / "new" / "deeper" / "out.csv"
+
+    with pytest.raises(QueryRejectedError):
+        export.export_query(catalog_profile(), "DELETE FROM example WHERE TRUE", target)
+
+    assert not (tmp_path / "new").exists()
+    assert streaming.built == 0

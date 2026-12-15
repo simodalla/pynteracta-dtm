@@ -169,7 +169,7 @@ Missing directories and a temporary file next to the destination are created bef
 runs, so a path that cannot be written gives exit code 1 without starting any query. An existing
 file is replaced only when the new one is complete, and keeps its permissions; a new file gets
 the usual permissions of your umask. If the query or the writing fails, the old file is left as
-it was.
+it was, and the directories created for the export are removed when empty.
 
 ### Formats
 
