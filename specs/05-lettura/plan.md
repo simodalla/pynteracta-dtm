@@ -210,6 +210,8 @@ preview(resolved, name, *, dataset="read", max_rows=None) -> ReadResult
     excluded = [f.name for f in table.schema if f not in visible]
     sql = f"SELECT * {'EXCEPT(' + ', '.join(quote(e)) + ')' if excluded else ''} FROM {quote(project)}.{quote(dataset_id)}.{quote(name)} LIMIT {n}"
     stessi passi di run_query, senza il controllo locale (il testo è dello strumento)
+    dal risultato si tolgono le colonne nascoste rimaste (schema salvato della vista non aggiornato);
+    se non ne resta nessuna → PreviewError
     total_rows non noto → None (nessun avviso di troncamento)
   log reading.previewed(dataset, object, source, rows)
 ```
@@ -308,7 +310,8 @@ Interfaccia pubblica nuova, nella pagina di riferimento API:
   confronta prima del job. L'anteprima delle viste passa dallo stesso percorso; quella delle
   tabelle non crea job.
 - **RNF-008**: a video `max_rows` e `--max-rows` (solo al ribasso). Le colonne nascoste sono
-  escluse già nella richiesta: `selected_fields` per le tabelle, `EXCEPT` per le viste. Il
+  escluse già nella richiesta: `selected_fields` per le tabelle, `EXCEPT` per le viste, più un filtro sul risultato della
+  vista, perché il suo schema salvato può non elencare colonne aggiunte dopo. Il
   controllo è sui nomi di primo livello, senza distinguere maiuscole e minuscole.
 - **RNF-001, RNF-007**:
   - gli eventi `reading.dry_run`, `reading.query_done`, `reading.previewed` ed `export.written`
@@ -348,7 +351,7 @@ con valori di tutti i tipi della tabella della spec. Gli export si rileggono con
 | 05-C05 | `--file` con un file in `tmp_path`, `--file -` con l'input del runner: stesse chiamate dell'argomento; argomento più `--file`, nessuno dei due, file inesistente: 2, nessuna chiamata e, per il file, il nome in stderr | unitario |
 | 05-C06 | 250 righe finte, `max_rows` 100: 100 righe a video, stderr `showing 100 of 250 rows`; JSON con 100 elementi; `--max-rows 5` → 5; `--max-rows 500` → 100; risultato di esattamente 100 righe: nessun avviso; `--max-rows 0`: 2 | unitario |
 | 05-C07 | `TABLE` finta con colonne `example_name`, `EXAMPLE_EMAIL`, `example_id` e `hidden_columns = ["example_email", "missing"]`: `list_rows` chiamato con `selected_fields` senza `EXAMPLE_EMAIL` e `max_results` 10, nessuna `query`; la colonna non compare né in tabella né in JSON; con `max_rows` 3 → 3; con `--max-rows 5` e `max_rows` 100 → 5; `--dataset custom` chiede l'oggetto a `example_custom`; tabella vuota: `[]`, 0; l'avviso di troncamento cita `query --export` e non `use --export` | unitario |
-| 05-C08 | `VIEW` finta: prova a secco e job sul testo `SELECT * EXCEPT(`EXAMPLE_EMAIL`) FROM `example-project`.`example_read`.`EXAMPLE_VIEW` LIMIT 10` con `maximum_bytes_billed`; stima oltre il tetto: 6, nessun job; tutte le colonne nascoste: 2, nessuna lettura di righe; oggetto assente: 5 con dataset e oggetto in stderr | unitario |
+| 05-C08 | `VIEW` finta: prova a secco e job sul testo `SELECT * EXCEPT(`EXAMPLE_EMAIL`) FROM `example-project`.`example_read`.`EXAMPLE_VIEW` LIMIT 10` con `maximum_bytes_billed`; stima oltre il tetto: 6, nessun job; tutte le colonne nascoste: 2, nessuna lettura di righe; schema della vista non aggiornato con la colonna nascosta nel risultato: assente da libreria, JSON ed export, e 2 se il risultato ha solo colonne nascoste; oggetto assente: 5 con dataset e oggetto in stderr | unitario |
 | 05-C09 | parametrizzato sulle cinque estensioni e su `--export-format` con un'estensione diversa: file scritto nel formato giusto, stdout vuoto, stderr `Wrote N rows to … (fmt)`; `.txt` senza override e `--export-format xml`: 2, nessuna chiamata; `query --export` con 250 righe e `max_rows` 100 scrive 250 righe su più pagine finte; `preview --export` scrive le righe dell'anteprima senza `EXAMPLE_EMAIL` | unitario |
 | 05-C10 | risultato finto con `STRUCT`, `ARRAY<STRUCT>`, `NULL`, `TIMESTAMP` UTC, `DATETIME`, `DATE`, `NUMERIC` con 9 decimali, `BYTES`, `BOOL`: CSV, JSON, YAML e `--output json` riletti e confrontati con i valori attesi della tabella della spec; risultato vuoto: CSV con la sola intestazione, `[]` in JSON e YAML; NaN e infiniti: `NaN`, `Infinity`, `-Infinity`, e il JSON si rilegge con `parse_constant` che fallisce | unitario |
 | 05-C11 | il Parquet dello stesso risultato, riletto con `pyarrow.parquet`, ha `struct`, `list_<struct>`, `timestamp[us, tz=UTC]`, `date32`, `decimal128(38, 9)`, `binary` e i valori uguali a quelli di partenza; risultato vuoto: zero righe e lo stesso schema; un `BIGNUMERIC` che non entra in `decimal256(76, 38)`: `ExportFormatError` senza il valore, file preesistente intatto, 2 dalla CLI senza traceback | unitario |

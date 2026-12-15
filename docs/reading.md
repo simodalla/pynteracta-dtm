@@ -106,7 +106,9 @@ without project or dataset.
 
 - A **table** is read directly through the BigQuery API: no query runs and nothing is billed.
 - A **view** (or any other object) is read with a query limited to the requested rows, which
-  goes through the same dry run and cap as `query`.
+  goes through the same dry run and cap as `query`. The hidden columns are also removed from its
+  result, because the schema BigQuery keeps for a view can miss columns added later to its
+  tables.
 
 When the object has more rows than the preview shows, a warning on standard error says how many
 there are; `preview --export` writes only the rows of the preview, so to write them all use

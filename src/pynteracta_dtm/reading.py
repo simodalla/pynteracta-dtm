@@ -335,6 +335,24 @@ def _view_sql(project: str, dataset_id: str, name: str, excluded: list[str], row
     return f"SELECT * {except_}FROM {q(project)}.{q(dataset_id)}.{q(name)} LIMIT {rows}"
 
 
+def _without_hidden(result: ReadResult, hidden: set[str]) -> ReadResult:
+    """Il risultato della query su una vista senza le colonne nascoste, se ne contiene ancora.
+
+    Lo schema salvato di una vista può non essere aggiornato: una vista ``SELECT *`` restituisce
+    le colonne aggiunte dopo alle tabelle sottostanti, che ``EXCEPT`` non poteva escludere.
+    """
+    schema = tuple(f for f in result.schema if f.name.casefold() not in hidden)
+    names = {f.name for f in schema}
+    return dataclasses.replace(
+        result,
+        columns=tuple(c for c in result.columns if c.name in names),
+        schema=schema,
+        rows=tuple({k: v for k, v in row.items() if k in names} for row in result.rows),
+        total_rows=None,
+        truncated=False,
+    )
+
+
 def preview(
     resolved: ResolvedProfile,
     name: str,
@@ -399,9 +417,9 @@ def preview(
         else:
             excluded = [f.name for f in table.schema if f.name.casefold() in hidden]
             sql = _view_sql(target.project, dataset_id, name, excluded, rows)
-            result = dataclasses.replace(
-                _run(client, sql, target, rows, user_sql=False), total_rows=None, truncated=False
-            )
+            result = _without_hidden(_run(client, sql, target, rows, user_sql=False), hidden)
+            if not result.columns:
+                raise PreviewError(f"all the columns of '{name}' are hidden by hidden_columns")
     finally:
         client.close()
     _log.info(

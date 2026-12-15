@@ -392,6 +392,21 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
      umask con `os.umask`, che vale per tutti i thread; cartelle create eliminate, se vuote,
      quando il blocco fallisce; `docs/reading.md`.
 
+### [x] T24 – Colonne nascoste nel risultato delle viste
+
+- Criteri: 05-C08
+- Dipende da: T08
+- Fatto dopo la revisione di sicurezza, su richiesta del maintainer: lo schema salvato di una
+  vista può non elencare colonne aggiunte dopo alle tabelle sottostanti, che `EXCEPT` non
+  esclude.
+- Test: in `test_reading_preview.py`, vista finta con lo schema senza la colonna nascosta e il
+  risultato con la colonna: assente da libreria, JSON ed export CSV; risultato con sole colonne
+  nascoste → `PreviewError`, senza il valore nel messaggio.
+- Passi:
+  1. Scrivere i test e vederli fallire.
+  2. `_without_hidden` in `reading.py`, applicato al risultato della query sulla vista;
+     `docs/reading.md`.
+
 ## Copertura dei criteri
 
 | Criterio | Task |
@@ -403,7 +418,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
 | 05-C05 | T12 |
 | 05-C06 | T07, T12 |
 | 05-C07 | T08, T13, T20 |
-| 05-C08 | T08, T13 |
+| 05-C08 | T08, T13, T24 |
 | 05-C09 | T09, T11, T14 |
 | 05-C10 | T09, T14, T20 |
 | 05-C11 | T10, T20 |

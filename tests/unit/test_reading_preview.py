@@ -140,6 +140,49 @@ def test_view_preview_is_a_capped_query_without_hidden_columns(objects, catalog_
 
 
 @pytest.mark.criterio("05-C08")
+@pytest.mark.parametrize("output", ["library", "json", "export"])
+def test_view_with_a_stale_schema_never_shows_a_hidden_column(
+    objects, catalog_profile, catalog_config, tmp_path, output
+):
+    # Lo schema salvato della vista non ha ancora la colonna, che la query invece restituisce.
+    objects.add(bf.READ_DATASET, VIEW, bf.FakeObject("VIEW", columns=[COLUMNS[0], COLUMNS[2]]))
+    objects.query_result = bf.FakeQuery(columns=COLUMNS, rows=_rows(1))
+
+    if output == "library":
+        result = reading.preview(catalog_profile(hidden_columns=HIDDEN), VIEW)
+        assert [c.name for c in result.columns] == ["example_name", "example_id"]
+        assert [f.name for f in result.schema] == ["example_name", "example_id"]
+        assert all("EXAMPLE_EMAIL" not in row for row in result.rows)
+        return
+    args = ["--hidden-columns", HIDDEN]
+    if output == "json":
+        shown = _cli(catalog_config, *args, "--output", "json", "preview", VIEW)
+        assert shown.exit_code == 0, shown.stderr
+        assert "EXAMPLE_EMAIL" not in shown.stdout
+        assert "person@example.com" not in shown.stdout
+        return
+    path = tmp_path / "view.csv"
+    written = _cli(catalog_config, *args, "preview", "--export", str(path), VIEW)
+    assert written.exit_code == 0, written.stderr
+    text = path.read_text(encoding="utf-8")
+    assert "EXAMPLE_EMAIL" not in text
+    assert "person@example.com" not in text
+
+
+@pytest.mark.criterio("05-C08")
+def test_view_whose_result_has_only_hidden_columns_is_refused(objects, catalog_profile):
+    objects.add(bf.READ_DATASET, VIEW, bf.FakeObject("VIEW", columns=[COLUMNS[0]]))
+    objects.query_result = bf.FakeQuery(
+        columns=[COLUMNS[1]], rows=[{"EXAMPLE_EMAIL": "person@example.com"}]
+    )
+
+    with pytest.raises(PreviewError) as caught:
+        reading.preview(catalog_profile(hidden_columns=HIDDEN), VIEW)
+
+    assert "person@example.com" not in str(caught.value)
+
+
+@pytest.mark.criterio("05-C08")
 def test_view_preview_without_hidden_columns_has_no_except(objects, catalog_profile):
     reading.preview(catalog_profile(), VIEW, max_rows=OPTION_ROWS)
 
