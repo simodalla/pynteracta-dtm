@@ -285,7 +285,7 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   3. Aggiornare `docs/configuration.md`, `docs/installation.md`, `docs/index.md`, `README.md`,
      `mkdocs.yml`.
 
-### [ ] T18 – Prova sul datamart reale (manuale, facoltativa)
+### [x] T18 – Prova sul datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Chi: maintainer
@@ -295,7 +295,23 @@ colonne `example_*` ed `EXAMPLE_EMAIL`, valori `Example Person`, `person@example
   impostato, ed export nei quattro formati; oppure `uv run pytest -m integration
   tests/integration/test_reading_live.py` con le variabili `DTM_IT_*`. Riportare solo conteggi,
   codici ed esiti, nessun dato.
-- Esito: <compilato a mano>
+- Esito (2026-12-14, eseguita da Claude su richiesta del maintainer, con il profilo e la sessione
+  Google del maintainer; solo conteggi, codici ed esiti):
+  - `query --dry-run` su una `SELECT` di costanti: 0, tipo `SELECT`, stima 0 byte, sotto il tetto;
+  - `query` di 250 righe: 0, 100 righe a video e avviso di troncamento; `--max-rows 5`: 5 righe;
+    `--max-rows 500` globale con `max_rows` predefinito: 100 righe (ADR 0001);
+  - `DELETE` e due istruzioni: 2;
+  - prova a secco su una vista del dataset di lettura: 0, stima di circa 0,5 MB; la stessa query
+    con `--max-bytes-billed 1`: 6;
+  - `preview` di una vista: 0, 3 righe; con una colonna nascosta (scritta in maiuscolo): la
+    colonna non compare; con `--hidden-columns ""`: 0;
+  - `preview` delle due tabelle del dataset di lettura: 0, nessuna riga (tabelle vuote);
+    `preview --dataset custom` di una tabella con righe: 0, 2 righe e 5 colonne, 4 con una
+    colonna nascosta, che non compare;
+  - export della query di 250 righe in CSV, JSON, YAML e Parquet: 0, stdout vuoto, 250 righe
+    rilette in ogni formato; `preview --export` in Parquet di una tabella: 0.
+  - Non provati sul reale: l'avviso di troncamento di `preview` (nessuna tabella con più righe di
+    quelle chieste) e il job fermato da BigQuery per il tetto (la stima lo intercetta prima).
 
 ### [x] T19 – Chiusura: PRD e documenti
 
