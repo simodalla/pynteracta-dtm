@@ -54,8 +54,8 @@ Da confermare.
 ## 3. Requisiti funzionali
 
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
-02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, e RF-006…RF-009, confermati con la
-spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
+spec 04, e RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -69,6 +69,13 @@ spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
   `--config-file`; ogni campo ha una variabile `PYNTERACTA_DTM_<CAMPO>` e un'opzione globale. Il
   tetto predefinito è 1 GiB e la sessione sta per impostazione predefinita nel portachiavi. Le
   chiavi sconosciute e i valori di forma sbagliata sono rifiutati senza toccare il file (spec 02).
+  Con la spec 05 il profilo aggiunge `max_rows`, righe al più mostrate a video da query e
+  anteprime (predefinito 100, intero positivo), e `hidden_columns`, colonne che l'anteprima non
+  mostra (elenco vuoto per impostazione predefinita; nomi separati da virgole in `config set`,
+  nelle variabili e nelle opzioni). Per questi due campi variabile e opzione possono solo
+  stringere il limite (ADR 0001): `hidden_columns` effettivo è l'unione degli elenchi di file,
+  variabile e opzione; `max_rows` effettivo è il minimo tra il valore del file (o il
+  predefinito) e quelli di variabile e opzione. Si allentano solo nel file.
 - RF-001a. Profilo risolto in chiaro: un comando mostra il profilo effettivo, campo per campo,
   con la provenienza di ogni valore (predefinito, file, variabile d'ambiente, opzione della CLI).
 - RF-002. Login Google dal browser, sulle postazioni: lo stesso flusso di `pynteracta` (PKCE,
@@ -130,16 +137,36 @@ spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 ### Lettura
 
 - RF-010. Query SQL di sola lettura: prova a secco con stima dei byte, tetto ai byte (RNF-006),
-  rifiuto di ogni istruzione che non sia una lettura.
+  rifiuto di ogni istruzione che non sia una lettura. Comando `query`, con il SQL come argomento
+  o da `--file` (anche dallo standard input). La sola lettura si controlla due volte: in locale,
+  analizzando il testo nel dialetto BigQuery (una sola istruzione `SELECT`, anche con `WITH` e
+  operazioni insiemistiche; il resto, compreso il testo non analizzabile, è rifiutato con codice
+  2), e con la prova a secco, che deve dire `SELECT`. Una stima oltre `max_bytes_billed` non
+  parte (codice 6, RF-023c); il job porta comunque il tetto e non ha tabella di destinazione. Il
+  dataset predefinito della query è quello di lettura. `--dry-run` mostra tipo d'istruzione,
+  stima, tetto e superamento senza eseguire. A video si mostrano al più `max_rows` righe
+  (RF-001), con un avviso su standard error quando ne mancano; l'opzione `--max-rows` del
+  comando solo abbassa (spec 05).
 - RF-011. Anteprima di una tabella o vista: poche righe, con tetto alle righe ed elenco
-  configurabile di colonne da non mostrare (RNF-008).
+  configurabile di colonne da non mostrare (RNF-008). Comando `preview`, sul dataset di lettura
+  o con `--dataset custom` su quello personalizzato; 10 righe di norma, mai più di `max_rows`.
+  Una tabella si legge con l'API delle righe, senza query né costo; una vista con una query
+  limitata alle righe chieste, che passa da prova a secco e tetto. Le colonne di
+  `hidden_columns` (RF-001) non si mostrano né si esportano; il confronto è sui nomi di primo
+  livello, senza distinzione di maiuscole, e se le colonne nascoste sono tutte il comando esce
+  con 2 (spec 05).
 - RF-012. Letture tipizzate sulle viste globali del datamart, con modelli espliciti. La prima è
   la vista globale dei task; le altre (post, storico degli stati di workflow, e così via) arrivano
   con le spec che le introducono.
 - RF-013. Output ed esportazione: in tabella o JSON a video; su file in `csv`, `json`, `yaml` e
   `parquet`, con il formato dedotto dall'estensione e un'opzione per forzarlo, come in
   `pynteracta`. I valori annidati restano strutturati in JSON, YAML e Parquet e diventano una
-  stringa JSON in CSV.
+  stringa JSON in CSV. Con la spec 05 `--export` ed `--export-format` stanno su `query` e
+  `preview`: `query` esporta tutte le righe a pagine, senza `max_rows`; `preview` le righe
+  dell'anteprima. Date in ISO 8601, `NUMERIC` come testo in JSON e YAML, `BYTES` in base64,
+  Parquet con lo schema tipizzato di BigQuery. YAML e Parquet chiedono gli extra `yaml` e
+  `parquet` (o `export`); senza la libreria il comando esce con 3 prima di ogni richiesta. Il
+  file compare solo a scrittura completata; uno non scrivibile dà codice 1.
 - RF-014. Libreria: le stesse funzioni della CLI sono disponibili da Python, con righe e schemi
   restituiti come oggetti tipizzati.
 
@@ -177,6 +204,9 @@ spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 - RF-023b. Codici di uscita dell'autenticazione e di BigQuery: 4 sessione assente, scaduta o
   revocata, o login non riuscito; 5 errore di BigQuery o di rete. I codici successivi di RF-023
   non riusano 0–5 (spec 03).
+- RF-023c. Codice di uscita 6, query rifiutata per costo: la stima della prova a secco supera il
+  tetto ai byte, o BigQuery ferma il job per il tetto. I codici successivi di RF-023 non
+  riusano 0–6 (spec 05).
 - RF-025. Log della CLI sullo standard error, livello predefinito `WARNING`, con opzione globale
   `--log-level` e variabile `PYNTERACTA_DTM_LOG_LEVEL`; lo standard output resta per i dati
   (spec 03).
@@ -200,7 +230,7 @@ spec 04. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 ## 4. Requisiti non funzionali
 
 Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal maintainer con la spec
-01.
+01, e RNF-006 e RNF-008, confermati con la spec 05.
 
 - RNF-001. Segreti mai nei log: refresh token, access token, codice di autorizzazione,
   verificatore PKCE e client secret non compaiono in log, messaggi di errore o uscite della CLI.
@@ -225,7 +255,11 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
 - RNF-007. Dati personali fuori dai log: contenuti delle righe, nomi ed email non compaiono nei
   log. I log riportano identificativi dei job, conteggi, byte ed esiti.
 - RNF-008. Anteprima limitata: tetto alle righe e colonne escludibili, perché quando lo strumento
-  è usato da un agente le righe mostrate arrivano al modello.
+  è usato da un agente le righe mostrate arrivano al modello. Il tetto (`max_rows`) vale anche
+  per le righe di `query` a video; le colonne escludibili (`hidden_columns`) valgono per
+  l'anteprima e il suo export, non per le query libere. Variabili d'ambiente e opzioni
+  aggiungono colonne nascoste o abbassano il tetto, mai il contrario: i limiti si allentano solo
+  nel file del profilo (ADR 0001).
 - RNF-009. Test senza rete: i test eseguiti normalmente e dai controlli bloccanti non chiamano
   BigQuery, Google o Interacta. I test di integrazione, che usano un progetto reale, stanno in
   una cartella separata, sono esclusi dal giro normale e si lanciano solo su richiesta esplicita,
@@ -336,3 +370,12 @@ Da chiudere prima o durante le prime spec.
   0.21.0. Dopo la prova sul datamart reale, RF-008 riconosce anche i campi link (`_label`/`_url`
   in coppia) e toglie l'infisso `_column_<id>` dal nome. Aggiunta alle questioni aperte quella
   sulle fonti della mappa dei campi nel datamart. Nessun requisito nuovo.
+- 2026-12-14: spec 05 (lettura del datamart). Confermati RF-010, RF-011, RF-013, RNF-006 e
+  RNF-008 e precisati con i comandi `query` e `preview`, il doppio controllo di sola lettura
+  (`sqlglot` in locale e prova a secco), il dataset predefinito, `--dry-run`, l'anteprima delle
+  tabelle senza query, il tetto alle righe a video e i formati e valori dell'export; precisato
+  RF-001 con `max_rows` (predefinito 100) e `hidden_columns`; aggiunto e confermato RF-023c
+  (codice di uscita 6). RF-012 resta a una spec successiva.
+- 2026-12-14: ADR 0001. Per `hidden_columns` e `max_rows` variabile e opzione possono solo
+  stringere il limite del file (unione e minimo), in deroga alla precedenza di RF-001; precisati
+  RF-001 e RNF-008.

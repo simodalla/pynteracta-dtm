@@ -14,7 +14,13 @@ from contextlib import contextmanager
 from google.api_core import exceptions as api_exceptions
 from google.cloud import bigquery
 
-from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
+from pynteracta_dtm.exceptions import (
+    AuthenticationError,
+    BigQueryError,
+    ConfigurationError,
+    CostLimitError,
+    DtmError,
+)
 
 READ_TIMEOUT = 30.0
 """Secondi di attesa di ogni richiesta di lettura, e tetto dei suoi ritentativi."""
@@ -23,28 +29,65 @@ READ_RETRY = bigquery.DEFAULT_RETRY.with_timeout(READ_TIMEOUT)
 """Ritentativi delle sole letture."""
 
 
+BYTES_BILLED_LIMIT = "bytesBilledLimitExceeded"
+"""Il motivo con cui BigQuery ferma un job che supera ``maximum_bytes_billed``."""
+
+
+def _reasons(exc: api_exceptions.GoogleAPICallError) -> list[dict[str, object]]:
+    return [error for error in (exc.errors or []) if isinstance(error, dict)]
+
+
 @contextmanager
-def bigquery_errors(where: str, *, not_found: str | None = None) -> Generator[None]:
+def bigquery_errors(
+    where: str,
+    *,
+    not_found: str | None = None,
+    limit: int | None = None,
+    report_reason: bool = False,
+) -> Generator[None]:
     """Traduce gli errori di BigQuery e della rete in :class:`BigQueryError`.
 
-    Lascia passare :class:`AuthenticationError` (sessione rifiutata al rinnovo) e
-    :class:`ConfigurationError`.
+    Lascia passare :class:`AuthenticationError` (sessione rifiutata al rinnovo),
+    :class:`ConfigurationError` e :class:`CostLimitError`.
 
     Args:
         where: il luogo, per esempio ``dataset 'd' of project 'p'``.
         not_found: il messaggio per ``NotFound``, se diverso da quello predefinito.
+        limit: il tetto ai byte del job; con il motivo ``bytesBilledLimitExceeded`` l'errore
+            diventa :class:`CostLimitError` con questo tetto.
+        report_reason: per una richiesta rifiutata (``BadRequest``), aggiunge al messaggio il
+            primo motivo dato da BigQuery. Solo per la prova a secco del SQL dell'utente: il
+            motivo può citarne un letterale, e va all'utente, mai nei log.
     """
     try:
         yield
-    except (AuthenticationError, ConfigurationError):
+    except (AuthenticationError, ConfigurationError, CostLimitError):
         raise
-    except api_exceptions.Forbidden:
-        raise BigQueryError(
-            f"BigQuery denied access to the {where}: check that the account can read the datamart"
-        ) from None
-    except api_exceptions.NotFound:
-        raise BigQueryError(not_found or f"BigQuery did not find the {where}") from None
     except Exception as exc:
-        raise BigQueryError(
-            f"BigQuery did not respond for the {where} ({type(exc).__name__})"
+        raise _translate(
+            exc, where, not_found=not_found, limit=limit, report_reason=report_reason
         ) from None
+
+
+def _translate(
+    exc: Exception,
+    where: str,
+    *,
+    not_found: str | None,
+    limit: int | None,
+    report_reason: bool,
+) -> DtmError:
+    """L'eccezione del pacchetto per ``exc``: testi fissi, salvo il motivo chiesto."""
+    reasons = _reasons(exc) if isinstance(exc, api_exceptions.GoogleAPICallError) else []
+    if limit is not None and any(r.get("reason") == BYTES_BILLED_LIMIT for r in reasons):
+        return CostLimitError(None, limit)
+    if isinstance(exc, api_exceptions.Forbidden):
+        return BigQueryError(
+            f"BigQuery denied access to the {where}: check that the account can read the datamart"
+        )
+    if isinstance(exc, api_exceptions.NotFound):
+        return BigQueryError(not_found or f"BigQuery did not find the {where}")
+    if report_reason and isinstance(exc, api_exceptions.BadRequest):
+        detail = str(reasons[0].get("message") or "") if reasons else ""
+        return BigQueryError(f"BigQuery refused the {where}: {detail or exc.message}")
+    return BigQueryError(f"BigQuery did not respond for the {where} ({type(exc).__name__})")

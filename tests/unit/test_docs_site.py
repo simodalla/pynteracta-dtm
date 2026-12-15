@@ -211,3 +211,122 @@ def test_catalog_examples_use_only_fake_values():
 @pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
 def test_readme_and_home_mention_the_catalog(page):
     assert "catalog" in (REPO_ROOT / page).read_text(encoding="utf-8")
+
+
+READING_PAGE = REPO_ROOT / "docs" / "reading.md"
+# Nomi negli esempi della pagina della lettura: oggetti, colonne, profili, file, oltre a progetto
+# e dataset.
+READING_EXAMPLE_NAMES = [
+    *EXAMPLE_VALUES,
+    re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
+    re.compile(r"preview\s+(?:--[\w-]+\s+\S+\s+)*([A-Za-z][\w.-]*)"),
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r"--hidden-columns\s+\"?([\w,]+)"),
+    re.compile(r'resolve_profile\("([^"]+)"\)'),
+    re.compile(r"(?m)^\s*hidden_columns\s*=\s*\[([^\]]*)\]"),
+]
+
+
+@pytest.mark.criterio("05-C19")
+@pytest.mark.parametrize(
+    "page", ["reading/index.html", "api/reading/index.html", "api/export/index.html"]
+)
+def test_site_has_reading_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("05-C19")
+def test_reading_pages_are_in_the_navigation():
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    pages = yaml.safe_dump(config["nav"])
+
+    for page in ("reading.md", "api/reading.md", "api/export.md"):
+        assert page in pages
+
+
+@pytest.mark.criterio("05-C19")
+@pytest.mark.parametrize(
+    ("page", "names"),
+    [
+        ("reading", ("run_query", "dry_run", "preview", "iter_query", "ReadResult", "DryRun")),
+        ("export", ("export_result", "export_query", "export_format", "EXPORT_FORMATS")),
+    ],
+)
+def test_api_pages_document_the_public_names(site, page, names):
+    html = (site / "api" / page / "index.html").read_text(encoding="utf-8")
+
+    for name in names:
+        assert name in html
+
+
+@pytest.mark.criterio("05-C19")
+def test_reading_page_covers_commands_limits_and_formats():
+    text = READING_PAGE.read_text(encoding="utf-8")
+
+    for item in (
+        "query",
+        "preview",
+        "--dry-run",
+        "--file",
+        "--export",
+        "--export-format",
+        "max_bytes_billed",
+        "max_rows",
+        "hidden_columns",
+        "csv",
+        "json",
+        "yaml",
+        "parquet",
+        "| 6 |",
+    ):
+        assert item in text, item
+
+
+@pytest.mark.criterio("05-C19")
+def test_reading_examples_use_only_fake_values():
+    blocks = FENCE.findall(READING_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in READING_EXAMPLE_NAMES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    assert [value for value in values if "example" not in value.lower()] == []
+
+
+@pytest.mark.criterio("05-C19")
+def test_configuration_page_documents_the_reading_keys():
+    text = CONFIGURATION_PAGE.read_text(encoding="utf-8")
+
+    for item in (
+        "max_rows",
+        "hidden_columns",
+        "PYNTERACTA_DTM_MAX_ROWS",
+        "PYNTERACTA_DTM_HIDDEN_COLUMNS",
+        "--max-rows",
+        "--hidden-columns",
+    ):
+        assert item in text, item
+
+
+@pytest.mark.criterio("05-C19")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md", "docs/installation.md"])
+def test_readme_home_and_installation_mention_reading_and_extras(page):
+    text = (REPO_ROOT / page).read_text(encoding="utf-8")
+
+    for item in ("query", "preview", "[yaml]", "[parquet]", "[export]"):
+        assert item in text, item
+
+
+@pytest.mark.criterio("05-C20")
+@pytest.mark.parametrize(
+    "page", [CONFIGURATION_PAGE, READING_PAGE], ids=["configuration", "reading"]
+)
+def test_pages_say_that_the_reading_limits_can_only_be_narrowed(page):
+    text = " ".join(page.read_text(encoding="utf-8").split())
+
+    assert "can only make them stricter" in text
+    assert "union" in text
+    assert "lowest" in text

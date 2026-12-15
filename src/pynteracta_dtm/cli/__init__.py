@@ -17,6 +17,7 @@ from pynteracta_dtm import __version__
 from pynteracta_dtm.cli import auth as _auth_cli
 from pynteracta_dtm.cli import catalog as _catalog_cli
 from pynteracta_dtm.cli import config as _config_cli
+from pynteracta_dtm.cli import reading as _reading_cli
 from pynteracta_dtm.cli._common import EXIT_CONFIG, CliState, LogLevel, OutputFormat, fail
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
@@ -45,6 +46,7 @@ app = typer.Typer(
 app.add_typer(_auth_cli.app, name="auth")
 app.add_typer(_catalog_cli.app, name="catalog")
 app.add_typer(_config_cli.app, name="config")
+_reading_cli.register(app)
 
 _PROFILE_PANEL = "Profile overrides"
 LOG_LEVEL_ENV = "PYNTERACTA_DTM_LOG_LEVEL"
@@ -166,6 +168,28 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             rich_help_panel=_PROFILE_PANEL,
         ),
     ] = None,
+    max_rows: Annotated[
+        str | None,
+        typer.Option(
+            "--max-rows",
+            help=(
+                "Cap on the rows shown on screen by query and preview; "
+                "it can only lower the profile value."
+            ),
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
+    hidden_columns: Annotated[
+        str | None,
+        typer.Option(
+            "--hidden-columns",
+            help=(
+                "Comma-separated columns that preview never reads or shows, "
+                "added to those of the profile."
+            ),
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
 ) -> None:
     _setup_logging(log_level, help_requested=bool(ctx.meta.get(_HELP_REQUESTED)))
     ctx.obj = CliState(
@@ -182,6 +206,8 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             "max_bytes_billed": max_bytes_billed,
             "content_dir": content_dir,
             "pynteracta_profile": pynteracta_profile,
+            "max_rows": max_rows,
+            "hidden_columns": hidden_columns,
         },
     )
     # Senza argomenti si mostra l'aiuto e si esce con 0: `no_args_is_help=True` mostrerebbe lo

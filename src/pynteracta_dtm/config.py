@@ -55,6 +55,9 @@ __all__ = [
 DEFAULT_MAX_BYTES_BILLED = 1_073_741_824
 """Tetto predefinito ai byte fatturabili per query: 1 GiB."""
 
+DEFAULT_MAX_ROWS = 100
+"""Tetto predefinito alle righe mostrate a video: 100."""
+
 ENV_PREFIX = "PYNTERACTA_DTM_"
 CONFIG_FILE_ENV = f"{ENV_PREFIX}CONFIG_FILE"
 PROFILE_ENV = f"{ENV_PREFIX}PROFILE"
@@ -89,6 +92,11 @@ class Profile(BaseModel):
         max_bytes_billed: tetto ai byte fatturabili per query, maggiore di zero.
         content_dir: cartella del repository dei contenuti.
         pynteracta_profile: profilo di ``pynteracta`` da usare per le etichette dei campi.
+        max_rows: tetto alle righe mostrate a video da ``query`` e ``preview``, maggiore di
+            zero.
+        hidden_columns: colonne di primo livello che l'anteprima non legge e non mostra; i
+            nomi si confrontano senza distinguere maiuscole e minuscole. Come testo (comando
+            ``config set``, variabile, opzione) si scrivono separati da virgola.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -102,8 +110,10 @@ class Profile(BaseModel):
     max_bytes_billed: int = Field(default=DEFAULT_MAX_BYTES_BILLED, gt=0)
     content_dir: Path | None = None
     pynteracta_profile: NonEmptyText | None = None
+    max_rows: int = Field(default=DEFAULT_MAX_ROWS, gt=0)
+    hidden_columns: tuple[str, ...] = ()
 
-    @field_validator("max_bytes_billed", mode="before")
+    @field_validator("max_bytes_billed", "max_rows", mode="before")
     @classmethod
     def _integer_only(cls, value: object) -> object:
         # Un intero vero o un testo di sole cifre: niente float, niente booleani.
@@ -116,6 +126,26 @@ class Profile(BaseModel):
             if text.lstrip("-").isdecimal():
                 return int(text)
         raise ValueError("must be an integer")
+
+    @field_validator("hidden_columns", mode="before")
+    @classmethod
+    def _column_names(cls, value: object) -> object:
+        # Testo con virgole o elenco di testi; nomi ripuliti, vuoti scartati, doppioni tolti
+        # senza distinguere maiuscole e minuscole (come BigQuery).
+        if isinstance(value, str):
+            value = value.split(",")
+        if not isinstance(value, list | tuple):
+            raise ValueError("must be a list of column names")
+        names: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError("must be a list of column names")
+            name = item.strip()
+            if name and name.casefold() not in seen:
+                seen.add(name.casefold())
+                names.append(name)
+        return tuple(names)
 
     @field_validator("session_dir", "content_dir", mode="before")
     @classmethod
@@ -333,6 +363,69 @@ def _resolution_error(
     return f"profile '{name}': {message} ({origins})"
 
 
+# Campi che variabile e opzione possono solo stringere (ADR 0001): le sorgenti si combinano.
+_NARROWING_FIELDS = ("max_rows", "hidden_columns")
+
+
+def _layer_value(field: str, value: object, source: Source, path: Path, name: str) -> Any:
+    """Il valore di una sola sorgente, convalidato con le regole del campo."""
+    try:
+        return getattr(Profile.model_validate({field: value}), field)
+    except ValidationError as exc:
+        raise ConfigurationError(
+            "; ".join(
+                _resolution_error(error, {field: source}, path, name) for error in exc.errors()
+            )
+        ) from None
+
+
+def _narrowed(
+    field: str, layers: list[tuple[Source, object]], path: Path, name: str
+) -> tuple[Any, Source]:
+    """Combina le sorgenti di un campo che si può solo stringere, con la sua provenienza.
+
+    ``layers`` va dalla più debole alla più forte e comincia sempre dalla base: il file o il
+    predefinito. ``max_rows`` prende il minimo (a parità la sorgente più debole);
+    ``hidden_columns`` l'unione, con la provenienza della più forte che ha aggiunto un nome.
+    """
+    values = [(source, _layer_value(field, value, source, path, name)) for source, value in layers]
+    base_source, combined = values[0]
+    source = base_source
+    if field == "max_rows":
+        for layer_source, value in values[1:]:
+            if value < combined:
+                combined, source = value, layer_source
+        return combined, source
+    names = list(combined)
+    seen = {item.casefold() for item in names}
+    for layer_source, value in values[1:]:
+        added = [item for item in value if item.casefold() not in seen]
+        if added:
+            names.extend(added)
+            seen.update(item.casefold() for item in added)
+            source = layer_source
+    return tuple(names), source
+
+
+def _source_values(
+    file_profile: Profile | None, overrides: Mapping[str, object | None] | None
+) -> list[tuple[Source, str, object]]:
+    """I valori dati da file, ambiente e override, dal più debole al più forte."""
+    values: list[tuple[Source, str, object]] = []
+    if file_profile is not None:
+        values += [("file", f, getattr(file_profile, f)) for f in file_profile.model_fields_set]
+    for field, variable in FIELD_ENV_VARS.items():
+        value = os.environ.get(variable, "").strip()
+        if value:
+            values.append(("env", field, value))
+    for field, value in (overrides or {}).items():
+        if field not in Profile.model_fields:
+            raise ConfigurationError(f"unknown profile field '{field}'")
+        if value is not None:
+            values.append(("cli", field, value))
+    return values
+
+
 def resolve_profile(
     profile: str | None = None,
     *,
@@ -340,6 +433,11 @@ def resolve_profile(
     overrides: Mapping[str, object | None] | None = None,
 ) -> ResolvedProfile:
     """Risolve un profilo con la precedenza predefiniti < file < ambiente < override.
+
+    ``max_rows`` e ``hidden_columns`` fanno eccezione (ADR 0001): ambiente e override possono
+    solo stringerli. ``max_rows`` è il minimo tra il valore del file (o il predefinito) e quelli
+    di ambiente e override; ``hidden_columns`` è l'unione dei loro elenchi. La provenienza è la
+    sorgente che determina il valore.
 
     Args:
         profile: nome del profilo; ``None`` lo sceglie come :func:`resolve_profile_name`.
@@ -364,22 +462,17 @@ def resolve_profile(
 
     merged: dict[str, object] = {}
     sources: dict[str, Source | None] = {}
-    file_profile = config.profiles.get(name)
-    if file_profile is not None:
-        for field in file_profile.model_fields_set:
-            merged[field] = getattr(file_profile, field)
-            sources[field] = "file"
-    for field, variable in FIELD_ENV_VARS.items():
-        value = os.environ.get(variable, "").strip()
-        if value:
-            merged[field] = value
-            sources[field] = "env"
-    for field, value in (overrides or {}).items():
-        if field not in Profile.model_fields:
-            raise ConfigurationError(f"unknown profile field '{field}'")
-        if value is not None:
-            merged[field] = value
-            sources[field] = "cli"
+    layers: dict[str, list[tuple[Source, object]]] = {
+        field: [("default", Profile.model_fields[field].default)] for field in _NARROWING_FIELDS
+    }
+    for source, field, value in _source_values(config.profiles.get(name), overrides):
+        merged[field] = value
+        sources[field] = source
+        if field in layers:
+            # Il file sostituisce il predefinito come base; ambiente e override si aggiungono.
+            layers[field] = [*([] if source == "file" else layers[field]), (source, value)]
+    for field, field_layers in layers.items():
+        merged[field], sources[field] = _narrowed(field, field_layers, path, name)
     for field, info in Profile.model_fields.items():
         if field not in sources:
             sources[field] = None if info.default is None else "default"
@@ -476,6 +569,8 @@ def set_profile_value(
     stored: object = value
     if key not in _PATH_FIELDS and not isinstance(getattr(validated, key), str):
         stored = getattr(validated, key)
+        if isinstance(stored, tuple):
+            stored = list(stored)
     doc = _load_document(path)
     profiles = _profiles_table(doc)
     if name not in profiles:

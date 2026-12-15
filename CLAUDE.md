@@ -48,7 +48,8 @@ Vincoli che nessuna spec può violare. Ognuna rimanda al requisito del PRD da cu
   che riportano solo identificativi dei job, conteggi, byte ed esiti. (RNF-007)
 - **Anteprima limitata.** Ogni anteprima dei dati ha un tetto alle righe e rispetta l'elenco
   delle colonne da non mostrare, perché quando lo strumento è usato da un agente le righe arrivano
-  al modello. (RNF-008)
+  al modello. Variabili d'ambiente e opzioni possono solo stringere questi limiti; si allentano
+  solo nel file del profilo. (RNF-008, ADR 0001)
 - **Test senza rete.** I test eseguiti normalmente e dai controlli bloccanti non chiamano
   BigQuery, Google o Interacta. I test di integrazione stanno in una cartella separata, sono
   esclusi dal giro normale e prendono progetto e dataset da variabili d'ambiente non versionate.
@@ -62,7 +63,9 @@ Python ≥ 3.12, con `typer` (che porta `rich`) per la CLI; `pydantic` v2, `plat
 `tomlkit` per profili e configurazione (dalla spec 02); `pynteracta` (extra `google`) per il login
 Google, `google-auth` e `google-cloud-bigquery` per credenziali e client BigQuery, `structlog` per
 i log (dalla spec 03); `pynteracta` ≥ 0.21.0 anche per le etichette dei campi, facoltative, lette
-con un suo profilo (dalla spec 04). Gestore delle dipendenze `uv` con
+con un suo profilo (dalla spec 04); `sqlglot` per il controllo locale del SQL di sola lettura, ed
+extra facoltativi per l'export, `yaml` (`ruamel.yaml`) e `parquet` (`pyarrow`), riuniti in
+`export` (dalla spec 05). Gestore delle dipendenze `uv` con
 `uv.lock` versionato, build `hatchling`, lint e formato con `ruff`, tipi con `ty` (fissato alla
 minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, `pre-commit`, sito
 con `mkdocs-material` e `mkdocstrings` (pubblica `docs/`: PRD, ADR e spec non vanno lì), CI su

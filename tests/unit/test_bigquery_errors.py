@@ -14,7 +14,12 @@ from google.cloud import bigquery
 from google.oauth2.credentials import Credentials
 
 from pynteracta_dtm import _bigquery, auth
-from pynteracta_dtm.exceptions import AuthenticationError, BigQueryError, ConfigurationError
+from pynteracta_dtm.exceptions import (
+    AuthenticationError,
+    BigQueryError,
+    ConfigurationError,
+    CostLimitError,
+)
 
 WHERE = f"dataset '{gf.READ_DATASET}' of project '{gf.PROJECT}'"
 
@@ -85,3 +90,54 @@ def test_not_found_message_can_be_replaced():
         raise api_exceptions.NotFound("missing")
 
     assert str(raised.value) == "nothing here"
+
+
+# --- Spec 05: superamento del tetto ai byte e motivo di BigQuery ----------------------------
+
+LIMIT = 10
+limit_reasons = [{"reason": "bytesBilledLimitExceeded", "message": "Query exceeded limit"}]
+
+
+@pytest.mark.criterio("05-C03")
+@pytest.mark.parametrize(
+    "error",
+    [
+        api_exceptions.BadRequest("limit", errors=limit_reasons),
+        api_exceptions.Forbidden("limit", errors=limit_reasons),
+    ],
+    ids=["bad-request", "forbidden"],
+)
+def test_bytes_billed_limit_becomes_cost_limit_error(error):
+    with pytest.raises(CostLimitError) as raised, _bigquery.bigquery_errors("query", limit=LIMIT):
+        raise error
+
+    assert raised.value.limit == LIMIT
+    assert raised.value.estimated_bytes is None
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.criterio("05-C17")
+def test_report_reason_adds_the_first_bigquery_reason():
+    error = api_exceptions.BadRequest(
+        "Syntax error", errors=[{"reason": "invalidQuery", "message": "Syntax error at [1:8]"}]
+    )
+
+    with (
+        pytest.raises(BigQueryError) as raised,
+        _bigquery.bigquery_errors("query", report_reason=True),
+    ):
+        raise error
+
+    assert str(raised.value) == "BigQuery refused the query: Syntax error at [1:8]"
+
+
+@pytest.mark.criterio("05-C17")
+def test_without_report_reason_bad_request_keeps_the_fixed_text():
+    error = api_exceptions.BadRequest(
+        "Syntax error", errors=[{"reason": "invalidQuery", "message": "Syntax error at [1:8]"}]
+    )
+
+    with pytest.raises(BigQueryError) as raised, _bigquery.bigquery_errors("query"):
+        raise error
+
+    assert str(raised.value) == "BigQuery did not respond for the query (BadRequest)"

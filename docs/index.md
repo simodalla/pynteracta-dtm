@@ -31,9 +31,12 @@ bytes billed), and the `auth` commands: `auth login` signs in to Google with you
 OAuth client, `auth status` and `auth logout` check and close the session; see
 [authentication](authentication.md). The `catalog` commands browse the datamart: `catalog list`,
 `catalog schema` and `catalog fields`, which maps the columns of a per-community view to
-Interacta fields; see [catalog](catalog.md). From Python, the library gives an authenticated
-BigQuery client and the same catalog functions. Querying the datamart from the command line is not
-available yet. The features listed above arrive one at a time; this page is updated as they land.
+Interacta fields; see [catalog](catalog.md). The `query` command runs read-only SQL queries under
+the cap on the bytes billed, `preview` shows a few rows of a table or view without the columns the
+profile hides, and both export rows to CSV, JSON, YAML (extra `[yaml]`) or Parquet (extra
+`[parquet]`, or `[export]` for both); see [reading](reading.md). From Python, the library gives an
+authenticated BigQuery client and the same catalog, query and export functions. The features
+listed above arrive one at a time; this page is updated as they land.
 
 ## Next steps
 
@@ -41,5 +44,6 @@ available yet. The features listed above arrive one at a time; this page is upda
 - [Configuration](configuration.md): set up a profile for your datamart.
 - [Authentication](authentication.md): sign in with `pynteracta-dtm auth login`.
 - [Catalog](catalog.md): browse the tables, views and fields of the datamart.
+- [Reading](reading.md): query, preview and export the data.
 - [Source code](https://github.com/simodalla/pynteracta-dtm): issues and contributions are
   welcome; see `CONTRIBUTING.md` in the repository.

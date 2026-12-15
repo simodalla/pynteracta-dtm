@@ -16,6 +16,8 @@ Variabili d'ambiente (senza, i test saltano). Non hanno il prefisso ``PYNTERACTA
 - ``DTM_IT_CLIENT_ID``: id del client OAuth con cui è stata aperta la sessione.
 - ``DTM_IT_COMMUNITY_VIEW`` (facoltativa, spec 04): una vista per community del dataset di
   lettura, per la mappa dei campi.
+- ``DTM_IT_PREVIEW_TABLE`` e ``DTM_IT_PREVIEW_VIEW`` (facoltative, spec 05): una tabella e una
+  vista del dataset di lettura, per l'anteprima.
 
 I test ricostruiscono il profilo in un file di configurazione temporaneo, perché la
 configurazione di chi li lancia è isolata; la sessione invece si legge dal portachiavi reale.

@@ -10,6 +10,7 @@ legge né scrive mai quello vero di chi lancia i test. I test che servono un por
 from __future__ import annotations
 
 import os
+import sys
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -231,6 +232,33 @@ def fake_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQuer
 
     monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
     return client
+
+
+@pytest.fixture
+def reading_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto con le letture permesse (spec 05): query e ``list_rows``."""
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(reads=True)
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
+@pytest.fixture
+def no_extra(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Rende non importabile una libreria facoltativa (``pyarrow``, ``ruamel.yaml``)."""
+
+    def _block(name: str) -> None:
+        for module in [m for m in sys.modules if m == name or m.startswith(f"{name}.")]:
+            monkeypatch.delitem(sys.modules, module)
+        monkeypatch.setitem(sys.modules, name, None)
+
+    return _block
 
 
 @pytest.fixture

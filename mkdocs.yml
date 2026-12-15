@@ -38,7 +38,10 @@ nav:
   - Configuration: configuration.md
   - Authentication: authentication.md
   - Catalog: catalog.md
+  - Reading: reading.md
   - API reference:
       - Configuration: api/config.md
       - Authentication: api/auth.md
       - Catalog: api/catalog.md
+      - Reading: api/reading.md
+      - Export: api/export.md
