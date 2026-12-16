@@ -720,7 +720,7 @@ def test_export_keeps_the_mode_of_the_replaced_file_or_follows_the_umask(tmp_pat
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_export_never_changes_the_umask_of_the_process(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(export.os, "umask", lambda mask: calls.append(mask) or 0o022)
+    monkeypatch.setattr(os, "umask", lambda mask: calls.append(mask) or 0o022)
 
     export.export_result(_result([ROW]), tmp_path / "fresh.csv")
 

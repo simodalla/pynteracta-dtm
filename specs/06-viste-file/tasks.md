@@ -20,7 +20,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
 - Passi:
   1. Scrivere i test sul codice di oggi e vederli verdi, senza toccare il codice.
 
-### [ ] T02 – Parti comuni: scrittura atomica e motivo di BigQuery
+### [x] T02 – Parti comuni: scrittura atomica e motivo di BigQuery
 
 - Criteri: preparazione di 06-C04 e 06-C07
 - Dipende da: T01

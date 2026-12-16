@@ -37,6 +37,16 @@ def _reasons(exc: api_exceptions.GoogleAPICallError) -> list[dict[str, object]]:
     return [error for error in (exc.errors or []) if isinstance(error, dict)]
 
 
+def refusal_reason(exc: api_exceptions.GoogleAPICallError) -> str:
+    """Il primo motivo dato da BigQuery per una richiesta rifiutata, o il testo dell'eccezione.
+
+    Può citare un letterale del SQL: va solo a chi ha lanciato il comando, mai nei log.
+    """
+    reasons = _reasons(exc)
+    detail = str(reasons[0].get("message") or "") if reasons else ""
+    return detail or str(exc.message)
+
+
 @contextmanager
 def bigquery_errors(
     where: str,
@@ -88,6 +98,5 @@ def _translate(
     if isinstance(exc, api_exceptions.NotFound):
         return BigQueryError(not_found or f"BigQuery did not find the {where}")
     if report_reason and isinstance(exc, api_exceptions.BadRequest):
-        detail = str(reasons[0].get("message") or "") if reasons else ""
-        return BigQueryError(f"BigQuery refused the {where}: {detail or exc.message}")
+        return BigQueryError(f"BigQuery refused the {where}: {refusal_reason(exc)}")
     return BigQueryError(f"BigQuery did not respond for the {where} ({type(exc).__name__})")
