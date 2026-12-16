@@ -138,3 +138,15 @@ def test_same_outcome_from_python(config_path, tmp_path, capsys):
     assert result == content.InitResult(tmp_path / "content", tuple(ALL), ())
     assert content.to_json(result)["created"] == ALL
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.criterio("06-C01")
+def test_views_that_is_a_file_is_a_configuration_error(init, tmp_path):
+    (tmp_path / "views").write_text("ours", encoding="utf-8")
+
+    result = init(tmp_path)
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "views" in result.stderr
+    assert "not a directory" in result.stderr
+    assert (tmp_path / "views").read_text(encoding="utf-8") == "ours"

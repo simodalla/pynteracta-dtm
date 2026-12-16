@@ -9,12 +9,13 @@ import requests
 from bigquery_fakes import CUSTOM_DATASET, READ_DATASET, FakeObject, FakeQuery
 from google.api_core import exceptions as api_exceptions
 
-from pynteracta_dtm import _session_store, auth
+from pynteracta_dtm import _session_store, auth, views
 from pynteracta_dtm.cli._common import (
     EXIT_AUTH,
     EXIT_BIGQUERY,
     EXIT_CONFIG,
     EXIT_DIFFERENCES,
+    EXIT_GENERIC,
     EXIT_INVALID_VIEWS,
     EXIT_SUCCESS,
 )
@@ -205,3 +206,18 @@ def test_only_metadata_and_capped_dry_runs_reach_bigquery(repo, views_bigquery, 
     metadata = [c for c in views_bigquery.calls if c.method in {"list_tables", "get_table"}]
     assert metadata
     assert not any(READ_DATASET in str(call.target) for call in metadata)
+
+
+@pytest.mark.criterio("06-C12")
+@pytest.mark.parametrize("command", ["check", "diff"])
+def test_views_that_cannot_be_read_is_not_reported_as_a_write(repo, monkeypatch, command):
+    def denied(target):
+        raise PermissionError(13, "denied", str(target.directory))
+
+    monkeypatch.setattr(views, "_paths", denied)
+
+    result = repo.run(*COMMANDS[command])
+
+    assert result.exit_code == EXIT_GENERIC
+    assert result.stderr.startswith("Error: cannot read")
+    assert str(repo.views) in result.stderr

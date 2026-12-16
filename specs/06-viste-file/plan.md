@@ -149,6 +149,8 @@ per ogni file di views/:
   table_references                       → riferimenti al dataset personalizzato
 cicli tra i file                         → invalid, step local, con i nomi del ciclo
 list_tables(custom)
+get_table delle viste pubblicate senza file da cui le viste mostrate dipendono → le dipendenze si
+  seguono anche attraverso di loro; se il loro SQL non si analizza, un avviso
 da provare = viste nominate (o tutte) + i file da cui dipendono, anche tramite altri
 prova a secco di ogni file da provare ancora valido
 get_table delle viste pubblicate che hanno un file e da cui un'altra dipende → avvisi

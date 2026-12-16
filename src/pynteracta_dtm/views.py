@@ -202,6 +202,18 @@ class _Target:
 
 
 @dataclass(frozen=True, slots=True)
+class _Object:
+    """Un oggetto del dataset personalizzato: il nome come lo dà BigQuery e il tipo."""
+
+    raw_name: str
+    kind: str
+
+
+type _Objects = dict[str, _Object]
+"""Gli oggetti per nome, con le lettere accentate composte come nei nomi dei file."""
+
+
+@dataclass(frozen=True, slots=True)
 class _Published:
     """Una vista pubblicata: SQL senza intestazione, descrizione e dialetto."""
 
@@ -243,15 +255,29 @@ def _paths(target: _Target) -> dict[str, Path]:
     return {_composed(p.name.removesuffix(VIEW_SUFFIX)): p for p in sorted(files)}
 
 
-def _objects(client: Any, target: _Target) -> dict[str, str]:
-    """Gli oggetti del dataset personalizzato: tipo per nome, in ordine di nome."""
+def _objects(client: Any, target: _Target) -> _Objects:
+    """Gli oggetti del dataset personalizzato, in ordine di nome.
+
+    Se due nomi differiscono solo per la forma degli accenti, il secondo resta com'è.
+    """
     with bigquery_errors(target.place):
         items = list(client.list_tables(target.reference, retry=READ_RETRY, timeout=READ_TIMEOUT))
-    return dict(sorted((str(item.table_id), str(item.table_type)) for item in items))
+    objects: _Objects = {}
+    listed = [_Object(str(item.table_id), str(item.table_type)) for item in items]
+    # Prima i nomi già composti, che sono le chiavi.
+    for found in sorted(listed, key=lambda o: o.raw_name != _composed(o.raw_name)):
+        name = _composed(found.raw_name)
+        objects[found.raw_name if name in objects else name] = found
+    return dict(sorted(objects.items()))
 
 
-def _published(client: Any, target: _Target, name: str) -> _Published:
-    """Il SQL e la descrizione di una vista.
+def _standard(objects: _Objects) -> set[str]:
+    """I nomi delle viste, escluse le materializzate; possono essere in SQL legacy."""
+    return {name for name, found in objects.items() if found.kind == _VIEW}
+
+
+def _published(client: Any, target: _Target, name: str, objects: _Objects) -> _Published:
+    """Il SQL e la descrizione di una vista di ``objects``.
 
     Il dialetto si legge da qui e non dall'elenco: se l'elenco non lo riporta, la libreria lo dà
     per SQL legacy.
@@ -259,7 +285,9 @@ def _published(client: Any, target: _Target, name: str) -> _Published:
     where = f"view '{name}' in {target.place}"
     with bigquery_errors(where):
         table = client.get_table(
-            TableReference(target.reference, name), retry=READ_RETRY, timeout=READ_TIMEOUT
+            TableReference(target.reference, objects[name].raw_name),
+            retry=READ_RETRY,
+            timeout=READ_TIMEOUT,
         )
         return _Published(
             sql=published_sql(str(table.view_query or "")),
@@ -300,8 +328,11 @@ def _pull(
     if path is None:
         path = target.directory / f"{name}{VIEW_SUFFIX}"
         if _occupied(path):
-            # Su un disco che non distingue le maiuscole è il file di un'altra vista.
-            reason = "the name of another file differs only in letter case"
+            if path.is_dir() or (path.is_symlink() and not path.exists()):
+                reason = "its path is not a regular file"
+            else:
+                # Su un disco che non distingue le maiuscole è il file di un'altra vista.
+                reason = "the name of another file differs only in letter case"
             return PullResult(name, "different", reason)
         _write(path, view)
         return PullResult(name, "written")
@@ -352,13 +383,14 @@ def pull_views(
     client = auth.bigquery_client(resolved)
     try:
         objects = _objects(client, target)
-        if unknown := [name for name in wanted if objects.get(name) != _VIEW]:
+        standard = _standard(objects)
+        if unknown := [name for name in wanted if name not in standard]:
             raise UnknownViewError(unknown, _PUBLISHED)
         for name in [n for n in objects if not wanted or n in wanted]:
-            if objects[name] == _MATERIALIZED_VIEW:
+            if objects[name].kind == _MATERIALIZED_VIEW:
                 skipped[name] = "it is a materialized view"
-            elif objects[name] == _VIEW:
-                view = _published(client, target, name)
+            elif name in standard:
+                view = _published(client, target, name, objects)
                 if view.legacy:
                     skipped[name] = "it is written in legacy SQL"
                 else:
@@ -479,18 +511,44 @@ def _finish(
 
 
 def _unpublished(
-    client: Any, target: _Target, objects: dict[str, str], files: dict[str, ViewFile]
+    client: Any, target: _Target, objects: _Objects, files: dict[str, ViewFile]
 ) -> dict[str, str]:
     """L'avviso per ciascuno dei ``files`` che non è pubblicato così com'è."""
     notes: dict[str, str] = {}
     for name, file in files.items():
-        if objects.get(name) != _VIEW:
+        if name not in _standard(objects):
             notes[name] = f"it depends on '{name}', which is not published yet"
-        elif not same_text(file.sql, _published(client, target, name).sql):
+        elif not same_text(file.sql, _published(client, target, name, objects).sql):
             notes[name] = f"it depends on '{name}', whose file differs from the published view"
     return {
         name: f"{note}: the outcome may change after publication" for name, note in notes.items()
     }
+
+
+def _add_unmanaged(
+    client: Any,
+    target: _Target,
+    objects: _Objects,
+    graph: _Graph,
+    shown: list[str],
+) -> dict[str, str]:
+    """Aggiunge a ``graph``, che ha tutti i file, le viste senza file da cui ``shown`` dipendono.
+
+    Così una dipendenza si segue anche quando passa da una di loro. Restituisce l'avviso per
+    quelle di cui non si possono ricavare le dipendenze.
+    """
+    notes: dict[str, str] = {}
+    known = set(graph) | _standard(objects)
+    while pending := sorted(set().union(*(_reachable(graph, name) for name in shown)) - set(graph)):
+        for name in pending:
+            view = _published(client, target, name, objects)
+            graph[name] = set()
+            try:
+                if not view.legacy:
+                    graph[name] = _references(target, view.sql) & known
+            except QueryRejectedError:
+                notes[name] = f"the dependencies of '{name}' could not be read from its SQL"
+    return notes
 
 
 def _check_files(resolved: ResolvedProfile, target: _Target, wanted: list[str]) -> list[ViewCheck]:
@@ -506,8 +564,9 @@ def _check_files(resolved: ResolvedProfile, target: _Target, wanted: list[str]) 
     client = auth.bigquery_client(resolved)
     try:
         objects = _objects(client, target)
-        known = set(paths) | {name for name, kind in objects.items() if kind == _VIEW}
-        graph = {name: found & known for name, found in references.items()}
+        known = set(paths) | _standard(objects)
+        graph = {name: references.get(name, set()) & known for name in paths}
+        unread = _add_unmanaged(client, target, objects, graph, shown)
         upstream = {name: _reachable(graph, name) for name in shown}
         needed = set(shown).union(*upstream.values())
         for name, file in files.items():
@@ -520,6 +579,7 @@ def _check_files(resolved: ResolvedProfile, target: _Target, wanted: list[str]) 
         notes = _unpublished(
             client, target, objects, {n: file for n, file in files.items() if n in cited}
         )
+        notes |= unread
     finally:
         client.close()
     warnings = {
@@ -539,7 +599,7 @@ def _check_published(
     client = auth.bigquery_client(resolved)
     try:
         objects = _objects(client, target)
-        standard = {name for name, kind in objects.items() if kind == _VIEW}
+        standard = _standard(objects)
         if unknown := [name for name in wanted if name not in standard]:
             raise UnknownViewError(unknown, _PUBLISHED)
         # Prima i metadati delle viste chieste e di quelle da cui dipendono, poi le prove.
@@ -547,7 +607,7 @@ def _check_published(
         while pending:
             found: set[str] = set()
             for name in pending:
-                view = _published(client, target, name)
+                view = _published(client, target, name, objects)
                 graph[name] = set()
                 if view.legacy:
                     legacy.add(name)
@@ -563,7 +623,9 @@ def _check_published(
         q = _sql.quote_identifier
         dataset = f"{q(target.project)}.{q(target.dataset)}"
         checked = {
-            name: _dry_run(client, target, name, f"SELECT * FROM {dataset}.{q(name)}")
+            name: _dry_run(
+                client, target, name, f"SELECT * FROM {dataset}.{q(objects[name].raw_name)}"
+            )
             for name in sorted(set(graph) - legacy)
         }
     finally:
@@ -676,9 +738,9 @@ def diff_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[Vie
     try:
         objects = _objects(client, target)
         published = {
-            name: _published(client, target, name)
-            for name, kind in objects.items()
-            if kind == _VIEW and (not wanted or name in wanted)
+            name: _published(client, target, name, objects)
+            for name in _standard(objects)
+            if not wanted or name in wanted
         }
     finally:
         client.close()
@@ -692,7 +754,7 @@ def diff_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[Vie
         if name in unmanaged:
             results.append(ViewDiff(name, "unmanaged"))
         elif view is None and name in objects:
-            reason = f"the published object with this name is a {objects[name]}"
+            reason = f"the published object with this name is a {objects[name].kind}"
             results.append(ViewDiff(name, "conflict", reason=reason))
         elif view is not None and view.legacy:
             reason = "the published view is written in legacy SQL"

@@ -165,8 +165,11 @@ def read_errors(state: CliState) -> Generator[None]:
 
 
 @contextmanager
-def view_errors(state: CliState) -> Generator[None]:
-    """Come :func:`auth_errors`, più i nomi di vista sconosciuti (2) e i file non scritti (1)."""
+def view_errors(state: CliState, *, action: str = "write") -> Generator[None]:
+    """Come :func:`auth_errors`, più i nomi di vista sconosciuti (2) e gli errori sui file (1).
+
+    ``action`` dice nel messaggio che cosa fa il comando con i file: ``write`` o ``read``.
+    """
     try:
         with auth_errors(state):
             yield
@@ -174,7 +177,7 @@ def view_errors(state: CliState) -> Generator[None]:
         raise fail(str(exc), EXIT_USAGE) from None
     except OSError as exc:
         name = exc.filename or "the content repository"
-        raise fail(f"cannot write '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
+        raise fail(f"cannot {action} '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
 def print_json(data: Any) -> None:

@@ -290,3 +290,20 @@ def test_cli_pull_that_cannot_write(published, content_repo, monkeypatch):
     assert "example_a.sql" in result.stderr
     assert "PermissionError" in result.stderr
     assert result.stdout == ""
+
+
+@pytest.mark.criterio("06-C04")
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("kind", ["directory", "link"])
+def test_a_path_that_is_not_a_file_has_its_own_reason(published, content_repo, kind, force):
+    path = content_repo.views / "example_a.sql"
+    path.parent.mkdir()
+    if kind == "directory":
+        path.mkdir()
+    else:
+        path.symlink_to(content_repo.path / "missing")
+
+    (result,) = views.pull_views(content_repo.profile(), ["example_a"], force=force)
+
+    assert (result.outcome, result.reason) == ("different", "its path is not a regular file")
+    assert path.is_dir() or path.is_symlink()

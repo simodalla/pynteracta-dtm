@@ -136,7 +136,8 @@ run because of the cap.
 
 The references to other views of the custom dataset are listed in `depends_on`.
 
-- `affected_by` lists the invalid views that a view depends on, directly or through others.
+- `affected_by` lists the invalid views that a view depends on, directly or through others,
+  including published views that have no file.
 - The dry run only sees what is published. If a view uses another one whose file differs from the
   published view, or that is not published yet, a warning says that the outcome may change after
   publication.

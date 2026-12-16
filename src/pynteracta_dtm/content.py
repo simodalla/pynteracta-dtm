@@ -109,7 +109,7 @@ def init_content(resolved: ResolvedProfile) -> InitResult:
         resolved: il profilo risolto; serve solo ``content_dir``.
 
     Raises:
-        ConfigurationError: manca ``content_dir``, o non è una cartella.
+        ConfigurationError: manca ``content_dir``, o quella o ``views`` non è una cartella.
         OSError: una cartella o un file non si può creare.
     """
     directory: Path = resolved.require("content_dir")
@@ -122,6 +122,10 @@ def init_content(resolved: ResolvedProfile) -> InitResult:
         (directory / VIEWS_DIR).mkdir()
         created.append(f"{VIEWS_DIR}/")
     except FileExistsError:
+        if not (directory / VIEWS_DIR).is_dir():
+            raise ConfigurationError(
+                f"'{directory / VIEWS_DIR}' in content_dir is not a directory"
+            ) from None
         skipped.append(f"{VIEWS_DIR}/")
     for name, resource in _INIT_FILES.items():
         try:

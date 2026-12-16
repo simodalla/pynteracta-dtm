@@ -205,3 +205,76 @@ def test_header_in_the_published_sql_does_not_hide_dependencies(views_bigquery, 
     results = by_name(views.check_views(content_repo.profile(), published=True))
 
     assert results["example_a"].depends_on == ("example_b",)
+
+
+# --- Attraverso viste pubblicate senza file --------------------------------------------------
+
+
+@pytest.mark.criterio("06-C09")
+@pytest.mark.parametrize("names", [(), ("example_a",)], ids=["all", "named"])
+def test_dependencies_go_through_published_views_without_a_file(
+    views_bigquery, content_repo, names
+):
+    content_repo.write("example_a", f"SELECT 1 FROM {CUSTOM_DATASET}.unmanaged_1")
+    publish(views_bigquery, "unmanaged_1", f"SELECT 1 FROM {CUSTOM_DATASET}.unmanaged_2")
+    publish(views_bigquery, "unmanaged_2", f"SELECT 1 FROM {CUSTOM_DATASET}.example_c")
+    publish(views_bigquery, "example_c", "SELECT 1")
+    content_repo.write("example_c", "DROP TABLE x")
+
+    result = by_name(views.check_views(content_repo.profile(), names))["example_a"]
+
+    assert (result.outcome, result.depends_on) == ("valid", ("unmanaged_1",))
+    assert result.affected_by == ("example_c",)
+
+    content_repo.write("example_c", "SELECT 2")
+
+    result = by_name(views.check_views(content_repo.profile(), names))["example_a"]
+
+    assert result.affected_by == ()
+    (warning,) = result.warnings
+    assert "'example_c'" in warning
+    assert "differs" in warning
+
+
+@pytest.mark.criterio("06-C09")
+def test_published_views_that_depend_on_each_other_do_not_loop(views_bigquery, content_repo):
+    content_repo.write("example_a", link("unmanaged_1"))
+    publish(views_bigquery, "unmanaged_1", link("unmanaged_2"))
+    publish(views_bigquery, "unmanaged_2", link("unmanaged_1", "example_a"))
+    publish(views_bigquery, "example_a", link("unmanaged_1"))
+
+    (result,) = views.check_views(content_repo.profile())
+
+    assert (result.outcome, result.affected_by, result.warnings) == ("valid", (), ())
+
+
+@pytest.mark.criterio("06-C09")
+def test_unmanaged_view_that_cannot_be_parsed_gives_a_warning(views_bigquery, content_repo):
+    content_repo.write("example_a", link("unmanaged_1"))
+    publish(views_bigquery, "unmanaged_1", "SELECT FROM WHERE (")
+
+    (result,) = views.check_views(content_repo.profile())
+
+    assert result.outcome == "valid"
+    (warning,) = result.warnings
+    assert "'unmanaged_1'" in warning
+    assert "dependencies" in warning
+
+
+@pytest.mark.criterio("06-C09")
+def test_a_chain_through_files_and_published_views_is_followed_to_the_end(
+    views_bigquery, content_repo
+):
+    """File → vista senza file → file → file non valido, con la sola prima vista nominata."""
+    content_repo.write("example_a", link("unmanaged_1"))
+    publish(views_bigquery, "unmanaged_1", link("example_c"))
+    content_repo.write("example_c", link("example_d"))
+    content_repo.write("example_d", "DROP TABLE x")
+    content_repo.write("example_other", link("unmanaged_2"))
+    publish(views_bigquery, "unmanaged_2", "SELECT 1")
+
+    (result,) = views.check_views(content_repo.profile(), ["example_a"])
+
+    assert result.affected_by == ("example_d",)
+    # Ciò che le viste nominate non usano non si legge nemmeno.
+    assert not any("unmanaged_2" in str(call.target) for call in views_bigquery.calls)

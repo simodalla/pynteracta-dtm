@@ -96,7 +96,7 @@ def check_command(
     Exits with 7 if at least one view is not valid.
     """
     state = get_state(ctx)
-    with view_errors(state):
+    with view_errors(state, action="read"):
         results = views.check_views(state.resolve(), names or (), published=published)
     for result in results:
         for warning in result.warnings:
@@ -134,7 +134,7 @@ def diff_command(
     Differences go from the published view (-) to the file (+).
     """
     state = get_state(ctx)
-    with view_errors(state):
+    with view_errors(state, action="read"):
         results = views.diff_views(state.resolve(), names or ())
     if state.output is OutputFormat.JSON:
         print_json([views.to_json(result) for result in results])

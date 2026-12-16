@@ -55,13 +55,16 @@ def _statement_name(statement: exp.Expr) -> str:
 
 
 def _parse(sql: str) -> list[exp.Expr]:
-    """Le istruzioni di ``sql``, senza quelle vuote; ``QueryRejectedError`` se non si analizza."""
+    """Le istruzioni di ``sql``, senza quelle vuote; ``QueryRejectedError`` se non si analizza.
+
+    Un commento dopo il punto e virgola finale per ``sqlglot`` è un'istruzione: qui non conta.
+    """
     try:
         with _silenced():
             parsed = sqlglot.parse(sql, read=_DIALECT)
     except SqlglotError:
         raise QueryRejectedError("the SQL cannot be parsed as a BigQuery read") from None
-    return [statement for statement in parsed if statement is not None]
+    return [s for s in parsed if s is not None and not isinstance(s, exp.Semicolon)]
 
 
 def check_read_only(sql: str) -> None:
@@ -119,13 +122,14 @@ def table_references(sql: str) -> frozenset[TableRef]:
 
 
 def strip_final_semicolon(sql: str) -> str:
-    """``sql`` senza il punto e virgola che lo chiude e ciò che lo segue, se sono solo spazi.
+    """``sql`` senza il punto e virgola che lo chiude e gli spazi in coda.
 
-    Un punto e virgola in un letterale o in un commento resta. Un testo che non si divide in
-    simboli resta com'è: lo rifiuterà il controllo locale.
+    I commenti dopo il punto e virgola restano. Un punto e virgola in un letterale o in un
+    commento non conta. Un testo che non si divide in simboli resta com'è: lo rifiuterà il
+    controllo locale.
     """
     text = sql.rstrip()
-    if not text.endswith(";"):
+    if ";" not in text:
         return sql
     try:
         with _silenced():
@@ -133,9 +137,9 @@ def strip_final_semicolon(sql: str) -> str:
     except SqlglotError:
         return sql
     last = tokens[-1] if tokens else None
-    if last is None or last.token_type != TokenType.SEMICOLON or last.end != len(text) - 1:
+    if last is None or last.token_type != TokenType.SEMICOLON:
         return sql
-    return text[:-1]
+    return text[: last.end] + text[last.end + 1 :]
 
 
 def quote_identifier(name: str) -> str:
