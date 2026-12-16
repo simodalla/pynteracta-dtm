@@ -55,7 +55,9 @@ Da confermare.
 
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
 02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
-spec 04, e RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, e RF-015…RF-018, RF-023d e
+RF-024, confermati con la spec 06; di RF-020 è confermata la parte usata da `views check`. Uno per
+funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -173,20 +175,43 @@ spec 04, e RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05. Uno per 
 ### Viste come file
 
 - RF-015. Repository dei contenuti: una cartella, indicata dal profilo o da un'opzione, con i
-  file SQL delle viste (uno per vista, con la sola interrogazione), le dichiarazioni di tabelle
-  ed esportazioni (RF-021, RF-022) e le convenzioni dell'ente. Un comando prepara una cartella
-  nuova con la struttura e una guida di partenza per l'agente (RF-024).
-- RF-016. `views pull`: importa nei file le viste che esistono già nel dataset personalizzato.
+  file SQL delle viste (uno per vista), le dichiarazioni di tabelle ed esportazioni (RF-021,
+  RF-022) e le convenzioni dell'ente. Le viste stanno in `views/`, senza sottocartelle: il nome del
+  file senza `.sql` è quello della vista, e sono ammessi tutti i nomi che BigQuery ammette. Il file
+  ha un'intestazione facoltativa, un commento `/* pynteracta-dtm … */` in testa con TOML e la sola
+  chiave `description`, e poi l'interrogazione, una sola lettura con i riferimenti qualificati
+  almeno con il dataset. Due testi sono uguali a meno di a capo, spazi a fine riga e righe vuote in
+  testa e in coda; un'intestazione rimasta nel SQL pubblicato non conta come SQL. Il comando
+  `content init` prepara una cartella nuova con `views/`, la traccia `AGENTS.md` per le convenzioni
+  dell'ente (RF-024) e un `CLAUDE.md` che la richiama; non sovrascrive mai ciò che esiste (spec
+  06).
+- RF-016. `views pull`: importa nei file le viste che esistono già nel dataset personalizzato,
+  tutte o quelle nominate. Solo viste standard in SQL standard: le materializzate e quelle in SQL
+  legacy si saltano con un avviso. Un file diverso dal pubblicato non si tocca, salvo `--force`. Gli
+  esiti sono scritta, invariata, diversa, sostituita e saltata; un nome che non è una vista
+  standard pubblicata dà 2 senza scrivere file (spec 06).
 - RF-017. `views check`: prova a secco ogni vista del repository, senza costi, e dice quali non
-  sono più valide e perché. Serve soprattutto dopo la ricostruzione notturna del datamart, quando
-  una colonna può aver cambiato nome.
-- RF-018. `views diff`: confronta i file con ciò che è pubblicato; segnala le viste modificate a
-  mano, quelle mancanti e quelle non gestite dallo strumento.
+  sono valide e perché. Ogni file passa dal controllo locale (nome, intestazione, una sola lettura,
+  nessun ciclo di dipendenze) e poi dalla prova a secco, senza dataset predefinito e con il tetto
+  ai byte; una stima oltre il tetto è segnalata ma non rende la vista non valida. Con `--published`
+  prova invece le viste pubblicate: serve soprattutto dopo la ricostruzione notturna del datamart,
+  quando una colonna può aver cambiato nome. Con almeno una vista non valida esce con 7 (RF-023d)
+  (spec 06).
+- RF-018. `views diff`: confronta i file con ciò che è pubblicato, SQL e descrizione, e mostra le
+  differenze riga per riga. Gli esiti sono uguale, diversa, solo nel file, non gestita (pubblicata
+  senza file) e conflitto (il nome è di un oggetto che non è una vista standard, o il file non è
+  valido). Esce con 0; con `--exit-code` esce con 8 se qualcosa non è uguale (RF-023d). Riconoscere
+  se è stata modificata a mano la vista pubblicata arriva con il contrassegno di `views deploy`
+  (RF-019) (spec 06).
 - RF-019. `views deploy`: pubblica nel dataset personalizzato, nell'ordine delle dipendenze
   (RF-020). Mostra la differenza e chiede conferma; un'opzione esplicita la salta. Contrassegna
   ciò che pubblica, così da riconoscerlo in seguito (RNF-004).
 - RF-020. Dipendenze tra viste: lo strumento le ricava e le usa per ordinare la pubblicazione e
-  per dire quali viste sono toccate da una vista non più valida.
+  per dire quali viste sono toccate da una vista non più valida. Si ricavano dal SQL: sono i
+  riferimenti ad altre viste del dataset personalizzato, con o senza progetto. `views check` dice
+  quali viste sono toccate da una non valida, anche tramite altre, avvisa quando una dipendenza non
+  è pubblicata così come nel file e dà per non valide le viste in un ciclo (spec 06). L'ordine di
+  pubblicazione arriva con `views deploy`.
 
 ### Tabelle ed esportazioni dichiarate
 
@@ -207,6 +232,8 @@ spec 04, e RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05. Uno per 
 - RF-023c. Codice di uscita 6, query rifiutata per costo: la stima della prova a secco supera il
   tetto ai byte, o BigQuery ferma il job per il tetto. I codici successivi di RF-023 non
   riusano 0–6 (spec 05).
+- RF-023d. Codici di uscita delle viste: 7 viste non valide (`views check`); 8 differenze trovate da
+  `views diff --exit-code`. I codici successivi di RF-023 non riusano 0–8 (spec 06).
 - RF-025. Log della CLI sullo standard error, livello predefinito `WARNING`, con opzione globale
   `--log-level` e variabile `PYNTERACTA_DTM_LOG_LEVEL`; lo standard output resta per i dati
   (spec 03).
@@ -215,7 +242,10 @@ spec 04, e RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05. Uno per 
 
 - RF-024. Guida per l'agente: una parte generica distribuita con il pacchetto, che descrive i
   comandi e il giro "esplora, scrivi il file, verifica, pubblica"; e una parte dell'ente nel
-  repository dei contenuti, con le sue convenzioni, creata come traccia da RF-015.
+  repository dei contenuti, con le sue convenzioni, creata come traccia da RF-015. La parte
+  generica la stampa `pynteracta-dtm guide`, in inglese, senza profilo né rete, ed è quella della
+  versione installata; la parte dell'ente è l'`AGENTS.md` del repository. Finché non c'è
+  `views deploy` la guida dice che la pubblicazione la fa una persona (spec 06).
 
 ### Ordine di realizzazione previsto
 
@@ -379,3 +409,9 @@ Da chiudere prima o durante le prime spec.
 - 2026-12-14: ADR 0001. Per `hidden_columns` e `max_rows` variabile e opzione possono solo
   stringere il limite del file (unione e minimo), in deroga alla precedenza di RF-001; precisati
   RF-001 e RNF-008.
+- 2026-12-16: spec 06 (viste come file). Confermati RF-015…RF-018 e RF-024 e precisati con il
+  formato dei file (intestazione facoltativa in TOML con la sola descrizione, al posto di "la sola
+  interrogazione"), la regola dei testi uguali, i comandi `content init`, `views pull`,
+  `views check` (anche `--published`), `views diff` e `guide`; precisato RF-020 per le dipendenze
+  usate da `views check`; aggiunto e confermato RF-023d (codici di uscita 7 e 8). Pubblicazione,
+  contrassegno e ordine (RF-019, resto di RF-020) restano alla spec di `views deploy`.

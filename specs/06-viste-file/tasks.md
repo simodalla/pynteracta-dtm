@@ -251,7 +251,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   precisato prima di T19. Nell'esito non riportare nomi o valori reali.
 - Esito: da compilare
 
-### [ ] T19 – Chiusura: PRD e documenti
+### [x] T19 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T15, T17; se T18 è stato fatto, dal suo esito
