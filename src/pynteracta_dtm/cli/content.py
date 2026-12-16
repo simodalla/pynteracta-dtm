@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Comandi ``content``: il repository dei contenuti (spec 06)."""
+"""Comandi ``content`` e ``guide``: repository dei contenuti e guida per gli agenti (spec 06)."""
 
 from __future__ import annotations
 
 import typer
 
-from pynteracta_dtm import content
+from pynteracta_dtm import __version__, content
 from pynteracta_dtm.cli._common import OutputFormat, get_state, print_json, view_errors
 
 app = typer.Typer(
@@ -37,3 +37,17 @@ def init_command(ctx: typer.Context) -> None:
         typer.echo(f"Created {name}")
     for name in result.skipped:
         typer.echo(f"Skipped {name} (already exists)")
+
+
+def guide(ctx: typer.Context) -> None:
+    """Print the guide for coding agents: commands, view files, limits and exit codes."""
+    text = content.guide_text()
+    if get_state(ctx).output is OutputFormat.JSON:
+        print_json({"version": __version__, "guide": text})
+        return
+    typer.echo(text, nl=False)
+
+
+def register(root: typer.Typer) -> None:
+    """Registra ``guide`` sull'app radice."""
+    root.command("guide")(guide)

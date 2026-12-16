@@ -32,6 +32,7 @@ __all__ = [
     "VIEWS_DIR",
     "InitResult",
     "ViewFile",
+    "guide_text",
     "init_content",
     "is_view_name",
     "published_sql",
@@ -87,6 +88,15 @@ def to_json(result: InitResult) -> dict[str, Any]:
 def _resource(name: str) -> str:
     """Il testo di un file distribuito con il pacchetto."""
     return (resources.files("pynteracta_dtm") / "resources" / name).read_text(encoding="utf-8")
+
+
+def guide_text() -> str:
+    """La guida per gli agenti distribuita con il pacchetto, in Markdown e in inglese.
+
+    Descrive i comandi, il formato dei file e i limiti. Le convenzioni dell'ente non ci sono:
+    stanno nell'``AGENTS.md`` del repository dei contenuti.
+    """
+    return _resource("guide.md")
 
 
 def init_content(resolved: ResolvedProfile) -> InitResult:

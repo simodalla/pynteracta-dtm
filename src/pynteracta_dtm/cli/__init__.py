@@ -51,6 +51,7 @@ app.add_typer(_config_cli.app, name="config")
 app.add_typer(_content_cli.app, name="content")
 app.add_typer(_views_cli.app, name="views")
 _reading_cli.register(app)
+_content_cli.register(app)
 
 _PROFILE_PANEL = "Profile overrides"
 LOG_LEVEL_ENV = "PYNTERACTA_DTM_LOG_LEVEL"

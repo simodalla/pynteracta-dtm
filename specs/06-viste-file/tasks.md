@@ -193,7 +193,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Aggiungere `EXIT_INVALID_VIEWS = 7` ed `EXIT_DIFFERENCES = 8` a `_common.py`.
   3. Aggiungere `check` e `diff` a `cli/views.py`.
 
-### [ ] T14 – Guida per l'agente e comando `guide`
+### [x] T14 – Guida per l'agente e comando `guide`
 
 - Criteri: 06-C02, 06-C16 (guida)
 - Dipende da: T13 (la guida cita solo comandi che esistono)
