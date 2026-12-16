@@ -5,6 +5,8 @@ Tutte derivano da :class:`DtmError`, così chi usa la libreria può catturare co
 clausola ogni errore che viene da ``pynteracta-dtm``.
 """
 
+from collections.abc import Iterable
+
 __all__ = [
     "AuthenticationError",
     "BigQueryError",
@@ -14,6 +16,8 @@ __all__ = [
     "ExportFormatError",
     "PreviewError",
     "QueryRejectedError",
+    "UnknownViewError",
+    "ViewFileError",
     "ViewNameError",
 ]
 
@@ -106,3 +110,35 @@ class ExportFormatError(DtmError, ValueError):
 
     Riconosciuto prima di ogni richiesta di rete. La CLI la traduce nel codice di uscita 2.
     """
+
+
+class ViewFileError(DtmError, ValueError):
+    """Un file del repository dei contenuti non è un file di vista valido.
+
+    Il nome non può essere quello di una vista, il testo non è UTF-8 o l'intestazione è
+    sbagliata. Il controllo delle viste la riporta come esito, non come errore.
+
+    Attributes:
+        name: il nome del file senza estensione.
+        reason: il motivo, senza il contenuto del file.
+    """
+
+    def __init__(self, name: str, reason: str) -> None:
+        super().__init__(f"'{name}' is not a valid view file: {reason}")
+        self.name = name
+        self.reason = reason
+
+
+class UnknownViewError(DtmError, ValueError):
+    """Un nome dato non corrisponde a un file di vista o a una vista pubblicata.
+
+    Riconosciuto prima di scrivere file e di ogni prova a secco. È un errore d'uso: la CLI lo
+    traduce nel codice di uscita 2.
+
+    Attributes:
+        names: i nomi non trovati.
+    """
+
+    def __init__(self, names: Iterable[str], what: str) -> None:
+        self.names = tuple(names)
+        super().__init__(f"no {what} named {', '.join(repr(name) for name in self.names)}")

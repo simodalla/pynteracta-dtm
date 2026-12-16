@@ -28,6 +28,7 @@ import pytest
 import respx
 from pynteracta import keychain as pynteracta_keychain
 from pynteracta.keychain import Keychain
+from typer.testing import CliRunner
 
 from pynteracta_dtm.config import ResolvedProfile, resolve_profile
 
@@ -247,6 +248,69 @@ def reading_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQ
 
     monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
     return client
+
+
+@pytest.fixture
+def views_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto delle viste (spec 06): metadati e prove a secco, nient'altro.
+
+    Il dataset personalizzato esiste ed è vuoto.
+    """
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(dry_runs_only=True)
+    client.datasets[bigquery_fakes.CUSTOM_DATASET] = {}
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
+@dataclass
+class ContentRepo:
+    """Un repository dei contenuti temporaneo, con il profilo che lo indica (spec 06)."""
+
+    path: Path
+    config: Path
+
+    @property
+    def views(self) -> Path:
+        return self.path / "views"
+
+    def profile(self, **overrides: object) -> ResolvedProfile:
+        return resolve_profile(config_file=self.config, overrides=overrides)
+
+    def write(self, name: str, text: str) -> Path:
+        """Scrive ``views/<name>.sql`` con ``text``, byte per byte."""
+        self.views.mkdir(exist_ok=True)
+        path = self.views / f"{name}.sql"
+        path.write_bytes(text.encode())
+        return path
+
+    def files(self) -> list[str]:
+        return sorted(path.name for path in self.views.iterdir()) if self.views.exists() else []
+
+    def run(self, *args: str, output: str = "table") -> Any:
+        """Lancia la CLI con il profilo del repository."""
+        from pynteracta_dtm.cli import app  # noqa: PLC0415
+
+        options = ["--config-file", str(self.config), "--output", output]
+        return CliRunner().invoke(app, [*options, *args])
+
+
+@pytest.fixture
+def content_repo(catalog_config: Path, tmp_path: Path) -> ContentRepo:
+    """Un repository vuoto, senza ``views/``, indicato dal profilo ``example``."""
+    path = tmp_path / "content"
+    path.mkdir()
+    text = catalog_config.read_text(encoding="utf-8").replace(
+        "[profiles.example]\n", f"[profiles.example]\ncontent_dir = '{path}'\n", 1
+    )
+    catalog_config.write_text(text, encoding="utf-8")
+    return ContentRepo(path, catalog_config)
 
 
 @pytest.fixture

@@ -33,6 +33,7 @@ from pynteracta_dtm.exceptions import (
     ExportFormatError,
     PreviewError,
     QueryRejectedError,
+    UnknownViewError,
 )
 
 EXIT_SUCCESS = 0
@@ -42,6 +43,8 @@ EXIT_CONFIG = 3
 EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
 EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
 EXIT_COST = 6  # query rifiutata per costo: stima o job oltre il tetto ai byte
+EXIT_INVALID_VIEWS = 7  # `views check`: almeno una vista non è valida
+EXIT_DIFFERENCES = 8  # `views diff --exit-code`: almeno una vista non è uguale
 
 
 class LogLevel(StrEnum):
@@ -159,6 +162,22 @@ def read_errors(state: CliState) -> Generator[None]:
             yield
     except (QueryRejectedError, PreviewError, ExportFormatError) as exc:
         raise fail(str(exc), EXIT_USAGE) from None
+
+
+@contextmanager
+def view_errors(state: CliState, *, action: str = "write") -> Generator[None]:
+    """Come :func:`auth_errors`, più i nomi di vista sconosciuti (2) e gli errori sui file (1).
+
+    ``action`` dice nel messaggio che cosa fa il comando con i file: ``write`` o ``read``.
+    """
+    try:
+        with auth_errors(state):
+            yield
+    except UnknownViewError as exc:
+        raise fail(str(exc), EXIT_USAGE) from None
+    except OSError as exc:
+        name = exc.filename or "the content repository"
+        raise fail(f"cannot {action} '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
 def print_json(data: Any) -> None:

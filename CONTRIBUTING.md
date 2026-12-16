@@ -103,6 +103,7 @@ missing:
 | `DTM_IT_COMMUNITY_VIEW` | optional: a per-community view of the read dataset, for the catalog field map |
 | `DTM_IT_PREVIEW_TABLE` | optional: a table of the read dataset, for the preview test |
 | `DTM_IT_PREVIEW_VIEW` | optional: a view of the read dataset, for the preview test |
+| `DTM_IT_CUSTOM_DATASET` | optional: custom dataset of that profile, for the views test; it is only read |
 
 Open the session first, then run the tests:
 
@@ -117,9 +118,10 @@ DTM_IT_PROFILE=<name> DTM_IT_PROJECT=<project> DTM_IT_READ_DATASET=<dataset> \
 
 The tests only read: they renew the session, look up the read dataset, read the catalog
 metadata, run small read-only queries (a dry run first, always under the bytes billed cap) and
-preview a few rows; the export test writes only to a temporary folder. Never commit identifiers, credentials or data of a real organisation, in tests,
-examples or documentation.
-Example values must be fake and recognisable as such.
+preview a few rows; the views test reads the metadata of the custom dataset and only makes dry runs.
+The export and views tests write only to a temporary folder. Never commit identifiers, credentials
+or data of a real organisation, in tests, examples or documentation. Example values must be fake
+and recognisable as such.
 
 ## Building the package
 

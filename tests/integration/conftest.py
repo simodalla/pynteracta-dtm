@@ -18,6 +18,8 @@ Variabili d'ambiente (senza, i test saltano). Non hanno il prefisso ``PYNTERACTA
   lettura, per la mappa dei campi.
 - ``DTM_IT_PREVIEW_TABLE`` e ``DTM_IT_PREVIEW_VIEW`` (facoltative, spec 05): una tabella e una
   vista del dataset di lettura, per l'anteprima.
+- ``DTM_IT_CUSTOM_DATASET`` (facoltativa, spec 06): il dataset personalizzato, per le viste come
+  file. Anche lì si legge soltanto.
 
 I test ricostruiscono il profilo in un file di configurazione temporaneo, perché la
 configurazione di chi li lancia è isolata; la sessione invece si legge dal portachiavi reale.

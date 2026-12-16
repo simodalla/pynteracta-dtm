@@ -34,8 +34,12 @@ OAuth client, `auth status` and `auth logout` check and close the session; see
 Interacta fields; see [catalog](catalog.md). The `query` command runs read-only SQL queries under
 the cap on the bytes billed, `preview` shows a few rows of a table or view without the columns the
 profile hides, and both export rows to CSV, JSON, YAML (extra `[yaml]`) or Parquet (extra
-`[parquet]`, or `[export]` for both); see [reading](reading.md). From Python, the library gives an
-authenticated BigQuery client and the same catalog, query and export functions. The features
+`[parquet]`, or `[export]` for both); see [reading](reading.md). Custom views can be kept as SQL
+files: `content init` prepares the directory, `views pull` imports the published views,
+`views check` checks at no cost that they work, `views diff` compares the files with what is
+published, and `guide` prints a guide for coding agents; see [views](views.md). Publishing a view
+from its file is not available yet. From Python, the library gives an authenticated BigQuery client
+and the same catalog, query, export and view functions. The features
 listed above arrive one at a time; this page is updated as they land.
 
 ## Next steps
@@ -45,5 +49,6 @@ listed above arrive one at a time; this page is updated as they land.
 - [Authentication](authentication.md): sign in with `pynteracta-dtm auth login`.
 - [Catalog](catalog.md): browse the tables, views and fields of the datamart.
 - [Reading](reading.md): query, preview and export the data.
+- [Views](views.md): keep the custom views as SQL files, check and compare them.
 - [Source code](https://github.com/simodalla/pynteracta-dtm): issues and contributions are
   welcome; see `CONTRIBUTING.md` in the repository.

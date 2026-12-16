@@ -1,0 +1,148 @@
+# Working on datamart views with pynteracta-dtm
+
+This guide is for coding agents, and for the people who work with them. It explains how to explore
+an Interacta BigQuery datamart and how to write custom views as SQL files with the
+`pynteracta-dtm` command.
+
+The conventions of your organisation (view names, datasets and objects to use, columns not to
+expose) are in the `AGENTS.md` file of the content repository. Read it before you write a view;
+when it is stricter than this guide, follow it.
+
+## What you work with
+
+- The **read dataset** holds the datamart. It is read-only.
+- The **custom dataset** holds the views of your organisation.
+- The **content repository** is a directory, usually under version control, that keeps those views
+  as files in `views/`. The profile names it with `content_dir`.
+
+The commands below never write to BigQuery. They need a profile and an open Google session: if a
+command exits with 3 or 4, ask the person you work with to fix the profile or to run
+`pynteracta-dtm auth login`. Do not try to log in yourself.
+
+Add `--output json` right after `pynteracta-dtm` to get JSON on standard output. Warnings and logs
+go to standard error.
+
+## Workflow
+
+1. Explore the catalog and find the objects and columns you need.
+2. Write or change a file in `views/`.
+3. Run `views check` until every view is valid.
+4. Run `views diff` and read what would change.
+5. Stop there and report. Publishing a view is done by a person, not by this tool.
+
+## Explore
+
+```bash
+pynteracta-dtm --output json catalog list
+pynteracta-dtm --output json catalog schema EXAMPLE_TASKS
+pynteracta-dtm --output json catalog fields DATAMART_COMM1234_POST_M
+```
+
+- `catalog list` lists the tables and views of the two datasets.
+- `catalog schema` shows the columns of one of them; add `--dataset custom` for a custom view.
+- `catalog fields` maps the columns of a community view to the Interacta fields.
+
+Prefer the catalog to the data: it costs nothing and shows no rows. When you need to see values:
+
+```bash
+pynteracta-dtm preview EXAMPLE_TASKS --max-rows 3
+pynteracta-dtm query --dry-run "SELECT task_id FROM example_read.EXAMPLE_TASKS"
+pynteracta-dtm query "SELECT status, COUNT(*) AS n FROM example_read.EXAMPLE_TASKS GROUP BY status"
+```
+
+- `preview` shows a few rows of a table or view.
+- `query` runs a single read. `query --dry-run` only estimates its bytes.
+
+Rows can contain personal data, and what a command prints reaches you. Read as few rows and columns
+as you can, and prefer counts to single rows.
+
+## Limits
+
+The profile sets these limits. Options and environment variables can make `max_rows` and
+`hidden_columns` stricter, never looser. Do not change the profile to get around a limit: ask.
+
+- `max_rows`: the most rows shown on screen by `query` and `preview`.
+- `hidden_columns`: columns that `preview` never reads or shows. Do not select them with `query`,
+  and do not put them in a view, unless you are asked to.
+- `max_bytes_billed`: the most bytes a query can bill. A query over it does not run.
+
+## View files
+
+A view is one file, `views/<view name>.sql`, directly in `views/`. The name of the file without
+`.sql` is the name of the view in the custom dataset, with the same letter case.
+
+```sql
+/* pynteracta-dtm
+description = "Open tasks of the example community"
+*/
+SELECT task_id, title
+FROM `example-project.example_read.EXAMPLE_TASKS`
+WHERE status = 'OPEN'
+```
+
+- The header is optional. It is a comment at the very top of the file that opens with
+  `/* pynteracta-dtm`; its content is TOML and `description` is the only key.
+- The rest is a single read: one `SELECT`, also with `WITH` and set operations. No `CREATE VIEW`,
+  no other statement.
+- Every table or view is qualified with its dataset: `dataset.object` or `project.dataset.object`.
+  There is no default dataset, unlike in `query`.
+- To use another custom view, refer to it in the custom dataset:
+  `example_custom.example_open_tasks`.
+
+## Content repository commands
+
+```bash
+pynteracta-dtm content init
+pynteracta-dtm views pull
+pynteracta-dtm views check
+pynteracta-dtm views diff
+```
+
+The `views` commands accept view names; without names they work on all the views.
+
+- `content init` prepares a new content repository. It never overwrites a file.
+- `views pull` writes the published views to files. A file that differs from the published view is
+  kept, because it can hold work that is not published yet. `--force` replaces it: use it only when
+  you are asked to.
+- `views check` checks the files without running them and at no cost: first on your computer, then
+  with a BigQuery dry run. `--published` checks the published views instead of the files.
+- `views diff` compares the files with the published views. Lines with `-` are published, lines with
+  `+` are in the file. With `--exit-code` it exits with 8 when something differs.
+
+### Reading the result of `views check`
+
+- `outcome` is `valid` or `invalid`. For an invalid view, `step` says which check refused it
+  (`local` or `dry_run`) and `reason` says why. Line numbers given by BigQuery are those of the
+  file.
+- `over_limit` means that reading the view would process more bytes than `max_bytes_billed`. The
+  view is still valid, but think about filters on partitioned columns.
+- `affected_by` lists the invalid views this one depends on: fix those first.
+- `warnings` tell you when the outcome could change. The dry run only sees what is published: a view
+  that uses another view whose file changed is checked against the published one, and a view that
+  uses one not published yet is refused until that one is published.
+
+### Reading the result of `views diff`
+
+- `equal`: the file and the published view are the same.
+- `different`: `changed` says whether the SQL, the description or both differ.
+- `only_in_file`: the view is not published yet.
+- `unmanaged`: the view is published but has no file; `views pull` writes it.
+- `conflict`: `reason` says why the file cannot be compared, for example because a table has that
+  name.
+
+`views diff` does not say who made a change: the published view may have been edited by hand. If a
+difference is not yours, ask before you overwrite anything.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | success |
+| 1 | generic error, for example a file that cannot be written |
+| 2 | wrong usage: unknown option or view name, SQL that is not a single read |
+| 3 | profile not valid or incomplete, or content repository missing |
+| 4 | Google session missing, expired or revoked |
+| 5 | error from BigQuery or from the network |
+| 6 | query refused because of its cost |
+| 7 | `views check` found at least one view that is not valid |
+| 8 | `views diff --exit-code` found at least one view that is not equal |

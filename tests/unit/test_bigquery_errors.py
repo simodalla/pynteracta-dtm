@@ -141,3 +141,35 @@ def test_without_report_reason_bad_request_keeps_the_fixed_text():
         raise error
 
     assert str(raised.value) == "BigQuery did not respond for the query (BadRequest)"
+
+
+# --- Spec 06: il motivo di BigQuery, anche fuori dalla traduzione degli errori ---------------
+
+
+@pytest.mark.criterio("06-C07")
+@pytest.mark.parametrize(
+    "errors", [(), [{"reason": "invalidQuery"}]], ids=["no-errors", "no-message"]
+)
+def test_report_reason_falls_back_to_the_exception_text(errors):
+    with (
+        pytest.raises(BigQueryError) as raised,
+        _bigquery.bigquery_errors("query", report_reason=True),
+    ):
+        raise api_exceptions.BadRequest("Syntax error", errors=errors)
+
+    assert str(raised.value) == "BigQuery refused the query: Syntax error"
+
+
+@pytest.mark.criterio("06-C07")
+@pytest.mark.parametrize("kind", [api_exceptions.BadRequest, api_exceptions.NotFound])
+def test_refusal_reason_is_the_first_reason_or_the_exception_text(kind):
+    reasons = [
+        {"reason": "invalidQuery", "message": "Unrecognized name: example_a at [1:8]"},
+        {"reason": "other", "message": "second"},
+    ]
+
+    assert _bigquery.refusal_reason(kind("text", errors=reasons)) == (
+        "Unrecognized name: example_a at [1:8]"
+    )
+    assert _bigquery.refusal_reason(kind("text", errors=[{"reason": "x"}])) == "text"
+    assert _bigquery.refusal_reason(kind("text")) == "text"

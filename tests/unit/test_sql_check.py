@@ -17,6 +17,8 @@ from pynteracta_dtm.exceptions import QueryRejectedError
     [
         "SELECT 1",
         "SELECT 1;",
+        "SELECT 1; -- note",
+        "SELECT 1;\n/* note; */\n",
         "-- a comment\nSELECT example_id FROM EXAMPLE_TABLE /* inline */ WHERE TRUE",
         "WITH a AS (SELECT 1 AS x) SELECT * FROM a",
         "SELECT 1 UNION ALL SELECT 2",
