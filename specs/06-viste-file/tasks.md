@@ -217,7 +217,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
 - Passi:
   1. Scrivere i test; correggere il codice dove falliscono.
 
-### [ ] T16 – Test di integrazione delle viste
+### [x] T16 – Test di integrazione delle viste
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T13
