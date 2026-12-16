@@ -22,6 +22,7 @@ delle viste, conteggi, byte ed esiti: mai il testo SQL, le descrizioni o i motiv
 from __future__ import annotations
 
 import dataclasses
+import difflib
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -51,6 +52,7 @@ from pynteracta_dtm.content import (
     read_view_file,
     render_view_file,
     same_text,
+    visible_lines,
 )
 from pynteracta_dtm.exceptions import (
     BigQueryError,
@@ -67,10 +69,14 @@ if TYPE_CHECKING:
 __all__ = [
     "CheckOutcome",
     "CheckStep",
+    "DiffOutcome",
+    "DiffPart",
     "PullOutcome",
     "PullResult",
     "ViewCheck",
+    "ViewDiff",
     "check_views",
+    "diff_views",
     "pull_views",
     "to_json",
 ]
@@ -83,6 +89,12 @@ type CheckOutcome = Literal["valid", "invalid"]
 
 type CheckStep = Literal["local", "dry_run"]
 """Il passo che rifiuta una vista: controllo locale o prova a secco di BigQuery."""
+
+type DiffOutcome = Literal["equal", "different", "only_in_file", "unmanaged", "conflict"]
+"""Esito del confronto di una vista."""
+
+type DiffPart = Literal["sql", "description"]
+"""Una parte della vista che può essere diversa."""
 
 _VIEW = "VIEW"
 _MATERIALIZED_VIEW = "MATERIALIZED_VIEW"
@@ -140,7 +152,29 @@ class ViewCheck:
     warnings: tuple[str, ...] = ()
 
 
-def to_json(result: PullResult | ViewCheck) -> dict[str, Any]:
+@dataclass(frozen=True, slots=True)
+class ViewDiff:
+    """L'esito del confronto tra il file di una vista e ciò che è pubblicato.
+
+    Attributes:
+        name: il nome della vista.
+        outcome: ``equal``, ``different``, ``only_in_file`` (non pubblicata), ``unmanaged``
+            (pubblicata, senza file) o ``conflict`` (il nome pubblicato non è di una vista
+            standard, o il file non è valido).
+        changed: cosa è diverso: ``sql``, ``description`` o tutte e due.
+        reason: il motivo di un conflitto; ``None`` altrimenti.
+        diff: le differenze in formato unificato, dal pubblicato al file; ``None`` se non ce ne
+            sono.
+    """
+
+    name: str
+    outcome: DiffOutcome
+    changed: tuple[DiffPart, ...] = ()
+    reason: str | None = None
+    diff: str | None = None
+
+
+def to_json(result: PullResult | ViewCheck | ViewDiff) -> dict[str, Any]:
     """Un esito come dizionario adatto a ``json.dumps``."""
     values = dataclasses.asdict(result)
     return {key: list(v) if isinstance(v, tuple) else v for key, v in values.items()}
@@ -569,4 +603,102 @@ def check_views(
     check = _check_published if published else _check_files
     results = check(resolved, target, _names(names))
     _log_outcomes("views.checked", target, results)
+    return results
+
+
+# --- Confronto -------------------------------------------------------------------------------
+
+
+def _unified(name: str, part: DiffPart, published: str | None, file: str | None) -> str:
+    return "\n".join(
+        difflib.unified_diff(
+            visible_lines(published),
+            visible_lines(file),
+            f"published/{name} ({part})",
+            f"file/{name} ({part})",
+            lineterm="",
+        )
+    )
+
+
+def _compare(name: str, path: Path, view: _Published | None) -> ViewDiff:
+    """Confronta un file con la vista pubblicata, se c'è.
+
+    L'uguaglianza viene prima della validità: una vista appena importata è uguale anche se il
+    controllo locale non sa leggerne il SQL.
+    """
+    changed: list[DiffPart] = []
+    try:
+        file = read_view_file(path)
+        if view is not None:
+            if not same_text(file.sql, view.sql):
+                changed.append("sql")
+            if not same_text(file.description, view.description):
+                changed.append("description")
+            if not changed:
+                return ViewDiff(name, "equal")
+        _sql.check_read_only(file.sql)
+    except (ViewFileError, QueryRejectedError) as exc:
+        return ViewDiff(name, "conflict", reason=exc.reason)
+    if view is None:
+        return ViewDiff(name, "only_in_file")
+    texts: dict[DiffPart, tuple[str | None, str | None]] = {
+        "sql": (view.sql, file.sql),
+        "description": (view.description, file.description),
+    }
+    diff = "\n".join(_unified(name, part, *texts[part]) for part in changed)
+    return ViewDiff(name, "different", tuple(changed), diff=diff)
+
+
+def diff_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[ViewDiff]:
+    """Confronta i file del repository con le viste pubblicate nel dataset personalizzato.
+
+    Non dice chi ha cambiato cosa, se il file o la vista pubblicata. Le viste materializzate e
+    quelle in SQL legacy senza un file non sono tra gli esiti.
+
+    Args:
+        resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
+        names: le viste da confrontare; nessun nome le confronta tutte.
+
+    Returns:
+        Un esito per vista, in ordine di nome. Una differenza è un esito, non un errore.
+
+    Raises:
+        ConfigurationError: campo mancante o cartella del repository assente.
+        UnknownViewError: un nome non ha né un file né una vista standard pubblicata.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: errore di BigQuery o della rete.
+    """
+    target = _target(resolved)
+    wanted = _names(names)
+    paths = _paths(target)
+    client = auth.bigquery_client(resolved)
+    try:
+        objects = _objects(client, target)
+        published = {
+            name: _published(client, target, name)
+            for name, kind in objects.items()
+            if kind == _VIEW and (not wanted or name in wanted)
+        }
+    finally:
+        client.close()
+    unmanaged = {n for n, view in published.items() if not view.legacy and n not in paths}
+    if unknown := [name for name in wanted if name not in paths and name not in unmanaged]:
+        raise UnknownViewError(unknown, f"{_FILE} or {_PUBLISHED}")
+
+    results: list[ViewDiff] = []
+    for name in wanted or [*paths, *unmanaged]:
+        view = published.get(name)
+        if name in unmanaged:
+            results.append(ViewDiff(name, "unmanaged"))
+        elif view is None and name in objects:
+            reason = f"the published object with this name is a {objects[name]}"
+            results.append(ViewDiff(name, "conflict", reason=reason))
+        elif view is not None and view.legacy:
+            reason = "the published view is written in legacy SQL"
+            results.append(ViewDiff(name, "conflict", reason=reason))
+        else:
+            results.append(_compare(name, paths[name], view))
+    results.sort(key=lambda result: result.name)
+    _log_outcomes("views.diffed", target, results)
     return results

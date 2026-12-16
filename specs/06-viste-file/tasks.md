@@ -153,7 +153,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `published=True` a `check_views`, riusando prove e dipendenze di T08 e T09.
 
-### [ ] T11 – `diff` nella libreria
+### [x] T11 – `diff` nella libreria
 
 - Criteri: 06-C10, 06-C11 (nome sconosciuto), 06-C04 (`diff` dopo `pull`)
 - Dipende da: T07
