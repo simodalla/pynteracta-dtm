@@ -10,6 +10,9 @@ la possa assorbire (04-C11). Tutti i valori sono finti (RNF-003).
 Con ``reads=True`` (spec 05) il client permette anche le letture di righe: ``query``, per la
 prova a secco e per i job, e ``list_rows``. Le righe sono ``Row`` veri e gli schemi
 ``SchemaField`` veri; ogni job registra testo e configurazione. Le scritture restano vietate.
+
+Con ``dry_runs_only=True`` (spec 06) il client permette, oltre ai metadati, solo le prove a secco,
+programmabili per testo con ``dry_runs``: una ``query`` vera è vietata come una scrittura.
 """
 
 from __future__ import annotations
@@ -88,6 +91,9 @@ class FakeObject:
     created: datetime | None = CREATED
     columns: list[dict[str, Any]] = field(default_factory=list)
     rows: list[dict[str, Any]] = field(default_factory=list)
+    view_query: str | None = None
+    legacy: bool = False
+    description: str | None = None
 
     def resource(self, project: str, dataset: str, name: str) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -97,7 +103,16 @@ class FakeObject:
         }
         if self.created is not None:
             data["creationTime"] = str(int(self.created.timestamp() * 1000))
+        if self.view_query is not None:
+            data["view"] = {"query": self.view_query, "useLegacySql": self.legacy}
+        if self.description is not None:
+            data["description"] = self.description
         return data
+
+    def list_resource(self, project: str, dataset: str, name: str) -> dict[str, Any]:
+        """Come BigQuery nell'elenco: senza SQL, dialetto e descrizione."""
+        data = self.resource(project, dataset, name)
+        return {key: data[key] for key in data if key not in {"view", "description", "schema"}}
 
 
 @dataclass
@@ -212,9 +227,13 @@ class FakeBigQueryClient:
     (``"d"``) o un oggetto (``"d.nome"``) all'eccezione da sollevare.
     """
 
-    def __init__(self, project: str = PROJECT, *, reads: bool = False) -> None:
+    def __init__(
+        self, project: str = PROJECT, *, reads: bool = False, dry_runs_only: bool = False
+    ) -> None:
         self.project = project
         self.reads = reads
+        self.dry_runs_only = dry_runs_only
+        self.dry_runs: dict[str, FakeQuery] = {}  # parte del testo SQL → esito
         self.query_result = FakeQuery()
         self.jobs: list[tuple[str, QueryJobConfig]] = []
         self.datasets: dict[str, dict[str, FakeObject]] = {}
@@ -241,7 +260,7 @@ class FakeBigQueryClient:
         objects = self.datasets.get(dataset.dataset_id, {})
         return iter(
             [
-                TableListItem(obj.resource(dataset.project, dataset.dataset_id, name))
+                TableListItem(obj.list_resource(dataset.project, dataset.dataset_id, name))
                 for name, obj in objects.items()
             ]
         )
@@ -277,8 +296,12 @@ class FakeBigQueryClient:
     ) -> FakeJob:
         config = job_config or QueryJobConfig()
         dry_run = bool(config.dry_run)
+        if self.dry_runs_only and not dry_run:
+            self.forbidden.append("query")
+            raise ForbiddenCall("only dry runs are allowed")
         self.calls.append(Call("dry_run" if dry_run else "query", sql, retry, timeout, config))
-        query = self.query_result
+        programmed = (value for text, value in self.dry_runs.items() if text in sql)
+        query = next(programmed, self.query_result)
         if dry_run:
             if query.dry_run_error is not None:
                 raise query.dry_run_error
@@ -314,6 +337,8 @@ class FakeBigQueryClient:
     def __getattr__(self, name: str) -> Any:
         if name in READ_METHODS and self.__dict__.get("reads"):
             return self._read(name)
+        if name == "query" and self.__dict__.get("dry_runs_only"):
+            return self._query
         if name in FORBIDDEN_METHODS:
 
             def forbidden(*_: object, **__: object) -> None:

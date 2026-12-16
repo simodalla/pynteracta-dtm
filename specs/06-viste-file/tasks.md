@@ -89,7 +89,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   3. Aggiungere `InitResult`, `init_content` e `to_json` a `content.py`; log `content.initialized`.
   4. Creare `cli/content.py` con il gruppo `content` e registrarlo; `view_errors` in `_common.py`.
 
-### [ ] T06 – Client BigQuery finto per le viste
+### [x] T06 – Client BigQuery finto per le viste
 
 - Criteri: 06-C13 e 06-C17 (preparazione)
 - Dipende da: nessuno
