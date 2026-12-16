@@ -240,7 +240,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Scrivere `docs/views.md` e `docs/api/views.md`; aggiungerle a `mkdocs.yml`.
   3. Aggiornare `docs/configuration.md`, `docs/index.md` e `README.md`.
 
-### [ ] T18 – Prova sul datamart reale (manuale, facoltativa)
+### [x] T18 – Prova sul datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T16
@@ -249,7 +249,10 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   `DTM_IT_*`, compresa `DTM_IT_CUSTOM_DATASET`. È tutto in sola lettura. Annotare se la prova a secco
   con il tetto di 1 byte dà la stima o viene rifiutata: nel secondo caso il criterio 06-C07 va
   precisato prima di T19. Nell'esito non riportare nomi o valori reali.
-- Esito: da compilare
+- Esito: fatta dal maintainer il 2026-12-16, 2 test passati su 2. Le viste importate in una cartella
+  temporanea risultano tutte uguali alle pubblicate, e `check` dà un esito per ogni vista importata,
+  sia dai file sia con `--published`. Con il tetto di 1 byte la prova a secco non viene rifiutata e
+  dà comunque la stima: il criterio 06-C07 non va precisato.
 
 ### [x] T19 – Chiusura: PRD e documenti
 
