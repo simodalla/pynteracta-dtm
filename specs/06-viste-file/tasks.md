@@ -166,7 +166,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Aggiungere `ViewDiff` e `diff_views`, con l'uguaglianza controllata prima della validità; log
      `views.diffed`.
 
-### [ ] T12 – Comando `views pull`
+### [x] T12 – Comando `views pull`
 
 - Criteri: 06-C03, 06-C04, 06-C05 (CLI), 06-C15 (`pull`)
 - Dipende da: T05, T07

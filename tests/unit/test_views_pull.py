@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, READ_DATASET, FakeObject
+from bigquery_fakes import CUSTOM_DATASET, READ_DATASET, FakeObject, table_rows
 from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import content, views
+from pynteracta_dtm.cli._common import EXIT_GENERIC, EXIT_SUCCESS, EXIT_USAGE
 from pynteracta_dtm.exceptions import BigQueryError, UnknownViewError
 
 SQL = "SELECT example_id\nFROM `example-project.example_read.EXAMPLE_TABLE`"
@@ -211,3 +214,79 @@ def test_bigquery_error_on_one_view_writes_nothing(published, content_repo):
 
     assert content_repo.files() == []
     assert published.methods()[-1] == "close"
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("06-C03")
+@pytest.mark.criterio("06-C15")
+def test_cli_pull_prints_only_the_outcomes(published, content_repo):
+    result = content_repo.run("views", "pull", output="json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert json.loads(result.stdout) == [
+        {"name": "example_a", "outcome": "written", "reason": None},
+        {"name": "example_b", "outcome": "written", "reason": None},
+    ]
+    assert result.stderr == ""
+    assert content_repo.files() == ["example_a.sql", "example_b.sql"]
+
+
+@pytest.mark.criterio("06-C04")
+def test_cli_pull_warns_about_different_files(published, content_repo):
+    path = content_repo.write("example_a", OTHER)
+
+    result = content_repo.run("views", "pull")
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert table_rows(result.stdout) == [
+        ["example_a", "different", ""],
+        ["example_b", "written", ""],
+    ]
+    assert "example_a" in result.stderr
+    assert "--force" in result.stderr
+    assert "views diff" in result.stderr
+    assert path.read_text(encoding="utf-8") == OTHER
+
+    forced = content_repo.run("views", "pull", "--force", "example_a")
+
+    assert forced.exit_code == EXIT_SUCCESS
+    assert table_rows(forced.stdout) == [["example_a", "replaced", ""]]
+    assert forced.stderr == ""
+    assert path.read_text(encoding="utf-8") == f"{SQL}\n"
+
+
+@pytest.mark.criterio("06-C05")
+def test_cli_pull_warns_about_skipped_views(published, content_repo):
+    published.add(CUSTOM_DATASET, "example_old", view(legacy=True))
+
+    result = content_repo.run("views", "pull")
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert "Warning: 'example_old' was skipped: it is written in legacy SQL" in result.stderr
+
+
+@pytest.mark.criterio("06-C04")
+def test_cli_pull_of_an_unknown_name(published, content_repo):
+    result = content_repo.run("views", "pull", "example_[/b]")
+
+    assert result.exit_code == EXIT_USAGE
+    assert "'example_[/b]'" in result.stderr
+    assert result.stdout == ""
+    assert content_repo.files() == []
+
+
+@pytest.mark.criterio("06-C04")
+def test_cli_pull_that_cannot_write(published, content_repo, monkeypatch):
+    def broken(path):
+        raise PermissionError(13, "denied", "temporary")
+
+    monkeypatch.setattr(views, "atomic", broken)
+
+    result = content_repo.run("views", "pull")
+
+    assert result.exit_code == EXIT_GENERIC
+    assert "example_a.sql" in result.stderr
+    assert "PermissionError" in result.stderr
+    assert result.stdout == ""
