@@ -34,7 +34,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
      il nome `atomic`; `export.py` la importa.
   3. Estrarre `refusal_reason` da `_translate`, che la usa.
 
-### [ ] T03 – Riferimenti e punto e virgola finale nel SQL
+### [x] T03 – Riferimenti e punto e virgola finale nel SQL
 
 - Criteri: 06-C09 (riferimenti), 06-C07 (`;` finale), 06-C14 (logger di `sqlglot`)
 - Dipende da: nessuno
