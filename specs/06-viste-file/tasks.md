@@ -117,7 +117,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Creare `views.py` con i controlli comuni su profilo e cartelle, la lettura dello stato
      pubblicato, `PullResult`, `pull_views` e `to_json`; log `views.pulled`.
 
-### [ ] T08 – `check` dei file nella libreria
+### [x] T08 – `check` dei file nella libreria
 
 - Criteri: 06-C06, 06-C07 (libreria)
 - Dipende da: T07

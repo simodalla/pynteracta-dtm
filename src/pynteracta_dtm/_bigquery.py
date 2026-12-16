@@ -37,6 +37,11 @@ def _reasons(exc: api_exceptions.GoogleAPICallError) -> list[dict[str, object]]:
     return [error for error in (exc.errors or []) if isinstance(error, dict)]
 
 
+def over_bytes_limit(exc: api_exceptions.GoogleAPICallError) -> bool:
+    """Se BigQuery ha rifiutato la richiesta perché supera il tetto ai byte."""
+    return any(r.get("reason") == BYTES_BILLED_LIMIT for r in _reasons(exc))
+
+
 def refusal_reason(exc: api_exceptions.GoogleAPICallError) -> str:
     """Il primo motivo dato da BigQuery per una richiesta rifiutata, o il testo dell'eccezione.
 
@@ -88,8 +93,11 @@ def _translate(
     report_reason: bool,
 ) -> DtmError:
     """L'eccezione del pacchetto per ``exc``: testi fissi, salvo il motivo chiesto."""
-    reasons = _reasons(exc) if isinstance(exc, api_exceptions.GoogleAPICallError) else []
-    if limit is not None and any(r.get("reason") == BYTES_BILLED_LIMIT for r in reasons):
+    if (
+        limit is not None
+        and isinstance(exc, api_exceptions.GoogleAPICallError)
+        and over_bytes_limit(exc)
+    ):
         return CostLimitError(None, limit)
     if isinstance(exc, api_exceptions.Forbidden):
         return BigQueryError(

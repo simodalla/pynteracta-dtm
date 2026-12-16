@@ -30,14 +30,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
-from google.cloud.bigquery import DatasetReference, TableReference
+from google.api_core.exceptions import BadRequest, NotFound
+from google.cloud.bigquery import DatasetReference, QueryJobConfig, TableReference
 
-from pynteracta_dtm import auth
-from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
+from pynteracta_dtm import _sql, auth
+from pynteracta_dtm._bigquery import (
+    READ_RETRY,
+    READ_TIMEOUT,
+    bigquery_errors,
+    over_bytes_limit,
+    refusal_reason,
+)
 from pynteracta_dtm._files import atomic
 from pynteracta_dtm.content import (
     VIEW_SUFFIX,
     VIEWS_DIR,
+    ViewFile,
     is_view_name,
     published_sql,
     read_view_file,
@@ -47,6 +55,8 @@ from pynteracta_dtm.content import (
 from pynteracta_dtm.exceptions import (
     BigQueryError,
     ConfigurationError,
+    CostLimitError,
+    QueryRejectedError,
     UnknownViewError,
     ViewFileError,
 )
@@ -55,8 +65,12 @@ if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
+    "CheckOutcome",
+    "CheckStep",
     "PullOutcome",
     "PullResult",
+    "ViewCheck",
+    "check_views",
     "pull_views",
     "to_json",
 ]
@@ -64,9 +78,16 @@ __all__ = [
 type PullOutcome = Literal["written", "unchanged", "different", "replaced", "skipped"]
 """Esito dell'importazione di una vista."""
 
+type CheckOutcome = Literal["valid", "invalid"]
+"""Esito del controllo di una vista."""
+
+type CheckStep = Literal["local", "dry_run"]
+"""Il passo che rifiuta una vista: controllo locale o prova a secco di BigQuery."""
+
 _VIEW = "VIEW"
 _MATERIALIZED_VIEW = "MATERIALIZED_VIEW"
 _PUBLISHED = "published standard view"
+_FILE = "view file"
 
 _log = structlog.get_logger("pynteracta_dtm.views")
 
@@ -89,7 +110,30 @@ class PullResult:
     reason: str | None = None
 
 
-def to_json(result: PullResult) -> dict[str, Any]:
+@dataclass(frozen=True, slots=True)
+class ViewCheck:
+    """L'esito del controllo di una vista.
+
+    Attributes:
+        name: il nome della vista.
+        outcome: ``valid`` o ``invalid``.
+        step: il passo che l'ha rifiutata; ``None`` se è valida.
+        reason: perché non è valida; quello della prova a secco è il motivo di BigQuery.
+        estimated_bytes: i byte che leggerebbe; ``None`` se non è valida o se BigQuery ha
+            rifiutato la prova per il tetto.
+        over_limit: se la stima supera il tetto ai byte del profilo. Non rende la vista non
+            valida.
+    """
+
+    name: str
+    outcome: CheckOutcome
+    step: CheckStep | None = None
+    reason: str | None = None
+    estimated_bytes: int | None = None
+    over_limit: bool = False
+
+
+def to_json(result: PullResult | ViewCheck) -> dict[str, Any]:
     """Un esito come dizionario adatto a ``json.dumps``."""
     values = dataclasses.asdict(result)
     return {key: list(v) if isinstance(v, tuple) else v for key, v in values.items()}
@@ -290,4 +334,94 @@ def pull_views(
     results += [_pull(target, paths, name, view, force=force) for name, view in found.items()]
     results.sort(key=lambda result: result.name)
     _log_outcomes("views.pulled", target, results)
+    return results
+
+
+# --- Controllo -------------------------------------------------------------------------------
+
+
+def _invalid(name: str, step: CheckStep, reason: str) -> ViewCheck:
+    return ViewCheck(name, "invalid", step, reason)
+
+
+def _dry_run(client: Any, target: _Target, name: str, sql: str) -> ViewCheck:
+    """La prova a secco di una vista, senza dataset predefinito e con il tetto ai byte.
+
+    Il rifiuto del SQL è un esito, anche quando cita un oggetto che non c'è; ogni altro errore
+    sale al chiamante.
+    """
+    config = QueryJobConfig(dry_run=True, use_query_cache=False, maximum_bytes_billed=target.limit)
+    try:
+        with bigquery_errors(f"view '{name}' in {target.place}", limit=target.limit):
+            try:
+                job = client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
+            except (BadRequest, NotFound) as exc:
+                if over_bytes_limit(exc):
+                    raise
+                return _invalid(name, "dry_run", refusal_reason(exc))
+    except CostLimitError:
+        # BigQuery ha capito il SQL e l'ha fermato solo per il costo: la vista è valida.
+        return ViewCheck(name, "valid", over_limit=True)
+    statement_type = str(job.statement_type)
+    estimated = int(job.total_bytes_processed or 0)
+    _log.info("views.dry_run", view=name, job_id=job.job_id, estimated_bytes=estimated)
+    if statement_type != "SELECT":
+        return _invalid(name, "dry_run", f"only reads are allowed, not {statement_type}")
+    return ViewCheck(name, "valid", estimated_bytes=estimated, over_limit=estimated > target.limit)
+
+
+def _read_files(paths: dict[str, Path]) -> tuple[dict[str, ViewFile], dict[str, str]]:
+    """I file di vista validi e, per gli altri, il motivo del controllo locale."""
+    files: dict[str, ViewFile] = {}
+    refused: dict[str, str] = {}
+    for name, path in paths.items():
+        try:
+            file = read_view_file(path)
+            _sql.check_read_only(file.sql)
+        except (ViewFileError, QueryRejectedError) as exc:
+            refused[name] = exc.reason
+        else:
+            files[name] = file
+    return files, refused
+
+
+def check_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[ViewCheck]:
+    """Controlla che le viste del repository siano valide, senza eseguirle e senza costi.
+
+    Ogni file passa dal controllo locale (nome, intestazione, una sola lettura) e poi dalla prova
+    a secco di BigQuery.
+
+    Args:
+        resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
+        names: le viste da controllare; nessun nome le controlla tutte.
+
+    Returns:
+        Un esito per vista, in ordine di nome. Una vista non valida è un esito, non un errore.
+
+    Raises:
+        ConfigurationError: campo mancante o cartella del repository assente.
+        UnknownViewError: un nome non ha un file, prima di ogni prova a secco.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: errore di BigQuery o della rete diverso dal rifiuto del SQL di una vista.
+    """
+    target = _target(resolved)
+    wanted = _names(names)
+    paths = _paths(target)
+    if unknown := [name for name in wanted if name not in paths]:
+        raise UnknownViewError(unknown, _FILE)
+    files, refused = _read_files(paths)
+    results = [_invalid(name, "local", reason) for name, reason in refused.items()]
+    client = auth.bigquery_client(resolved)
+    try:
+        _objects(client, target)
+        for name, file in files.items():
+            if not wanted or name in wanted:
+                # Righe vuote al posto dell'intestazione: le posizioni nei motivi di BigQuery
+                # sono così quelle del file.
+                text = "\n" * file.header_lines + file.sql
+                results.append(_dry_run(client, target, name, text))
+    finally:
+        client.close()
+    results = sorted((r for r in results if not wanted or r.name in wanted), key=lambda r: r.name)
+    _log_outcomes("views.checked", target, results)
     return results
