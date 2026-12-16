@@ -49,7 +49,9 @@ Google del profilo (spec 03); nessuno fa il login.
 
 È la cartella `content_dir` del profilo. Le viste stanno nella sottocartella `views/`, un file per
 vista, senza sottocartelle: `views/<nome_vista>.sql`, dove il nome del file senza `.sql` è il nome
-della vista nel dataset personalizzato, con le maiuscole così come sono. I file che non finiscono
+della vista nel dataset personalizzato, con le maiuscole così come sono. Sono validi i nomi che
+BigQuery ammette: lettere (anche accentate), cifre, trattini bassi, trattini e spazi, fino a 1024
+byte. I file che non finiscono
 in `.sql` e le sottocartelle di `views/` si ignorano. Le altre cartelle del repository (tabelle ed
 esportazioni dichiarate, RF-021 e RF-022) arriveranno con le loro spec.
 
@@ -81,6 +83,12 @@ solo `;` alla fine dell'interrogazione è ammesso e non fa parte del SQL della v
 **Testi uguali.** Due SQL, o due descrizioni, sono uguali se differiscono al più per gli a capo
 (`\r\n` o `\n`), gli spazi e le tabulazioni a fine riga e le righe vuote in testa e in coda. Tutto
 il resto conta: maiuscole, commenti, rientri. La regola vale per `views diff` e per `views pull`.
+
+**Intestazione nel SQL pubblicato.** Chi pubblica a mano può incollare in console il file intero,
+intestazione compresa. Se il SQL di una vista pubblicata comincia con un'intestazione
+`/* pynteracta-dtm … */`, questa non fa parte del SQL: si toglie prima di confrontarlo, di
+scriverlo in un file o di ricavarne le dipendenze. La descrizione di una vista pubblicata è sempre
+quella che BigQuery ha per la vista, mai quella dell'intestazione.
 
 ### Preparazione: `pynteracta-dtm content init`
 
@@ -143,7 +151,9 @@ mai.
 ### Controllo: `pynteracta-dtm views check [NOMI…] [--published]`
 
 Prova che ogni vista sia valida, senza eseguirla e senza costi. Senza nomi controlla tutte le
-viste, con dei nomi solo quelle.
+viste, con dei nomi solo quelle. Anche le viste da cui le nominate dipendono passano dalla prova,
+ma solo per dire se le nominate ne sono toccate: non compaiono tra gli esiti e non contano per il
+codice di uscita.
 
 **Senza `--published`** controlla i **file** di `views/`, cioè ciò che `views deploy` pubblicherà.
 Per ogni file, in quest'ordine:
@@ -257,14 +267,14 @@ In inglese, con valori finti e riconoscibili (RNF-003):
 |---|---|---|
 | 06-C01 | Con `content_dir` che punta a una cartella che non esiste, `content init` la crea con `views/`, `AGENTS.md` (che cita `pynteracta-dtm guide`) e `CLAUDE.md` (che richiama `AGENTS.md`) ed esce con 0; rilanciato con `AGENTS.md` modificato, lascia il file byte per byte com'era, lo elenca come saltato ed esce con 0; senza `content_dir` né `--content-dir` esce con 3; nessuna richiesta di rete. | RF-015, RF-024 |
 | 06-C02 | `guide` stampa la guida in Markdown, che nomina i comandi `views check`, `views diff`, `views pull`, `content init`, `catalog`, `query`, `preview` e rimanda all'`AGENTS.md` del repository; con `--output json` stampa un oggetto con la versione del pacchetto e il testo; esce con 0 senza profilo e senza rete. | RF-024 |
-| 06-C03 | Con BigQuery simulato e un dataset personalizzato con due viste standard (una con descrizione) e una tabella, `views pull` in un `views/` vuoto scrive due file: quello della vista con descrizione ha l'intestazione `/* pynteracta-dtm … */` con `description`, l'altro solo l'interrogazione, uguale a quella pubblicata; la tabella non produce file; gli esiti sono "scritta"; esce con 0. | RF-016, RF-015 |
-| 06-C04 | Con un file uguale al pubblicato a meno di `\r\n`, spazi a fine riga e righe vuote in coda, `views pull` dà "invariata" e non tocca il file; con un file diverso nel SQL o nella descrizione dà "diversa", non lo tocca, avvisa su standard error ed esce con 0; con `--force` dà "sostituita" e il file ha il contenuto pubblicato; con un nome che non è una vista standard pubblicata esce con 2 senza scrivere file; se la scrittura di un file non riesce esce con 1, i file già scritti restano e non resta alcun file a metà. | RF-016 |
+| 06-C03 | Con BigQuery simulato e un dataset personalizzato con due viste standard (una con descrizione) e una tabella, `views pull` in un `views/` vuoto scrive due file: quello della vista con descrizione ha l'intestazione `/* pynteracta-dtm … */` con `description`, l'altro solo l'interrogazione, uguale a quella pubblicata; la tabella non produce file; gli esiti sono "scritta"; esce con 0. Una vista con trattini, spazi o lettere accentate nel nome produce un file con lo stesso nome, che `views check` accetta. | RF-016, RF-015 |
+| 06-C04 | Con un file uguale al pubblicato a meno di `\r\n`, spazi a fine riga e righe vuote in coda, `views pull` dà "invariata" e non tocca il file; con un file diverso nel SQL o nella descrizione dà "diversa", non lo tocca, avvisa su standard error ed esce con 0; con `--force` dà "sostituita" e il file ha il contenuto pubblicato; con un nome che non è una vista standard pubblicata esce con 2 senza scrivere file; se la scrittura di un file non riesce esce con 1, i file già scritti restano e non resta alcun file a metà. Se il SQL pubblicato comincia con l'intestazione dello strumento, il file scritto non la ripete e un `views diff` successivo dà "uguale". Con due viste pubblicate i cui nomi differiscono solo per le maiuscole, su un disco che non le distingue, la seconda è "diversa" e il file della prima resta, anche con `--force`. | RF-016 |
 | 06-C05 | `views pull` salta con un avviso e l'esito "saltata" una vista materializzata e una vista in SQL legacy, senza scriverne i file; non legge mai il dataset di lettura. | RF-016, RNF-004 |
 | 06-C06 | Con BigQuery simulato, `views check` su file con: un'istruzione che non è una lettura, due istruzioni, un'intestazione TOML non valida, una chiave diversa da `description`, un nome di file non valido come nome di vista, dà per ciascuno "non valida" nel passo locale con il motivo, senza prova a secco per quel file, ed esce con 7. | RF-017 |
 | 06-C07 | `views check` fa la prova a secco di ogni file valido senza dataset predefinito e con il tetto `max_bytes_billed`; quando BigQuery rifiuta il SQL di una vista (per esempio una colonna sconosciuta), l'esito è "non valida" nel passo della prova a secco con il motivo di BigQuery, le altre viste sono comunque controllate, ed esce con 7; quando tutte le prove riescono esce con 0 e ogni esito riporta i byte stimati; una stima oltre il tetto è segnalata ma la vista resta valida; un `;` finale nel file non è un errore. | RF-017, RNF-006 |
 | 06-C08 | `views check --published` fa la prova a secco di una lettura di ogni vista standard pubblicata nel dataset personalizzato (o di quelle nominate), senza leggere i file, ed esce con 7 se una non è valida, con 0 altrimenti; un nome senza vista pubblicata standard dà 2 prima della prova a secco. | RF-017, RNF-004 |
-| 06-C09 | Con le viste A → B → C del repository (A usa B, B usa C, riferimenti qualificati con il dataset personalizzato, con e senza progetto) e C non valida, l'esito di B e di A dice che sono toccate da C; un riferimento al dataset di lettura non è una dipendenza; con il file di B diverso dalla B pubblicata, o B non pubblicata, l'esito di A porta l'avviso che può cambiare dopo la pubblicazione; con un ciclo tra due file, tutte e due sono non valide per il ciclo e il comando esce con 7. | RF-017, RF-020 |
-| 06-C10 | Con BigQuery simulato, `views diff` dà "uguale" per un file uguale a meno degli spazi di fine riga e degli a capo, "diversa" con l'indicazione di SQL, descrizione o entrambi, "solo nel file", "non gestita" per una vista pubblicata senza file e "conflitto" per un file che ha il nome di una tabella o di una vista materializzata o che non è valido; in tabella mostra la differenza unificata delle viste diverse e in JSON la riporta in un campo; non elenca le viste materializzate senza file. | RF-018 |
+| 06-C09 | Con le viste A → B → C del repository (A usa B, B usa C, riferimenti qualificati con il dataset personalizzato, con e senza progetto) e C non valida, l'esito di B e di A dice che sono toccate da C; un riferimento al dataset di lettura non è una dipendenza; con il file di B diverso dalla B pubblicata, o B non pubblicata, l'esito di A porta l'avviso che può cambiare dopo la pubblicazione; con un ciclo tra due file, tutte e due sono non valide per il ciclo e il comando esce con 7. `views check A` prova anche B e C, ma elenca solo A, la dice toccata da C ed esce con 0 se A è valida. | RF-017, RF-020 |
+| 06-C10 | Con BigQuery simulato, `views diff` dà "uguale" per un file uguale a meno degli spazi di fine riga e degli a capo, "diversa" con l'indicazione di SQL, descrizione o entrambi, "solo nel file", "non gestita" per una vista pubblicata senza file e "conflitto" per un file che ha il nome di una tabella o di una vista materializzata o che non è valido; in tabella mostra la differenza unificata delle viste diverse e in JSON la riporta in un campo; non elenca le viste materializzate senza file; per una vista il cui SQL pubblicato comincia con l'intestazione dello strumento e che in BigQuery non ha descrizione, l'esito è "diversa" per la sola descrizione. | RF-018 |
 | 06-C11 | `views diff` esce con 0 anche con differenze; con `--exit-code` esce con 8 se almeno un esito non è "uguale" e con 0 se sono tutti uguali; un nome che non è né un file né una vista pubblicata dà 2. | RF-018, RF-023 |
 | 06-C12 | I comandi `views` senza `project`, `custom_dataset` o `content_dir`, o con `content_dir` che non esiste o non è una cartella, escono con 3 e un messaggio che nomina il campo prima di ogni richiesta di rete; con sessione assente escono con 4; con un errore di rete o di permessi di BigQuery (non il rifiuto del SQL di una vista) escono con 5 senza esito parziale. | RF-001, RF-023 |
 | 06-C13 | Durante `views pull`, `views check` e `views diff` il client BigQuery simulato non riceve alcuna richiesta di creazione, modifica o eliminazione di tabelle o viste, né job che non siano prove a secco; ogni prova a secco porta il tetto ai byte. | RNF-004, RNF-006 |
@@ -278,8 +288,11 @@ In inglese, con valori finti e riconoscibili (RNF-003):
 
 - `views/` mancante: `pull` la crea; `check` e `diff` la trattano come vuota → 06-C03, 06-C10.
 - File in `views/` che non finiscono in `.sql`, o sottocartelle → ignorati → 06-C06.
-- Nome di file non valido come nome di vista (per esempio con spazi o trattini) → non valido nel
-  passo locale → 06-C06.
+- Nome di file non valido come nome di vista (per esempio con un punto o una parentesi) →
+  non valido nel passo locale → 06-C06.
+- Due viste pubblicate con nomi che differiscono solo per le maiuscole, su un disco che non le
+  distingue → la seconda è "diversa" con il motivo, e il file della prima non si sostituisce
+  nemmeno con `--force` → 06-C04.
 - File con `;` finale → ammesso, non fa parte del SQL → 06-C07.
 - File con un riferimento senza dataset (`FROM oggetto`) → non valido alla prova a secco, perché
   non c'è dataset predefinito, come per una vista in BigQuery → 06-C07.
@@ -362,6 +375,9 @@ Con il task di chiusura, inoltre:
 | `pull` non sovrascrive i file diversi; `--force` sì; nomi facoltativi | Sovrascrivere sempre; chiedere conferma per ognuno | Il lavoro locale non pubblicato non si perde; nessuna domanda interattiva per l'agente e il server |
 | `check` con viste non valide → nuovo codice 7; `diff` → 0, con `--exit-code` → 8 | `diff` sempre 8 con differenze; `diff` sempre 0 | RF-023 chiede un codice per le viste non valide; `diff` è un resoconto, ma un timer o uno script può chiedere il codice |
 | Viste materializzate e in SQL legacy saltate da `pull` e in conflitto in `diff` | Importarle | Non si possono pubblicare come viste standard da file (RNF-004) |
+| Nomi dei file: tutti quelli che BigQuery ammette | Solo lettere, cifre e trattino basso, saltando le altre viste in `pull` | Scelta del maintainer durante il piano: si importa ogni vista standard |
+| L'intestazione dentro il SQL pubblicato non conta come SQL | Contarla come SQL | Fino a `views deploy` si pubblica incollando il file in console: senza questa regola la vista resterebbe "diversa" anche dopo un `pull` |
+| Con dei nomi, `check` prova anche le viste da cui dipendono, senza elencarle | Provare solo le nominate | La prova è gratuita e senza di essa la segnalazione "toccata da" mancherebbe |
 | Ciclo di dipendenze tra i file → viste non valide | Solo avviso | Una vista del ciclo non si potrebbe pubblicare |
 | Gruppo `content` per `init`; `views` per pull, check, diff | `views init` | Il repository conterrà anche tabelle ed esportazioni (RF-021, RF-022) |
 | `content init` crea `AGENTS.md` e un `CLAUDE.md` che lo richiama; non sovrascrive mai | Solo `AGENTS.md`; solo `CLAUDE.md` | Lo leggono Claude Code e gli altri agenti; le convenzioni dell'ente scritte a mano non si perdono |
