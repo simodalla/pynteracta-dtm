@@ -1,6 +1,6 @@
 # 06 – Viste come file: repository dei contenuti, pull, check e diff
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_06_viste_file`
 Requisiti del PRD: RF-015, RF-016, RF-017, RF-018, RF-024; in parte RF-020 (dipendenze usate da
 `check`); toccati RF-001 (`content_dir`), RF-013 (output), RF-014 (libreria), RF-023 (codici di
@@ -78,7 +78,8 @@ WHERE status = 'OPEN'
 
 Un file senza intestazione è una vista senza descrizione. Un'intestazione con TOML non valido, con
 chiavi diverse da `description` o con `description` che non è testo rende il file non valido. Un
-solo `;` alla fine dell'interrogazione è ammesso e non fa parte del SQL della vista.
+solo `;` alla fine dell'interrogazione è ammesso e non fa parte del SQL della vista; un commento che
+lo segue è ammesso e resta nel SQL. La stessa regola vale per `query` (spec 05).
 
 **Testi uguali.** Due SQL, o due descrizioni, sono uguali se differiscono al più per gli a capo
 (`\r\n` o `\n`), gli spazi e le tabulazioni a fine riga e le righe vuote in testa e in coda. Tutto
@@ -102,7 +103,8 @@ manca, con:
 - `CLAUDE.md`: richiama `AGENTS.md`, così lo leggono sia Claude Code sia gli altri agenti.
 
 Non sovrascrive mai un file o una cartella che esiste già: li lascia com'è e li elenca come
-saltati. Senza `content_dir` nel profilo e senza `--content-dir` esce con 3. Non usa la rete né
+saltati. Senza `content_dir` nel profilo e senza `--content-dir`, o se `views` esiste ma non è una
+cartella, esce con 3. Non usa la rete né
 il resto del profilo. Esce con 0; a video dice cosa ha creato e cosa ha saltato (con
 `--output json`, un oggetto con i due elenchi).
 
@@ -184,6 +186,8 @@ perché la prova a secco vede solo ciò che esiste in BigQuery. Quindi:
   **toccata da** quella non valida);
 - senza `--published`, se una vista da cui dipende ha il file diverso dalla vista pubblicata, o
   non è ancora pubblicata, un avviso dice che l'esito potrebbe cambiare dopo la pubblicazione;
+- le dipendenze si seguono anche attraverso le viste pubblicate senza file; se il SQL di una di
+  queste non si può analizzare, un avviso lo dice;
 - un ciclo di dipendenze tra i file rende non valide le viste del ciclo, con il motivo.
 
 Esce con 0 se tutte le viste controllate sono valide, con **7** se almeno una non lo è; in tutti e
@@ -294,6 +298,8 @@ In inglese, con valori finti e riconoscibili (RNF-003):
   distingue → la seconda è "diversa" con il motivo, e il file della prima non si sostituisce
   nemmeno con `--force` → 06-C04.
 - File con `;` finale → ammesso, non fa parte del SQL → 06-C07.
+- Commento dopo il `;` finale → ammesso, resta nel SQL → 06-C07.
+- `content init` con un file di nome `views` in `content_dir` → 3, il file resta → 06-C01.
 - File con un riferimento senza dataset (`FROM oggetto`) → non valido alla prova a secco, perché
   non c'è dataset predefinito, come per una vista in BigQuery → 06-C07.
 - Intestazione non in testa al file, o commento normale in testa → non è un'intestazione, fa parte

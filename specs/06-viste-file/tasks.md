@@ -265,6 +265,17 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
      usata da `check`, aggiungere RF-023d; aggiornare l'introduzione del §3 e la storia.
   2. Controllare che `CLAUDE.md` non vada aggiornato: nessuna dipendenza nuova nello Stack.
 
+### [x] T20 – Correzioni della revisione del codice
+
+- Criteri: 06-C01, 06-C03, 06-C04, 06-C07, 06-C08, 06-C09, 06-C10, 06-C12
+- Dipende da: T19
+- Test: `test_views_dependencies.py`, `test_views_names.py`, `test_views_pull.py`,
+  `test_views_errors.py`, `test_content_init.py`, `test_sql_references.py`, `test_sql_check.py`
+- Fatto prima dell'aggiornamento di spec e task, nei commit `3719b89` (unione di `main`, senza più
+  l'`escape` di Rich) e `542daf2`: dipendenze attraverso viste pubblicate senza file, nomi con accenti
+  scomposti, commento dopo il `;` finale, `content init` con un file di nome `views`, messaggi per
+  percorsi che non sono file e cartelle illeggibili.
+
 ## Copertura dei criteri
 
 | Criterio | Task |
