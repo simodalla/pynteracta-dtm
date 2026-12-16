@@ -123,6 +123,10 @@ class ViewCheck:
             rifiutato la prova per il tetto.
         over_limit: se la stima supera il tetto ai byte del profilo. Non rende la vista non
             valida.
+        depends_on: le altre viste del dataset personalizzato che il suo SQL cita.
+        affected_by: le viste non valide da cui dipende, direttamente o tramite altre.
+        warnings: perché l'esito potrebbe cambiare dopo la pubblicazione, o cosa non si è potuto
+            controllare.
     """
 
     name: str
@@ -131,6 +135,9 @@ class ViewCheck:
     reason: str | None = None
     estimated_bytes: int | None = None
     over_limit: bool = False
+    depends_on: tuple[str, ...] = ()
+    affected_by: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
 
 
 def to_json(result: PullResult | ViewCheck) -> dict[str, Any]:
@@ -385,11 +392,80 @@ def _read_files(paths: dict[str, Path]) -> tuple[dict[str, ViewFile], dict[str, 
     return files, refused
 
 
+type _Graph = dict[str, set[str]]
+"""Per ogni vista, le altre viste del dataset personalizzato che cita."""
+
+
+def _references(target: _Target, sql: str) -> set[str]:
+    """I nomi citati da ``sql`` nel dataset personalizzato, con o senza progetto."""
+    return {
+        _composed(ref.name)
+        for ref in _sql.table_references(sql)
+        if ref.dataset == target.dataset and ref.project in {None, target.project}
+    }
+
+
+def _reachable(graph: _Graph, name: str) -> set[str]:
+    """Le viste da cui ``name`` dipende, anche tramite altre; sé stessa solo in un ciclo."""
+    found: set[str] = set()
+    pending = list(graph.get(name, ()))
+    while pending:
+        current = pending.pop()
+        if current not in found:
+            found.add(current)
+            pending += graph.get(current, ())
+    return found
+
+
+def _cycles(graph: _Graph) -> dict[str, str]:
+    """Il motivo per ogni vista che dipende da sé stessa, con le viste del suo ciclo."""
+    reached = {name: _reachable(graph, name) for name in graph}
+    return {
+        name: "it is in a dependency cycle: "
+        + ", ".join(sorted(other for other in names if name in reached.get(other, ())))
+        for name, names in reached.items()
+        if name in names
+    }
+
+
+def _finish(
+    results: dict[str, ViewCheck], graph: _Graph, warnings: dict[str, list[str]], names: list[str]
+) -> list[ViewCheck]:
+    """Gli esiti delle viste ``names`` con dipendenze, viste non valide a monte e avvisi."""
+    invalid = {name for name, result in results.items() if result.outcome == "invalid"}
+    return [
+        dataclasses.replace(
+            results[name],
+            depends_on=tuple(sorted(graph.get(name, ()))),
+            affected_by=tuple(sorted((_reachable(graph, name) & invalid) - {name})),
+            warnings=tuple(warnings.get(name, ())),
+        )
+        for name in sorted(names)
+    ]
+
+
+def _unpublished(
+    client: Any, target: _Target, objects: dict[str, str], files: dict[str, ViewFile]
+) -> dict[str, str]:
+    """L'avviso per ciascuno dei ``files`` che non è pubblicato così com'è."""
+    notes: dict[str, str] = {}
+    for name, file in files.items():
+        if objects.get(name) != _VIEW:
+            notes[name] = f"it depends on '{name}', which is not published yet"
+        elif not same_text(file.sql, _published(client, target, name).sql):
+            notes[name] = f"it depends on '{name}', whose file differs from the published view"
+    return {
+        name: f"{note}: the outcome may change after publication" for name, note in notes.items()
+    }
+
+
 def check_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[ViewCheck]:
     """Controlla che le viste del repository siano valide, senza eseguirle e senza costi.
 
-    Ogni file passa dal controllo locale (nome, intestazione, una sola lettura) e poi dalla prova
-    a secco di BigQuery.
+    Ogni file passa dal controllo locale (nome, intestazione, una sola lettura, nessun ciclo di
+    dipendenze) e poi dalla prova a secco di BigQuery, che vede le altre viste come sono
+    pubblicate. Anche le viste da cui quelle nominate dipendono passano dalla prova, ma tra gli
+    esiti non ci sono.
 
     Args:
         resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
@@ -410,18 +486,33 @@ def check_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[Vi
     if unknown := [name for name in wanted if name not in paths]:
         raise UnknownViewError(unknown, _FILE)
     files, refused = _read_files(paths)
-    results = [_invalid(name, "local", reason) for name, reason in refused.items()]
+    references = {name: _references(target, file.sql) for name, file in files.items()}
+    refused |= _cycles({name: found & set(paths) for name, found in references.items()})
+    shown = wanted or list(paths)
+    checked = {name: _invalid(name, "local", reason) for name, reason in refused.items()}
     client = auth.bigquery_client(resolved)
     try:
-        _objects(client, target)
+        objects = _objects(client, target)
+        known = set(paths) | {name for name, kind in objects.items() if kind == _VIEW}
+        graph = {name: found & known for name, found in references.items()}
+        upstream = {name: _reachable(graph, name) for name in shown}
+        needed = set(shown).union(*upstream.values())
         for name, file in files.items():
-            if not wanted or name in wanted:
+            if name in needed and name not in checked:
                 # Righe vuote al posto dell'intestazione: le posizioni nei motivi di BigQuery
                 # sono così quelle del file.
                 text = "\n" * file.header_lines + file.sql
-                results.append(_dry_run(client, target, name, text))
+                checked[name] = _dry_run(client, target, name, text)
+        cited = set().union(*upstream.values())
+        notes = _unpublished(
+            client, target, objects, {n: file for n, file in files.items() if n in cited}
+        )
     finally:
         client.close()
-    results = sorted((r for r in results if not wanted or r.name in wanted), key=lambda r: r.name)
+    warnings = {
+        name: [notes[other] for other in sorted(names - {name}) if other in notes]
+        for name, names in upstream.items()
+    }
+    results = _finish(checked, graph, warnings, shown)
     _log_outcomes("views.checked", target, results)
     return results

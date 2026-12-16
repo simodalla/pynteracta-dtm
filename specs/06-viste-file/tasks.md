@@ -129,7 +129,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Aggiungere `ViewCheck`, la prova a secco e `check_views` per i file, ancora senza dipendenze;
      log `views.dry_run` e `views.checked`.
 
-### [ ] T09 – Dipendenze e cicli in `check`
+### [x] T09 – Dipendenze e cicli in `check`
 
 - Criteri: 06-C09
 - Dipende da: T03, T08
