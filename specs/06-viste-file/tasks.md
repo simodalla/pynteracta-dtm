@@ -103,7 +103,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Estendere `FakeObject` e `FakeBigQueryClient` in `tests/unit/bigquery_fakes.py`.
   3. Aggiungere a `tests/unit/conftest.py` le fixture `views_bigquery` e `content_repo`.
 
-### [ ] T07 – `pull` nella libreria
+### [x] T07 – `pull` nella libreria
 
 - Criteri: 06-C03, 06-C04, 06-C05 (libreria)
 - Dipende da: T02, T04, T06
