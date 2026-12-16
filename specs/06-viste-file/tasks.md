@@ -11,7 +11,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
 
 ## Elenco
 
-### [ ] T01 – Caratterizzazione del motivo di BigQuery
+### [x] T01 – Caratterizzazione del motivo di BigQuery
 
 - Criteri: caratterizzazione prevista dal piano, prima di 06-C07
 - Dipende da: nessuno
