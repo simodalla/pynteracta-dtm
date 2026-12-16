@@ -203,7 +203,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Scrivere `resources/guide.md` con i contenuti chiesti dalla spec.
   3. Aggiungere `guide_text` a `content.py` e il comando `guide` a `cli/content.py`.
 
-### [ ] T15 – Errori comuni, scritture vietate, segreti e isolamento
+### [x] T15 – Errori comuni, scritture vietate, segreti e isolamento
 
 - Criteri: 06-C12, 06-C13, 06-C14, 06-C16, 06-C17
 - Dipende da: T13, T14
