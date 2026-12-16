@@ -50,7 +50,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Aggiungere a `_sql.py` `TableRef`, `table_references` e `strip_final_semicolon`, con il logger
      silenziato.
 
-### [ ] T04 – Formato dei file di vista
+### [x] T04 – Formato dei file di vista
 
 - Criteri: 06-C06 (motivi del formato), 06-C03 (scrittura), 06-C04 (testi uguali), 06-C16 (lettura
   di un file, eccezioni)
