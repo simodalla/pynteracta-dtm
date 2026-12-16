@@ -3,11 +3,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Annotated
 
 import typer
-from rich.markup import escape
 
 from pynteracta_dtm import views
 from pynteracta_dtm.cli._common import (
@@ -33,13 +31,6 @@ def _group() -> None:
 
 def _warn(message: str) -> None:
     typer.echo(f"Warning: {message}", err=True)
-
-
-def _table(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> None:
-    """Come ``print_table``, con le celle alla lettera: un motivo può avere parentesi quadre."""
-    print_table(
-        columns, [[None if cell is None else escape(str(cell)) for cell in row] for row in rows]
-    )
 
 
 @app.command("pull")
@@ -75,7 +66,7 @@ def pull_command(
     if state.output is OutputFormat.JSON:
         print_json([views.to_json(result) for result in results])
         return
-    _table(["View", "Outcome", "Reason"], [(r.name, r.outcome, r.reason) for r in results])
+    print_table(["View", "Outcome", "Reason"], [(r.name, r.outcome, r.reason) for r in results])
 
 
 def _estimate(result: views.ViewCheck) -> str | None:
@@ -115,7 +106,7 @@ def check_command(
     if state.output is OutputFormat.JSON:
         print_json([views.to_json(result) for result in results])
     else:
-        _table(
+        print_table(
             ["View", "Outcome", "Step", "Estimated bytes", "Affected by", "Reason"],
             [
                 (r.name, r.outcome, r.step, _estimate(r), ", ".join(r.affected_by), r.reason)
@@ -148,7 +139,7 @@ def diff_command(
     if state.output is OutputFormat.JSON:
         print_json([views.to_json(result) for result in results])
     else:
-        _table(
+        print_table(
             ["View", "Outcome", "Changed", "Reason"],
             [(r.name, r.outcome, ", ".join(r.changed), r.reason) for r in results],
         )

@@ -232,8 +232,8 @@ pynteracta-dtm views diff  [NAMES]... [--exit-code]
   ha anche nel campo `warnings`.
 - `check` segnala su standard error le viste con la stima oltre il tetto; in tabella la stima porta
   `(over limit)`.
-- Motivi e nomi passano da `rich.markup.escape` prima di `print_table`. Le differenze si stampano
-  con `typer.echo`, senza Rich.
+- Motivi e nomi si stampano alla lettera: ci pensa `print_table`, quindi senza
+  `rich.markup.escape`. Le differenze si stampano con `typer.echo`, senza Rich.
 - Codici di uscita: 0, 1 (scrittura non riuscita), 2, 3, 4, 5, 7 (`check`), 8 (`diff --exit-code`).
 
 Superficie pubblica della libreria:
