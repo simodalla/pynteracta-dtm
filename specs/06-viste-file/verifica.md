@@ -49,7 +49,7 @@ Tutti i test stanno in `tests/unit/` e passano. La spec non prevede verifiche ma
 | `uv run pytest -m "not integration"` | verde: 1414 passati, 12 deselezionati (integrazione) |
 | `uv run mkdocs build --strict` | verde |
 | `uv run pre-commit run --all-files` | verde |
-| `tests/integration/test_views_live.py` (facoltativo) | passato con T18, prima delle correzioni della revisione; non ripetuto dopo |
+| `tests/integration/test_views_live.py` (facoltativo) | passato: 2 test su 2 con T18 e di nuovo il 2026-12-16 dopo le correzioni della revisione, lanciato dal maintainer |
 
 ## Copertura
 
