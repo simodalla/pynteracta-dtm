@@ -459,29 +459,8 @@ def _unpublished(
     }
 
 
-def check_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[ViewCheck]:
-    """Controlla che le viste del repository siano valide, senza eseguirle e senza costi.
-
-    Ogni file passa dal controllo locale (nome, intestazione, una sola lettura, nessun ciclo di
-    dipendenze) e poi dalla prova a secco di BigQuery, che vede le altre viste come sono
-    pubblicate. Anche le viste da cui quelle nominate dipendono passano dalla prova, ma tra gli
-    esiti non ci sono.
-
-    Args:
-        resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
-        names: le viste da controllare; nessun nome le controlla tutte.
-
-    Returns:
-        Un esito per vista, in ordine di nome. Una vista non valida è un esito, non un errore.
-
-    Raises:
-        ConfigurationError: campo mancante o cartella del repository assente.
-        UnknownViewError: un nome non ha un file, prima di ogni prova a secco.
-        AuthenticationError: sessione Google assente o rifiutata.
-        BigQueryError: errore di BigQuery o della rete diverso dal rifiuto del SQL di una vista.
-    """
-    target = _target(resolved)
-    wanted = _names(names)
+def _check_files(resolved: ResolvedProfile, target: _Target, wanted: list[str]) -> list[ViewCheck]:
+    """Il controllo dei file: passo locale, cicli, prova a secco e dipendenze."""
     paths = _paths(target)
     if unknown := [name for name in wanted if name not in paths]:
         raise UnknownViewError(unknown, _FILE)
@@ -513,6 +492,81 @@ def check_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[Vi
         name: [notes[other] for other in sorted(names - {name}) if other in notes]
         for name, names in upstream.items()
     }
-    results = _finish(checked, graph, warnings, shown)
+    return _finish(checked, graph, warnings, shown)
+
+
+def _check_published(
+    resolved: ResolvedProfile, target: _Target, wanted: list[str]
+) -> list[ViewCheck]:
+    """Il controllo delle viste pubblicate, con la prova a secco di una lettura di ciascuna."""
+    graph: _Graph = {}
+    warnings: dict[str, list[str]] = {}
+    legacy: set[str] = set()
+    client = auth.bigquery_client(resolved)
+    try:
+        objects = _objects(client, target)
+        standard = {name for name, kind in objects.items() if kind == _VIEW}
+        if unknown := [name for name in wanted if name not in standard]:
+            raise UnknownViewError(unknown, _PUBLISHED)
+        # Prima i metadati delle viste chieste e di quelle da cui dipendono, poi le prove.
+        pending = wanted or sorted(standard)
+        while pending:
+            found: set[str] = set()
+            for name in pending:
+                view = _published(client, target, name)
+                graph[name] = set()
+                if view.legacy:
+                    legacy.add(name)
+                    continue
+                try:
+                    graph[name] = _references(target, view.sql) & standard
+                except QueryRejectedError:
+                    warnings[name] = ["its dependencies could not be read from the published SQL"]
+                found |= graph[name]
+            pending = sorted(found - set(graph))
+        if unknown := [name for name in wanted if name in legacy]:
+            raise UnknownViewError(unknown, _PUBLISHED)
+        q = _sql.quote_identifier
+        dataset = f"{q(target.project)}.{q(target.dataset)}"
+        checked = {
+            name: _dry_run(client, target, name, f"SELECT * FROM {dataset}.{q(name)}")
+            for name in sorted(set(graph) - legacy)
+        }
+    finally:
+        client.close()
+    return _finish(checked, graph, warnings, wanted or list(checked))
+
+
+def check_views(
+    resolved: ResolvedProfile, names: Sequence[str] = (), *, published: bool = False
+) -> list[ViewCheck]:
+    """Controlla che le viste siano valide, senza eseguirle e senza costi.
+
+    Di norma controlla i file del repository. Ogni file passa dal controllo locale (nome,
+    intestazione, una sola lettura, nessun ciclo di dipendenze) e poi dalla prova a secco di
+    BigQuery, che vede le altre viste come sono pubblicate. Anche le viste da cui quelle nominate
+    dipendono passano dalla prova, ma tra gli esiti non ci sono.
+
+    Con ``published`` controlla invece le viste standard pubblicate, con la prova a secco di una
+    lettura di ciascuna, e non legge i file: serve dopo la ricostruzione del datamart.
+
+    Args:
+        resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
+        names: le viste da controllare; nessun nome le controlla tutte.
+        published: controlla le viste pubblicate invece dei file.
+
+    Returns:
+        Un esito per vista, in ordine di nome. Una vista non valida è un esito, non un errore.
+
+    Raises:
+        ConfigurationError: campo mancante o cartella del repository assente.
+        UnknownViewError: un nome non ha un file, o una vista standard pubblicata, prima di
+            ogni prova a secco.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: errore di BigQuery o della rete diverso dal rifiuto del SQL di una vista.
+    """
+    target = _target(resolved)
+    check = _check_published if published else _check_files
+    results = check(resolved, target, _names(names))
     _log_outcomes("views.checked", target, results)
     return results

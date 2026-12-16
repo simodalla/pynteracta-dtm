@@ -142,7 +142,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   3. Estendere le prove alle viste da cui le nominate dipendono, senza elencarle.
   4. Calcolare `affected_by` e gli avvisi sui file diversi dal pubblicato o non pubblicati.
 
-### [ ] T10 – `check` delle viste pubblicate nella libreria
+### [x] T10 – `check` delle viste pubblicate nella libreria
 
 - Criteri: 06-C08, 06-C09 (viste pubblicate)
 - Dipende da: T09

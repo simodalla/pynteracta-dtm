@@ -170,3 +170,38 @@ def test_cycle_reason_names_only_its_own_views(views_bigquery, content_repo):
     assert results["v1"].reason.endswith("v1, v2")
     assert results["v3"].reason.endswith("v3")
     assert "v1" not in results["v3"].reason
+
+
+# --- Viste pubblicate ------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("06-C09")
+@pytest.mark.criterio("06-C08")
+def test_published_views_touched_by_an_invalid_one(chain, content_repo):
+    chain.dry_runs = {"`example_c`": chain.dry_runs["example_old"]}
+
+    (result,) = views.check_views(content_repo.profile(), ["example_a"], published=True)
+
+    assert (result.depends_on, result.affected_by) == (("example_b",), ("example_c",))
+    assert result.warnings == ()
+    assert len(sent(chain)) == len("ABC")
+
+
+@pytest.mark.criterio("06-C09")
+def test_published_sql_that_cannot_be_parsed_is_still_checked(views_bigquery, content_repo):
+    publish(views_bigquery, "example_a", "SELECT FROM WHERE (")
+
+    (result,) = views.check_views(content_repo.profile(), published=True)
+
+    assert (result.outcome, result.depends_on) == ("valid", ())
+    assert "dependencies" in result.warnings[0]
+
+
+@pytest.mark.criterio("06-C09")
+def test_header_in_the_published_sql_does_not_hide_dependencies(views_bigquery, content_repo):
+    publish(views_bigquery, "example_a", f'/* pynteracta-dtm\ndescription = "x"\n*/\n{A};')
+    publish(views_bigquery, "example_b", "SELECT 1")
+
+    results = by_name(views.check_views(content_repo.profile(), published=True))
+
+    assert results["example_a"].depends_on == ("example_b",)

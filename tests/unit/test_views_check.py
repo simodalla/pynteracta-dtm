@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeQuery
+from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeObject, FakeQuery
 from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import views
@@ -200,3 +200,71 @@ def test_denied_dataset_is_an_error_even_without_files(views_bigquery, content_r
 
     with pytest.raises(BigQueryError, match=PROJECT):
         views.check_views(content_repo.profile())
+
+
+# --- Libreria: viste pubblicate --------------------------------------------------------------
+
+
+def published_read(name):
+    return f"SELECT * FROM `{PROJECT}`.`{CUSTOM_DATASET}`.`{name}`"
+
+
+@pytest.fixture
+def published(views_bigquery, content_repo):
+    """Tre viste pubblicate, di cui una legacy, altri oggetti e solo file non validi."""
+    for name in ("example_a", "example_b"):
+        views_bigquery.add(CUSTOM_DATASET, name, FakeObject(view_query=SQL))
+    views_bigquery.add(CUSTOM_DATASET, "example_old", FakeObject(view_query="x", legacy=True))
+    views_bigquery.add(CUSTOM_DATASET, "example_mat", FakeObject(type="MATERIALIZED_VIEW"))
+    views_bigquery.add(CUSTOM_DATASET, "example_table", FakeObject(type="TABLE"))
+    content_repo.write("example_a", "DROP TABLE x")
+    content_repo.write("example_only_file", "not sql")
+    return views_bigquery
+
+
+@pytest.mark.criterio("06-C08")
+def test_published_views_are_read_and_files_are_not(published, content_repo):
+    results = views.check_views(content_repo.profile(), published=True)
+
+    assert [(r.name, r.outcome) for r in results] == [
+        ("example_a", "valid"),
+        ("example_b", "valid"),
+    ]
+    assert [r.estimated_bytes for r in results] == [ESTIMATE, ESTIMATE]
+    calls = dry_runs(published)
+    assert [call.target for call in calls] == [
+        published_read("example_a"),
+        published_read("example_b"),
+    ]
+    assert all(c.config.maximum_bytes_billed == DEFAULT_MAX_BYTES_BILLED for c in calls)
+    assert all(c.config.default_dataset is None for c in calls)
+
+
+@pytest.mark.criterio("06-C08")
+def test_published_view_that_no_longer_works(published, content_repo):
+    published.dry_runs["example_a"] = refused()
+
+    results = by_name(views.check_views(content_repo.profile(), published=True))
+
+    assert (results["example_a"].step, results["example_a"].reason) == ("dry_run", REASON)
+    assert results["example_b"].outcome == "valid"
+
+
+@pytest.mark.criterio("06-C08")
+def test_published_names(published, content_repo):
+    results = views.check_views(content_repo.profile(), ["example_b"], published=True)
+
+    assert [r.name for r in results] == ["example_b"]
+    assert len(dry_runs(published)) == 1
+
+
+@pytest.mark.criterio("06-C08")
+@pytest.mark.parametrize(
+    "name", ["example_only_file", "example_table", "example_mat", "example_old"]
+)
+def test_name_that_is_not_a_published_standard_view(published, content_repo, name):
+    with pytest.raises(UnknownViewError) as raised:
+        views.check_views(content_repo.profile(), ["example_a", name], published=True)
+
+    assert raised.value.names == (name,)
+    assert dry_runs(published) == []
