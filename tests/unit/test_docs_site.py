@@ -13,6 +13,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pynteracta_dtm import content, views
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MKDOCS_CONFIG = REPO_ROOT / "mkdocs.yml"
 INTERNAL_NAMES = frozenset({"prd", "adr", "specs"})
@@ -330,3 +332,100 @@ def test_pages_say_that_the_reading_limits_can_only_be_narrowed(page):
     assert "can only make them stricter" in text
     assert "union" in text
     assert "lowest" in text
+
+
+VIEWS_PAGE = REPO_ROOT / "docs" / "views.md"
+# Nomi negli esempi della pagina delle viste: oggetti, viste e profili, oltre a progetto e dataset.
+VIEWS_EXAMPLE_NAMES = [
+    *EXAMPLE_VALUES,
+    re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
+    re.compile(r"views (?:pull|check|diff)[ ]+(?:--[\w-]+[ ]+)*([A-Za-z][\w.-]*)"),
+    re.compile(r"--content-dir\s+(\S+)"),
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r'resolve_profile\("([^"]+)"\)'),
+    re.compile(r'"name":\s*"([^"]+)"'),
+]
+
+
+@pytest.mark.criterio("06-C18")
+@pytest.mark.parametrize("page", ["views/index.html", "api/views/index.html"])
+def test_site_has_views_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("06-C18")
+def test_views_pages_are_in_the_navigation():
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    pages = yaml.safe_dump(config["nav"])
+
+    assert "- Views: views.md" in pages
+    assert "api/views.md" in pages
+
+
+@pytest.mark.criterio("06-C18")
+def test_api_page_documents_content_and_views(site):
+    html = (site / "api" / "views" / "index.html").read_text(encoding="utf-8")
+
+    for module in (content, views):
+        for name in module.__all__:
+            assert f'id="{module.__name__}.{name}"' in html, name
+
+
+@pytest.mark.criterio("06-C18")
+def test_views_page_covers_commands_format_and_exit_codes():
+    text = VIEWS_PAGE.read_text(encoding="utf-8")
+
+    for item in (
+        "content init",
+        "views pull",
+        "views check",
+        "views diff",
+        "pynteracta-dtm guide",
+        "--force",
+        "--published",
+        "--exit-code",
+        "/* pynteracta-dtm",
+        "AGENTS.md",
+        "affected_by",
+        "max_bytes_billed",
+        "| 7 |",
+        "| 8 |",
+    ):
+        assert item in text, item
+
+
+@pytest.mark.criterio("06-C18")
+@pytest.mark.criterio("06-C17")
+def test_views_examples_use_only_fake_values():
+    blocks = FENCE.findall(VIEWS_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in VIEWS_EXAMPLE_NAMES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    assert [value for value in values if "example" not in value.lower()] == []
+
+
+@pytest.mark.criterio("06-C18")
+def test_configuration_page_says_who_uses_content_dir():
+    rows = [
+        line
+        for line in CONFIGURATION_PAGE.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| `content_dir`")
+    ]
+
+    assert len(rows) == 1
+    assert "`content`" in rows[0]
+    assert "`views`" in rows[0]
+
+
+@pytest.mark.criterio("06-C18")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_the_views(page):
+    text = (REPO_ROOT / page).read_text(encoding="utf-8")
+
+    for item in ("content init", "views pull", "views check", "views diff", "guide"):
+        assert item in text, item

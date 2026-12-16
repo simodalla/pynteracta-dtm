@@ -52,7 +52,7 @@ If the file does not exist, the configuration is empty and the current profile i
 | `max_bytes_billed` | cap on the bytes billed by each query | `1073741824` (1 GiB) | integer greater than zero |
 | `max_rows` | most rows a query or a preview shows on the screen | `100` | integer greater than zero |
 | `hidden_columns` | columns that `preview` never shows nor exports | none | list of column names; in `config set`, in environment variables and options, names separated by commas |
-| `content_dir` | directory of the content repository | none | path |
+| `content_dir` | directory of the content repository, used by the `content` and [`views`](views.md) commands | none | path |
 | `pynteracta_profile` | `pynteracta` profile used for field labels | none | not empty |
 
 In paths, `~` stands for your home directory. Only the form of the values is checked: the tool
@@ -224,6 +224,8 @@ The real `show` output lists every key.
 | 4 | Google session missing, expired or revoked, or login failed; see [authentication](authentication.md#exit-codes) |
 | 5 | BigQuery error or network error towards Google or BigQuery |
 | 6 | query refused because it would bill more bytes than `max_bytes_billed`; see [reading](reading.md#exit-codes) |
+| 7 | `views check` found at least one view that is not valid; see [views](views.md#exit-codes) |
+| 8 | `views diff --exit-code` found at least one view that is not equal; see [views](views.md#exit-codes) |
 
 Error messages go to standard error and say what to fix: the file and, when known, the profile,
 the key, the environment variable or the option the wrong value comes from.

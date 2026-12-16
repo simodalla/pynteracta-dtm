@@ -229,7 +229,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   1. Scrivere il test e controllare che il giro normale non lo raccolga e che senza variabili salti.
   2. Aggiungere la variabile a `tests/integration/conftest.py` e a `CONTRIBUTING.md`.
 
-### [ ] T17 – Documentazione pubblicata
+### [x] T17 – Documentazione pubblicata
 
 - Criteri: 06-C18, 06-C17 (valori finti)
 - Dipende da: T14
