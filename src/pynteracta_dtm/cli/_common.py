@@ -32,6 +32,7 @@ from pynteracta_dtm.exceptions import (
     ExportFormatError,
     PreviewError,
     QueryRejectedError,
+    UnknownViewError,
 )
 
 EXIT_SUCCESS = 0
@@ -158,6 +159,19 @@ def read_errors(state: CliState) -> Generator[None]:
             yield
     except (QueryRejectedError, PreviewError, ExportFormatError) as exc:
         raise fail(str(exc), EXIT_USAGE) from None
+
+
+@contextmanager
+def view_errors(state: CliState) -> Generator[None]:
+    """Come :func:`auth_errors`, più i nomi di vista sconosciuti (2) e i file non scritti (1)."""
+    try:
+        with auth_errors(state):
+            yield
+    except UnknownViewError as exc:
+        raise fail(str(exc), EXIT_USAGE) from None
+    except OSError as exc:
+        name = exc.filename or "the content repository"
+        raise fail(f"cannot write '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
 def print_json(data: Any) -> None:

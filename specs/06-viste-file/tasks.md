@@ -72,7 +72,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   3. Creare `content.py` con `ViewFile`, `read_view_file`, `render_view_file`, `same_text` e la
      funzione che toglie l'intestazione da un SQL pubblicato.
 
-### [ ] T05 – `content init`
+### [x] T05 – `content init`
 
 - Criteri: 06-C01, 06-C15 (JSON di `content init`), 06-C16 (preparazione)
 - Dipende da: T04
