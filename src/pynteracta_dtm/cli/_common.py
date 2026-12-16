@@ -16,6 +16,7 @@ from typing import Any
 import typer
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from pynteracta_dtm.config import (
     PROFILE_ENV,
@@ -168,8 +169,15 @@ def print_json(data: Any) -> None:
 def print_table(
     columns: Sequence[str], rows: Sequence[Sequence[object]], *, title: str | None = None
 ) -> None:
-    """Stampa una tabella leggibile; ``None`` diventa una cella vuota."""
-    table = Table(*columns, title=title)
+    """Stampa una tabella leggibile; ``None`` diventa una cella vuota.
+
+    Celle, intestazioni e titolo escono alla lettera: come ``Text``, Rich non vi cerca né markup
+    (``[b]``) né emoji (``:smile:``). Chi chiama non deve usare ``rich.markup.escape``.
+    """
+    # Lo stile predefinito del titolo Rich lo applica solo alle stringhe, non ai ``Text``.
+    table = Table(title=None if title is None else Text(title, style="table.title"))
+    for column in columns:
+        table.add_column(Text(column))
     for row in rows:
-        table.add_row(*("" if cell is None else str(cell) for cell in row))
+        table.add_row(*(Text("" if cell is None else str(cell)) for cell in row))
     Console().print(table)

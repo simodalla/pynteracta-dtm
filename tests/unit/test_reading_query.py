@@ -208,6 +208,21 @@ def test_query_prints_a_table(results, catalog_config):
 
 
 @pytest.mark.criterio("05-C01")
+def test_query_prints_square_brackets_as_they_are(results, catalog_config):
+    results.query_result = bf.FakeQuery(
+        columns=[bf.column("example [foo]"), bf.column("example [/b]")],
+        rows=[{"example [foo]": "x [/b] y", "example [/b]": "a [foo] b"}],
+    )
+
+    result = _cli(catalog_config, "query", "SELECT 1")
+
+    assert result.exit_code == 0, result.stderr
+    assert "example [foo]" in result.stdout
+    assert "example [/b]" in result.stdout
+    assert ["x [/b] y", "a [foo] b"] in bf.table_rows(result.stdout)
+
+
+@pytest.mark.criterio("05-C01")
 def test_query_as_json(results, catalog_config):
     result = _cli(catalog_config, "--output", "json", "query", "SELECT 1")
 

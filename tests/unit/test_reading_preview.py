@@ -264,6 +264,17 @@ def test_preview_hides_columns_on_screen(objects, catalog_config, output):
 
 
 @pytest.mark.criterio("05-C07")
+def test_preview_prints_square_brackets_as_they_are(objects, catalog_config):
+    rows = [{"example_name": "x [/b] y", "EXAMPLE_EMAIL": "a [foo] b", "example_id": 1}]
+    objects.add(bf.READ_DATASET, TABLE, bf.FakeObject("TABLE", columns=COLUMNS, rows=rows))
+
+    result = _cli(catalog_config, "preview", TABLE)
+
+    assert result.exit_code == 0, result.stderr
+    assert ["x [/b] y", "a [foo] b", "1"] in bf.table_rows(result.stdout)
+
+
+@pytest.mark.criterio("05-C07")
 @pytest.mark.parametrize(
     ("global_args", "option", "expected"),
     [
