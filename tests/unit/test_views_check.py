@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeObject, FakeQuery
+from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeObject, FakeQuery, table_rows
 from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import views
+from pynteracta_dtm.cli._common import EXIT_INVALID_VIEWS, EXIT_SUCCESS, EXIT_USAGE
 from pynteracta_dtm.config import DEFAULT_MAX_BYTES_BILLED
 from pynteracta_dtm.exceptions import BigQueryError, UnknownViewError
 
@@ -268,3 +271,86 @@ def test_name_that_is_not_a_published_standard_view(published, content_repo, nam
 
     assert raised.value.names == (name,)
     assert dry_runs(published) == []
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("06-C07")
+def test_cli_check_of_valid_views(views_bigquery, content_repo):
+    content_repo.write("example_a", SQL)
+
+    result = content_repo.run("views", "check")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert table_rows(result.stdout) == [["example_a", "valid", "", str(ESTIMATE), "", ""]]
+    assert result.stderr == ""
+
+
+@pytest.mark.criterio("06-C06")
+@pytest.mark.criterio("06-C07")
+def test_cli_check_exits_with_7_and_reports_every_view(views_bigquery, content_repo):
+    content_repo.write("example_a", "DROP TABLE x")
+    content_repo.write("example_b", "SELECT example_old FROM example_read.T")
+    content_repo.write("example_c", SQL)
+    views_bigquery.dry_runs["example_old"] = refused("No [/b] and [x] here")
+
+    result = content_repo.run("views", "check")
+
+    assert result.exit_code == EXIT_INVALID_VIEWS
+    rows = table_rows(result.stdout)
+    assert [row[:3] for row in rows if row[0]] == [
+        ["example_a", "invalid", "local"],
+        ["example_b", "invalid", "dry_run"],
+        ["example_c", "valid", ""],
+    ]
+    assert "No [/b] and [x] here" in " ".join(row[-1] for row in rows)
+
+
+@pytest.mark.criterio("06-C09")
+def test_cli_check_of_a_valid_view_that_depends_on_an_invalid_one(views_bigquery, content_repo):
+    content_repo.write("example_a", f"SELECT 1 FROM {CUSTOM_DATASET}.example_c")
+    content_repo.write("example_c", "DROP TABLE x")
+
+    result = content_repo.run("views", "check", "example_a")
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert table_rows(result.stdout)[0][4] == "example_c"
+    assert "Warning: 'example_a': it depends on 'example_c'" not in result.stderr
+
+
+@pytest.mark.criterio("06-C09")
+def test_cli_check_prints_the_warnings(views_bigquery, content_repo):
+    content_repo.write("example_a", f"SELECT 1 FROM {CUSTOM_DATASET}.example_c")
+    content_repo.write("example_c", SQL)
+
+    result = content_repo.run("views", "check", output="json")
+
+    shown = {item["name"]: item for item in json.loads(result.stdout)}
+    (warning,) = shown["example_a"]["warnings"]
+    assert "not published" in warning
+    assert f"Warning: 'example_a': {warning}" in result.stderr
+
+
+@pytest.mark.criterio("06-C07")
+def test_cli_check_reports_the_estimate_over_the_cap(views_bigquery, content_repo):
+    content_repo.write("example_a", SQL)
+
+    result = content_repo.run("--max-bytes-billed", str(LIMIT), "views", "check")
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert table_rows(result.stdout)[0][3] == f"{ESTIMATE} (over limit)"
+    assert "max_bytes_billed" in result.stderr
+
+
+@pytest.mark.criterio("06-C08")
+def test_cli_check_of_published_views(published, content_repo):
+    good = content_repo.run("views", "check", "--published")
+    published.dry_runs["example_a"] = refused()
+    bad = content_repo.run("views", "check", "--published")
+    unknown = content_repo.run("views", "check", "--published", "example_old")
+
+    assert good.exit_code == EXIT_SUCCESS
+    assert bad.exit_code == EXIT_INVALID_VIEWS
+    assert unknown.exit_code == EXIT_USAGE
+    assert unknown.stdout == ""

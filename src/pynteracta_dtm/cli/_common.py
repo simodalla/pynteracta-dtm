@@ -42,6 +42,8 @@ EXIT_CONFIG = 3
 EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
 EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
 EXIT_COST = 6  # query rifiutata per costo: stima o job oltre il tetto ai byte
+EXIT_INVALID_VIEWS = 7  # `views check`: almeno una vista non è valida
+EXIT_DIFFERENCES = 8  # `views diff --exit-code`: almeno una vista non è uguale
 
 
 class LogLevel(StrEnum):

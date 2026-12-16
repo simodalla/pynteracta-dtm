@@ -178,7 +178,7 @@ moduli pubblici finiscono nel sito: non citano id di requisiti o criteri.
   2. Creare `cli/views.py` con il gruppo `views` e `pull`; registrarlo. Motivi e nomi passano da
      `rich.markup.escape`, salvo che nel frattempo `print_table` lo faccia da sé.
 
-### [ ] T13 – Comandi `views check` e `views diff`
+### [x] T13 – Comandi `views check` e `views diff`
 
 - Criteri: 06-C06, 06-C07, 06-C08, 06-C09, 06-C10, 06-C11 (CLI), 06-C15, 06-C16
 - Dipende da: T10, T11, T12

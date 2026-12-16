@@ -4,9 +4,10 @@
 from __future__ import annotations
 
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, FakeObject
+from bigquery_fakes import CUSTOM_DATASET, FakeObject, table_rows
 
 from pynteracta_dtm import views
+from pynteracta_dtm.cli._common import EXIT_DIFFERENCES, EXIT_SUCCESS, EXIT_USAGE
 from pynteracta_dtm.exceptions import UnknownViewError
 
 SQL = "SELECT example_id\nFROM example_read.EXAMPLE_TABLE"
@@ -151,3 +152,57 @@ def test_empty_dataset_and_missing_directory(views_bigquery, content_repo):
     content_repo.write("example_a", SQL)
 
     assert [r.outcome for r in views.diff_views(content_repo.profile())] == ["only_in_file"]
+
+
+# --- CLI -------------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("06-C10")
+def test_cli_diff_shows_outcomes_and_differences(mixed, content_repo):
+    result = content_repo.run("views", "diff", "sql", "equal", "both")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert table_rows(result.stdout) == [
+        ["both", "different", "sql, description", ""],
+        ["equal", "equal", "", ""],
+        ["sql", "different", "sql", ""],
+    ]
+    lines = result.stdout.splitlines()
+    assert "-SELECT example_id" in lines
+    assert "+SELECT example_name" in lines
+    assert lines.count("--- published/both (description)") == 1
+
+
+@pytest.mark.criterio("06-C10")
+def test_cli_diff_prints_the_sql_as_it_is(views_bigquery, content_repo):
+    content_repo.write("example_a", "SELECT '[/b]' AS example_x")
+    publish(views_bigquery, "example_a", "SELECT '[bold]' AS example_x")
+
+    result = content_repo.run("views", "diff")
+
+    assert "+SELECT '[/b]' AS example_x" in result.stdout
+    assert "-SELECT '[bold]' AS example_x" in result.stdout
+
+
+@pytest.mark.criterio("06-C11")
+@pytest.mark.parametrize("name", ["sql", "new", "unmanaged", "table"])
+def test_cli_diff_exit_code(mixed, content_repo, name):
+    plain = content_repo.run("views", "diff", name)
+    asked = content_repo.run("views", "diff", "equal", name, "--exit-code")
+    same = content_repo.run("views", "diff", "equal", "--exit-code")
+
+    assert (plain.exit_code, asked.exit_code, same.exit_code) == (
+        EXIT_SUCCESS,
+        EXIT_DIFFERENCES,
+        EXIT_SUCCESS,
+    )
+    assert name in asked.stdout
+
+
+@pytest.mark.criterio("06-C11")
+def test_cli_diff_of_an_unknown_name(mixed, content_repo):
+    result = content_repo.run("views", "diff", "missing", "--exit-code")
+
+    assert result.exit_code == EXIT_USAGE
+    assert "missing" in result.stderr
+    assert result.stdout == ""
