@@ -173,3 +173,109 @@ def test_refusal_reason_is_the_first_reason_or_the_exception_text(kind):
     )
     assert _bigquery.refusal_reason(kind("text", errors=[{"reason": "x"}])) == "text"
     assert _bigquery.refusal_reason(kind("text")) == "text"
+
+
+# --- Errori delle scritture (spec 07) --------------------------------------------------------
+
+VIEW = "view 'example_a' in dataset 'example_custom' of project 'example-project'"
+
+
+def _api(kind, message="Example reason", reason="invalid"):
+    return kind(message, errors=[{"reason": reason, "message": message}])
+
+
+@pytest.mark.criterio("07-C13")
+@pytest.mark.parametrize(
+    ("error", "creating", "text"),
+    [
+        (_api(api_exceptions.Conflict), True, "appeared after the plan"),
+        (_api(api_exceptions.PreconditionFailed), False, "changed after the plan"),
+        (_api(api_exceptions.Conflict), False, "changed after the plan"),
+        (_api(api_exceptions.NotFound), False, "deleted after the plan"),
+    ],
+    ids=["created-meanwhile", "changed", "concurrent", "deleted"],
+)
+def test_write_on_something_that_changed_is_refused(error, creating, text):
+    failure = _bigquery.write_failure(error, VIEW, creating=creating)
+
+    assert failure.kind == "refused"
+    assert text in failure.reason
+
+
+@pytest.mark.criterio("07-C11")
+@pytest.mark.parametrize(
+    "kind",
+    [
+        api_exceptions.BadRequest,
+        api_exceptions.Unauthorized,
+        api_exceptions.TooManyRequests,
+        api_exceptions.RequestRangeNotSatisfiable,
+    ],
+)
+def test_write_that_bigquery_refuses_has_failed(kind):
+    failure = _bigquery.write_failure(_api(kind), VIEW, creating=False)
+
+    assert (failure.kind, failure.reason) == ("failed", "Example reason")
+
+
+@pytest.mark.criterio("07-C11")
+def test_view_created_in_a_missing_dataset_has_failed():
+    failure = _bigquery.write_failure(_api(api_exceptions.NotFound), VIEW, creating=True)
+
+    assert (failure.kind, failure.reason) == ("failed", "Example reason")
+
+
+@pytest.mark.criterio("07-C22")
+@pytest.mark.parametrize(
+    "error",
+    [api_exceptions.Forbidden("no"), _api(api_exceptions.Forbidden, reason="accessDenied")],
+    ids=["plain", "reason"],
+)
+def test_denied_write_asks_for_the_permission_to_write_views(error):
+    failure = _bigquery.write_failure(error, VIEW, creating=True)
+
+    assert failure.kind == "failed"
+    assert "create and update views in the custom dataset" in failure.reason
+
+
+@pytest.mark.criterio("07-C22")
+def test_forbidden_for_another_reason_keeps_it():
+    error = _api(api_exceptions.Forbidden, "Too many updates", "rateLimitExceeded")
+
+    failure = _bigquery.write_failure(error, VIEW, creating=True)
+
+    assert (failure.kind, failure.reason) == ("failed", "Too many updates")
+
+
+@pytest.mark.criterio("07-C22")
+def test_errors_before_the_write_is_sent():
+    session = _bigquery.write_failure(AuthenticationError("expired"), VIEW, creating=True)
+    network = _bigquery.write_failure(BigQueryError("no token"), VIEW, creating=True)
+
+    assert (session.kind, session.reason) == ("session", "expired")
+    assert (network.kind, network.reason) == ("failed", "no token")
+
+
+@pytest.mark.criterio("07-C12")
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionError("SECRET"),
+        TimeoutError("SECRET"),
+        ValueError("SECRET"),
+        KeyboardInterrupt(),
+        api_exceptions.from_http_status(408, "SECRET"),
+        api_exceptions.InternalServerError("SECRET"),
+        api_exceptions.ServiceUnavailable("SECRET"),
+        api_exceptions.GatewayTimeout("SECRET"),
+        api_exceptions.RetryError("SECRET", None),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_every_other_write_error_is_uncertain(error):
+    failure = _bigquery.write_failure(error, VIEW, creating=False)
+
+    assert failure.kind == "uncertain"
+    assert type(error).__name__ in failure.reason
+    assert "SECRET" not in failure.reason
+    assert VIEW in failure.reason

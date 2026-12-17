@@ -84,7 +84,7 @@ strategia di test del piano.
   1. Scrivere i test e vederli fallire.
   2. Aggiungere a `_views.py` la seconda prova a secco per i nomi sospetti e usarla in `check`.
 
-### [ ] T07 – Classificazione degli errori di scrittura
+### [x] T07 – Classificazione degli errori di scrittura
 
 - Criteri: preparazione di 07-C11, 07-C12, 07-C13 e 07-C22
 - Dipende da: nessuno
