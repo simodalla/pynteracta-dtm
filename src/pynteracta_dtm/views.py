@@ -22,7 +22,7 @@ delle viste, conteggi, byte ed esiti: mai il testo SQL, le descrizioni o i motiv
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -117,8 +117,8 @@ class ViewCheck:
             valida.
         depends_on: le altre viste del dataset personalizzato che il suo SQL cita.
         affected_by: le viste non valide da cui dipende, direttamente o tramite altre.
-        warnings: perché l'esito potrebbe cambiare dopo la pubblicazione, o cosa non si è potuto
-            controllare.
+        warnings: quali colonne cambiano rispetto alla vista pubblicata, perché l'esito potrebbe
+            cambiare dopo la pubblicazione, o cosa non si è potuto controllare.
     """
 
     name: str
@@ -278,16 +278,29 @@ def _invalid(name: str, step: CheckStep, reason: str) -> ViewCheck:
     return ViewCheck(name, "invalid", step, reason)
 
 
-def _dry_run(
-    client: Any, target: Target, name: str, sql: str, *, definition: bool = False
-) -> ViewCheck:
-    """L'esito della prova a secco di una vista."""
-    tried = _views.dry_run(client, target, name, sql, definition=definition)
+def _as_check(name: str, tried: _views.DryRun) -> ViewCheck:
+    """L'esito di una prova a secco come esito del controllo della vista."""
     if tried.reason is not None:
         return _invalid(name, "dry_run", tried.reason)
     return ViewCheck(
         name, "valid", estimated_bytes=tried.estimated_bytes, over_limit=tried.over_limit
     )
+
+
+def _column_warnings(
+    read: Callable[[str], Published], standard: set[str], tried: dict[str, _views.DryRun]
+) -> dict[str, str]:
+    """L'avviso per ogni file valido le cui colonne non sono quelle della vista pubblicata."""
+    notes: dict[str, str] = {}
+    for name in sorted(standard & set(tried)):
+        if not tried[name].schema:
+            continue
+        view = read(name)
+        changes = _views.column_changes(view.table.schema, tried[name].schema)
+        if changes is not None and not view.legacy:
+            text = _views.column_text(changes)
+            notes[name] = f"its columns differ from those of the published view: {text}"
+    return notes
 
 
 def _finish(
@@ -310,14 +323,14 @@ def _finish(
 
 
 def _unpublished(
-    client: Any, target: Target, objects: _views.Objects, files: dict[str, ViewFile]
+    read: Callable[[str], Published], standard: set[str], files: dict[str, ViewFile]
 ) -> dict[str, str]:
     """L'avviso per ciascuno dei ``files`` che non è pubblicato così com'è."""
     notes: dict[str, str] = {}
     for name, file in files.items():
-        if name not in _views.standard_views(objects):
+        if name not in standard:
             notes[name] = f"it depends on '{name}', which is not published yet"
-        elif not same_text(file.sql, _views.read_published(client, target, name, objects).sql):
+        elif not same_text(file.sql, read(name).sql):
             notes[name] = f"it depends on '{name}', whose file differs from the published view"
     return {
         name: f"{note}: the outcome may change after publication" for name, note in notes.items()
@@ -325,9 +338,9 @@ def _unpublished(
 
 
 def _add_unmanaged(
-    client: Any,
+    read: Callable[[str], Published],
+    standard: set[str],
     target: Target,
-    objects: _views.Objects,
     graph: _views.Graph,
     shown: list[str],
 ) -> dict[str, str]:
@@ -337,12 +350,12 @@ def _add_unmanaged(
     quelle di cui non si possono ricavare le dipendenze.
     """
     notes: dict[str, str] = {}
-    known = set(graph) | _views.standard_views(objects)
+    known = set(graph) | standard
     while pending := sorted(
         set().union(*(_views.reachable(graph, name) for name in shown)) - set(graph)
     ):
         for name in pending:
-            view = _views.read_published(client, target, name, objects)
+            view = read(name)
             graph[name] = set()
             try:
                 if not view.legacy:
@@ -362,28 +375,36 @@ def _check_files(resolved: ResolvedProfile, target: Target, wanted: list[str]) -
     refused |= _views.cycles({name: found & set(paths) for name, found in references.items()})
     shown = wanted or list(paths)
     checked = {name: _invalid(name, "local", reason) for name, reason in refused.items()}
+    tried: dict[str, _views.DryRun] = {}
     client = auth.bigquery_client(resolved)
     try:
         objects = _views.list_objects(client, target)
-        known = set(paths) | _views.standard_views(objects)
+        standard = _views.standard_views(objects)
+        read = _views.published_reader(client, target, objects)
+        known = set(paths) | standard
         graph = {name: references.get(name, set()) & known for name in paths}
-        unread = _add_unmanaged(client, target, objects, graph, shown)
+        unread = _add_unmanaged(read, standard, target, graph, shown)
         upstream = {name: _views.reachable(graph, name) for name in shown}
         needed = set(shown).union(*upstream.values())
         for name, file in files.items():
             if name in needed and name not in checked:
-                checked[name] = _dry_run(
+                tried[name] = _views.dry_run(
                     client, target, name, _views.definition_text(file), definition=True
                 )
+                checked[name] = _as_check(name, tried[name])
         cited = set().union(*upstream.values())
-        notes = _unpublished(
-            client, target, objects, {n: file for n, file in files.items() if n in cited}
-        )
+        notes = _unpublished(read, standard, {n: file for n, file in files.items() if n in cited})
         notes |= unread
+        columns = _column_warnings(
+            read,
+            standard,
+            {n: t for n, t in tried.items() if n in shown and t.reason is None},
+        )
     finally:
         client.close()
     warnings = {
-        name: [notes[other] for other in sorted(names - {name}) if other in notes]
+        name: [columns[n] for n in (name,) if n in columns]
+        + [notes[other] for other in sorted(names - {name}) if other in notes]
         for name, names in upstream.items()
     }
     return _finish(checked, graph, warnings, shown)
@@ -421,7 +442,12 @@ def _check_published(
         if unknown := [name for name in wanted if name in legacy]:
             raise UnknownViewError(unknown, _views.PUBLISHED)
         checked = {
-            name: _dry_run(client, target, name, _views.read_text(target, objects[name].raw_name))
+            name: _as_check(
+                name,
+                _views.dry_run(
+                    client, target, name, _views.read_text(target, objects[name].raw_name)
+                ),
+            )
             for name in sorted(set(graph) - legacy)
         }
     finally:
@@ -437,7 +463,8 @@ def check_views(
     Di norma controlla i file del repository. Ogni file passa dal controllo locale (nome,
     intestazione, una sola lettura, nessun ciclo di dipendenze) e poi dalla prova a secco di
     BigQuery, che vede le altre viste come sono pubblicate. Anche le viste da cui quelle nominate
-    dipendono passano dalla prova, ma tra gli esiti non ci sono.
+    dipendono passano dalla prova, ma tra gli esiti non ci sono. Se le colonne di un file non sono
+    quelle della vista pubblicata, un avviso dice quali cambiano.
 
     Con ``published`` controlla invece le viste standard pubblicate, con la prova a secco di una
     lettura di ciascuna, e non legge i file: serve dopo la ricostruzione del datamart.

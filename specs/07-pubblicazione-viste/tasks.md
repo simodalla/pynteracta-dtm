@@ -61,7 +61,7 @@ strategia di test del piano.
   2. Aggiungere a `_views.py` `fingerprint` e `marker_state`.
   3. Aggiungere `ViewDiff.edited`, la chiave nel JSON e la colonna `Edited` in tabella.
 
-### [ ] T05 – Colonne che cambiano in `views check`
+### [x] T05 – Colonne che cambiano in `views check`
 
 - Criteri: 07-C14 (`check`)
 - Dipende da: T01, T02, T03

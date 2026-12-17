@@ -188,7 +188,7 @@ def test_names_limit_the_check(views_bigquery, content_repo):
 
 @pytest.mark.criterio("07-C14")
 def test_metadata_requests_of_the_check(views_bigquery, content_repo):
-    """Caratterizzazione: si leggono solo i metadati delle viste pubblicate citate da altre."""
+    """I metadati di ogni vista pubblicata che ha un file servono per confrontare le colonne."""
     texts = {"example_a": f"SELECT 1 FROM {CUSTOM_DATASET}.example_b", "example_b": SQL}
     for name, sql in {**texts, "example_c": SQL}.items():
         views_bigquery.add(CUSTOM_DATASET, name, FakeObject(view_query=sql))
@@ -197,7 +197,7 @@ def test_metadata_requests_of_the_check(views_bigquery, content_repo):
     views.check_views(content_repo.profile())
 
     read = [call.target for call in views_bigquery.calls if call.method == "get_table"]
-    assert read == [f"{CUSTOM_DATASET}.example_b"]
+    assert sorted(read) == [f"{CUSTOM_DATASET}.{name}" for name in (*texts, "example_c")]
 
 
 @pytest.mark.criterio("06-C07")

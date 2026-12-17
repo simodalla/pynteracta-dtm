@@ -14,7 +14,7 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -216,6 +216,18 @@ def read_published(client: Any, target: Target, name: str, objects: Objects) -> 
         )
 
 
+def published_reader(client: Any, target: Target, objects: Objects) -> Callable[[str], Published]:
+    """Una funzione che legge una vista di ``objects`` una volta sola."""
+    found: dict[str, Published] = {}
+
+    def read(name: str) -> Published:
+        if name not in found:
+            found[name] = read_published(client, target, name, objects)
+        return found[name]
+
+    return read
+
+
 def fingerprint(sql: str, description: str | None) -> str:
     """L'impronta di SQL e descrizione, uguale per due testi uguali nel confronto delle viste."""
     texts = json.dumps([visible_lines(sql), visible_lines(description)])
@@ -239,11 +251,15 @@ _SUFFIXED = re.compile(r"(.+)_\d+")
 
 @dataclass(frozen=True, slots=True)
 class DryRun:
-    """L'esito di una prova a secco: il motivo del rifiuto, oppure la stima."""
+    """L'esito di una prova a secco: il motivo del rifiuto, oppure la stima e le colonne.
+
+    Le colonne mancano anche quando BigQuery ha fermato la prova per il tetto ai byte.
+    """
 
     reason: str | None = None
     estimated_bytes: int | None = None
     over_limit: bool = False
+    schema: tuple[SchemaField, ...] = ()
 
 
 def _submit(client: Any, target: Target, name: str, sql: str) -> Any:
@@ -298,18 +314,19 @@ def dry_run(
         job = _submit(client, target, name, sql)
         if isinstance(job, str):
             return DryRun(job)
+        schema = tuple(job.schema or ())
         statement_type = str(job.statement_type)
         estimated = int(job.total_bytes_processed or 0)
         _log.info("views.dry_run", view=name, job_id=job.job_id, estimated_bytes=estimated)
         if statement_type != "SELECT":
             return DryRun(f"only reads are allowed, not {statement_type}")
-        if definition and (found := _duplicates(client, target, name, sql, job.schema or ())):
+        if definition and (found := _duplicates(client, target, name, sql, schema)):
             listed = ", ".join(f"'{column}'" for column in found)
             return DryRun(f"a view cannot have duplicate column names: {listed}")
     except CostLimitError:
         # BigQuery ha capito il SQL e l'ha fermato solo per il costo: la vista è valida.
         return DryRun(over_limit=True)
-    return DryRun(estimated_bytes=estimated, over_limit=estimated > target.limit)
+    return DryRun(estimated_bytes=estimated, over_limit=estimated > target.limit, schema=schema)
 
 
 def definition_text(file: ViewFile) -> str:
@@ -324,6 +341,85 @@ def read_text(target: Target, raw_name: str) -> str:
     """La lettura di una vista pubblicata, da provare a secco."""
     q = _sql.quote_identifier
     return f"SELECT * FROM {q(target.project)}.{q(target.dataset)}.{q(raw_name)}"
+
+
+# --- Colonne ---------------------------------------------------------------------------------
+
+
+_SYNONYMS = {"INTEGER": "INT64", "FLOAT": "FLOAT64", "BOOLEAN": "BOOL", "RECORD": "STRUCT"}
+_STRUCTS = frozenset({"RECORD", "STRUCT"})
+
+
+@dataclass(frozen=True, slots=True)
+class Column:
+    """Una colonna, anche annidata: percorso puntato, tipo e se è ripetuta."""
+
+    path: str
+    kind: str
+    repeated: bool
+
+    @property
+    def shown_type(self) -> str:
+        return f"ARRAY<{self.kind}>" if self.repeated else self.kind
+
+    def same_type(self, other: Column) -> bool:
+        kinds = {_SYNONYMS.get(column.kind, column.kind) for column in (self, other)}
+        return len(kinds) == 1 and self.repeated == other.repeated
+
+
+type ColumnDiff = tuple[tuple[str, ...], tuple[str, ...], tuple[tuple[str, str, str], ...]]
+"""Colonne tolte, aggiunte e con il tipo cambiato (percorso, tipo pubblicato, tipo nuovo)."""
+
+
+def _columns(schema: Iterable[SchemaField], prefix: str = "") -> dict[str, Column]:
+    """Le colonne per percorso in minuscolo, ognuna seguita da quelle annidate."""
+    found: dict[str, Column] = {}
+    for item in schema:
+        kind = str(item.field_type).upper()
+        column = Column(f"{prefix}{item.name}", kind, item.mode == "REPEATED")
+        found[column.path.lower()] = column
+        found |= _columns(item.fields, f"{column.path}.")
+    return found
+
+
+def _missing(columns: dict[str, Column], others: dict[str, Column]) -> tuple[str, ...]:
+    """Le colonne che non sono tra le ``others``; di un gruppo che manca, solo la radice."""
+
+    def reported(key: str) -> bool:
+        parent = key.rpartition(".")[0]
+        return not parent or (parent in others and others[parent].kind in _STRUCTS)
+
+    return tuple(c.path for key, c in columns.items() if key not in others and reported(key))
+
+
+def column_changes(
+    published: Iterable[SchemaField], new: Iterable[SchemaField]
+) -> ColumnDiff | None:
+    """Le colonne che cambiano tra due schemi; ``None`` se sono uguali o uno dei due manca.
+
+    Non contano l'ordine, le maiuscole e i due nomi che BigQuery dà allo stesso tipo.
+    """
+    before, after = _columns(published), _columns(new)
+    if not before or not after:
+        return None
+    retyped = tuple(
+        (column.path, column.shown_type, after[key].shown_type)
+        for key, column in before.items()
+        if key in after and not column.same_type(after[key])
+    )
+    changes = (_missing(before, after), _missing(after, before), retyped)
+    return changes if any(changes) else None
+
+
+def column_text(changes: ColumnDiff) -> str:
+    """Le colonne che cambiano, in una riga."""
+    removed, added, retyped = changes
+    parts = {
+        "removed": [f"'{path}'" for path in removed],
+        "added": [f"'{path}'" for path in added],
+        "type changed": [f"'{path}' ({old} to {new})" for path, old, new in retyped],
+    }
+    return "; ".join(f"{label} {', '.join(names)}" for label, names in parts.items() if names)
 
 
 # --- Dipendenze ------------------------------------------------------------------------------
