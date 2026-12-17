@@ -261,7 +261,7 @@ strategia di test del piano.
      conteggio di quelle rimaste.
   4. Descrivere test, variabile e pulizia in `CONTRIBUTING.md`.
 
-### [ ] T20 – Prova di pubblicazione sul datamart reale (manuale, facoltativa)
+### [x] T20 – Prova di pubblicazione sul datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T16, T19
@@ -278,7 +278,17 @@ strategia di test del piano.
 
   Se il SQL non è conservato o la dipendenza non è visibile, fermarsi: piano ed eventualmente spec vanno
   corretti prima di T21.
-- Esito:
+- Esito: fatta dal maintainer il 2026-12-17, dopo T21, 4 test passati su 4; la pulizia finale non ha
+  segnalato viste rimaste.
+  - BigQuery conserva il SQL così come lo riceve: il secondo giro dà "invariata".
+  - Una vista appena pubblicata è subito visibile a quella che ne dipende.
+  - L'`etag` resta uguale tra due letture senza scritture in mezzo.
+  - L'aggiornamento conserva la descrizione di una colonna che mantiene nome e tipo. Riportato in
+    `docs/views.md`.
+  - BigQuery accetta una vista con una colonna senza nome. Lo strumento continua a rifiutarla, come
+    decide la spec.
+
+  Né la spec né il comportamento previsto dal piano vanno corretti.
 
 ### [x] T21 – Chiusura: PRD e documenti
 

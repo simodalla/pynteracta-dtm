@@ -308,7 +308,7 @@ sezione "Verifica manuale" della spec.
 - **BigQuery rifiuta alla scrittura ciò che la prova a secco accetta** → `failed`, con il motivo e il
   resoconto.
 - **BigQuery cambia il testo del SQL che conserva** → la vista risulterebbe sempre modificata a mano.
-  Non ancora verificato: il test dal vivo lo controlla, con un secondo giro che deve dare "invariata".
+  Verificato con il test dal vivo (T20): il secondo giro dà "invariata".
 - **Molte viste pubblicate** → una richiesta di metadati ciascuna, in sequenza, come `pull` e `diff`.
 - **Più richieste in `views check`** → una `get_table` per ogni file pubblicato, senza costi.
 - **Spostamento di codice** → in un commit separato, con i test esistenti invariati.

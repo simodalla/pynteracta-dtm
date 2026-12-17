@@ -286,9 +286,10 @@ changes. The SQL cannot be read back from it. Do not edit it.
 
 A view is updated in place, not deleted and created again, so its permissions and its authorisations
 on other datasets are kept. Only the SQL, the description and the mark are sent: other labels and the
-expiration stay as they are. If the file has no description, the published one is removed. Do not rely
-on descriptions of single columns set by hand in the console: they are not in the file, and BigQuery
-may not keep them.
+expiration stay as they are. If the file has no description, the published one is removed. In our test
+on BigQuery, the description of a column set by hand was kept when the new SQL returned that column
+with the same name and type. BigQuery does not document this, and these descriptions are not in the
+file: do not rely on them.
 
 ### When a deploy stops
 
