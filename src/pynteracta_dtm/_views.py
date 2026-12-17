@@ -248,6 +248,9 @@ def marker_state(view: Published) -> MarkerState:
 _SUFFIXED = re.compile(r"(.+)_\d+")
 """Un nome con il suffisso che BigQuery dà alle colonne doppie di una query."""
 
+_AUTOMATIC = re.compile(r"f\d+_", re.IGNORECASE)
+"""Un nome come quelli che BigQuery dà alle colonne senza nome di una query."""
+
 
 @dataclass(frozen=True, slots=True)
 class DryRun:
@@ -278,28 +281,50 @@ def _submit(client: Any, target: Target, name: str, sql: str) -> Any:
             return refusal_reason(exc)
 
 
-def _duplicates(
-    client: Any, target: Target, name: str, sql: str, schema: Iterable[SchemaField]
+def _refused_by_name(
+    client: Any, target: Target, name: str, sql: str, suspects: Sequence[str]
 ) -> list[str]:
-    """Le colonne che ``sql`` restituisce più volte, ricavate da un'altra prova a secco.
+    """Le colonne ``suspects`` di ``sql`` che non si possono richiamare per nome.
 
-    Una vista non può averle, ma una query sì: nello schema BigQuery le rinomina con un suffisso
-    (``a``, ``a_1``), che può anche essere un nome vero. Le distingue richiamare ``a`` per nome: se
-    è doppia, BigQuery la rifiuta come ambigua. Senza nomi sospetti non parte nessuna prova.
+    Lo dice un'altra prova a secco, e poi una per colonna se la prima è rifiutata. Senza nomi
+    sospetti non parte nessuna prova.
     """
-    columns = {field.name.lower(): field.name for field in schema}
-    bases = [_SUFFIXED.fullmatch(column) for column in columns]
-    suspects = sorted({columns[m[1]] for m in bases if m and m[1] in columns})
 
-    def ambiguous(names: Sequence[str]) -> bool:
+    def refused(names: Sequence[str]) -> bool:
         selected = ", ".join(f"checked.{_sql.quote_identifier(column)}" for column in names)
         # A capo dopo il SQL: può finire con un commento.
         wrapped = f"SELECT {selected} FROM (\n{sql}\n) AS checked"
         return isinstance(_submit(client, target, name, wrapped), str)
 
-    if not suspects or not ambiguous(suspects):
+    if not suspects or not refused(suspects):
         return []
-    return [column for column in suspects if ambiguous([column])]
+    return [column for column in suspects if refused([column])]
+
+
+def _bad_columns(
+    client: Any, target: Target, name: str, sql: str, schema: Sequence[SchemaField]
+) -> str | None:
+    """Perché le colonne di ``sql`` non vanno in una vista: senza nome, o con un nome doppio.
+
+    In una query si può, e nello schema BigQuery dà alle prime un nome automatico (``f0_``) e alle
+    seconde un suffisso (``a``, ``a_1``), che possono anche essere nomi veri. Li distingue
+    richiamarli per nome: BigQuery rifiuta ``f0_`` perché non esiste e ``a`` perché è ambigua.
+    """
+    automatic = [field.name for field in schema if _AUTOMATIC.fullmatch(field.name)]
+    if unnamed := _refused_by_name(client, target, name, sql, automatic):
+        positions = [str(n) for n, field in enumerate(schema, 1) if field.name in unnamed]
+        subject = "column {} has" if len(positions) == 1 else "columns {} have"
+        return (
+            f"{subject.format(', '.join(positions))} no name: "
+            "give every column of a view a name with an alias"
+        )
+    columns = {field.name.lower(): field.name for field in schema}
+    bases = [_SUFFIXED.fullmatch(column) for column in columns]
+    suspects = sorted({columns[m[1]] for m in bases if m and m[1] in columns})
+    if duplicates := _refused_by_name(client, target, name, sql, suspects):
+        listed = ", ".join(f"'{column}'" for column in duplicates)
+        return f"a view cannot have duplicate column names: {listed}"
+    return None
 
 
 def dry_run(
@@ -307,8 +332,8 @@ def dry_run(
 ) -> DryRun:
     """L'esito della prova a secco di una vista; il rifiuto del SQL è un esito.
 
-    Con ``definition`` il testo è la definizione della vista, e le sue colonne non possono avere
-    nomi doppi.
+    Con ``definition`` il testo è la definizione della vista, e le sue colonne devono avere un nome,
+    tutti diversi.
     """
     try:
         job = _submit(client, target, name, sql)
@@ -320,9 +345,8 @@ def dry_run(
         _log.info("views.dry_run", view=name, job_id=job.job_id, estimated_bytes=estimated)
         if statement_type != "SELECT":
             return DryRun(f"only reads are allowed, not {statement_type}")
-        if definition and (found := _duplicates(client, target, name, sql, schema)):
-            listed = ", ".join(f"'{column}'" for column in found)
-            return DryRun(f"a view cannot have duplicate column names: {listed}")
+        if definition and (reason := _bad_columns(client, target, name, sql, schema)):
+            return DryRun(reason)
     except CostLimitError:
         # BigQuery ha capito il SQL e l'ha fermato solo per il costo: la vista è valida.
         return DryRun(over_limit=True)

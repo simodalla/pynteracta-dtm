@@ -73,7 +73,7 @@ strategia di test del piano.
   2. Aggiungere a `_views.py` il confronto delle colonne.
   3. Leggere in `check` i metadati delle viste pubblicate che hanno un file e aggiungere l'avviso.
 
-### [ ] T06 – Colonne senza nome in `views check`
+### [x] T06 – Colonne senza nome in `views check`
 
 - Criteri: 07-C15 (`check`, `query`)
 - Dipende da: T02, T03

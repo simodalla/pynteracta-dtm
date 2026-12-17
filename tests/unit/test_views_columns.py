@@ -7,9 +7,11 @@ import json
 
 import pytest
 from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, column
+from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import views
-from pynteracta_dtm.cli._common import EXIT_SUCCESS
+from pynteracta_dtm.cli._common import EXIT_INVALID_VIEWS, EXIT_SUCCESS
+from pynteracta_dtm.exceptions import BigQueryError
 
 SQL = "SELECT example_id FROM example_read.EXAMPLE_TABLE"
 OTHER = "SELECT example_id, 1 AS example_n FROM example_read.EXAMPLE_TABLE"
@@ -140,3 +142,102 @@ def test_cli_warns_and_keeps_the_exit_code(check, content_repo):
     assert result.exit_code == EXIT_SUCCESS
     assert f"Warning: 'example_a': {text}" in result.stderr
     assert json.loads(result.stdout)[0]["warnings"] == [text]
+
+
+# --- Colonne senza nome ----------------------------------------------------------------------
+
+
+def refused(message, kind=api_exceptions.BadRequest, reason="invalidQuery"):
+    return FakeQuery(dry_run_error=kind(message, errors=[{"reason": reason, "message": message}]))
+
+
+@pytest.fixture
+def unnamed(views_bigquery, content_repo):
+    """Controlla un file con le colonne date; ``missing`` sono quelle senza nome."""
+
+    def _check(columns, missing=()):
+        for name in missing:
+            views_bigquery.dry_runs[f"checked.`{name}`"] = refused(
+                f"Name {name} not found inside checked at [1:16]"
+            )
+        views_bigquery.query_result = FakeQuery(columns=[column(name) for name in columns])
+        content_repo.write("example_a", SQL)
+        (result,) = views.check_views(content_repo.profile())
+        return result
+
+    return _check
+
+
+@pytest.mark.criterio("07-C15")
+@pytest.mark.parametrize(
+    ("columns", "missing", "shown"),
+    [
+        (["f0_"], ["f0_"], "column 1 has no name"),
+        (["example_a", "f0_", "f1_"], ["f0_", "f1_"], "columns 2, 3 have no name"),
+        (["f0_", "f1_"], ["f1_"], "column 2 has no name"),
+    ],
+    ids=["one", "more", "with-an-alias"],
+)
+def test_column_without_a_name_makes_the_view_invalid(unnamed, columns, missing, shown):
+    result = unnamed(columns, missing)
+
+    assert (result.outcome, result.step) == ("invalid", "dry_run")
+    assert result.reason == f"{shown}: give every column of a view a name with an alias"
+
+
+@pytest.mark.criterio("07-C15")
+def test_explicit_name_like_an_automatic_one_is_valid(unnamed, views_bigquery):
+    assert unnamed(["f0_", "example_a"]).outcome == "valid"
+
+    first, second = dry_runs(views_bigquery)
+    assert second.target == f"SELECT checked.`f0_` FROM (\n{SQL}\n) AS checked"
+    assert second.config.maximum_bytes_billed == first.config.maximum_bytes_billed
+    assert second.config.dry_run is True
+
+
+@pytest.mark.criterio("07-C15")
+def test_no_second_dry_run_without_suspect_names(unnamed, views_bigquery):
+    assert unnamed(["f_", "f0", "example_f0_", "xf0_"]).outcome == "valid"
+    assert len(dry_runs(views_bigquery)) == 1
+
+
+@pytest.mark.criterio("07-C15")
+def test_nested_columns_without_a_name_are_allowed(views_bigquery, content_repo):
+    views_bigquery.query_result = FakeQuery(columns=[record("example_s", column("f0_"))])
+    content_repo.write("example_a", SQL)
+
+    (result,) = views.check_views(content_repo.profile())
+
+    assert result.outcome == "valid"
+
+
+@pytest.mark.criterio("07-C15")
+def test_other_errors_of_the_second_dry_run_are_errors(unnamed, views_bigquery):
+    views_bigquery.dry_runs["checked.`f0_`"] = refused("down", api_exceptions.ServiceUnavailable)
+
+    with pytest.raises(BigQueryError, match="example_a"):
+        unnamed(["f0_"])
+
+
+@pytest.mark.criterio("07-C15")
+def test_published_check_and_query_are_unchanged(reading_bigquery, content_repo):
+    reading_bigquery.add(CUSTOM_DATASET, "example_a", FakeObject(view_query=SQL))
+    reading_bigquery.query_result = FakeQuery(columns=[column("f0_")], rows=[{"f0_": "1"}])
+
+    published = content_repo.run("views", "check", "--published")
+    query = content_repo.run("query", SQL)
+
+    assert published.exit_code == EXIT_SUCCESS, published.stderr
+    assert query.exit_code == EXIT_SUCCESS, query.stderr
+    assert "f0_" in query.stdout
+    assert not any("checked." in call.target for call in dry_runs(reading_bigquery))
+
+
+@pytest.mark.criterio("07-C15")
+def test_cli_exits_with_7(unnamed, content_repo):
+    unnamed(["f0_"], ["f0_"])
+
+    result = content_repo.run("views", "check", output="json")
+
+    assert result.exit_code == EXIT_INVALID_VIEWS
+    assert "alias" in json.loads(result.stdout)[0]["reason"]
