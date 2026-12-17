@@ -94,7 +94,7 @@ def test_every_command_in_the_guide_exists():
 @pytest.mark.criterio("06-C02")
 def test_guide_lists_every_exit_code():
     codes = {v for name, v in vars(_common).items() if name.startswith("EXIT_")}
-    rows = re.findall(r"(?m)^\| (\d) \|", content.guide_text())
+    rows = re.findall(r"(?m)^\| (\d+) \|", content.guide_text())
 
     assert [int(row) for row in rows] == sorted(codes)
 

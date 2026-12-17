@@ -179,7 +179,7 @@ strategia di test del piano.
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `to_json` e `__all__` a `deploy.py`.
 
-### [ ] T14 – Presentazione del piano, del resoconto e codici di uscita
+### [x] T14 – Presentazione del piano, del resoconto e codici di uscita
 
 - Criteri: preparazione di 07-C09, 07-C10 e 07-C20
 - Dipende da: T13

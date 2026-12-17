@@ -184,7 +184,8 @@ deploy_views                                 → resoconto, codice
 ```
 
 Il codice dopo le scritture si calcola in una sola funzione a partire dal resoconto. Prevale il primo
-di: 4 (sessione), 10, 5, 9, 7, 1.
+di: 10, 4 (sessione), 5, 9, 7, 1. Il 10 viene prima di tutto, come nella spec: una sessione scaduta
+nella riprova delle viste a valle non deve nascondere un esito incerto.
 
 ## Interfaccia
 

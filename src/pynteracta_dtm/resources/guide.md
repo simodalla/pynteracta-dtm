@@ -148,3 +148,5 @@ difference is not yours, ask before you overwrite anything.
 | 6 | query refused because of its cost |
 | 7 | `views check` found at least one view that is not valid |
 | 8 | `views diff --exit-code` found at least one view that is not equal |
+| 9 | a deploy was refused, to protect what is published |
+| 10 | it is not known whether a write of a deploy happened |

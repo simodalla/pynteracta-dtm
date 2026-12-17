@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Comandi ``views``: le viste personalizzate come file (spec 06)."""
+"""Comandi ``views``: le viste personalizzate come file (spec 06) e la pubblicazione (spec 07)."""
 
 from __future__ import annotations
 
@@ -7,10 +7,16 @@ from typing import Annotated
 
 import typer
 
-from pynteracta_dtm import views
+from pynteracta_dtm import _views, deploy, views
 from pynteracta_dtm.cli._common import (
+    EXIT_AUTH,
+    EXIT_BIGQUERY,
     EXIT_DIFFERENCES,
+    EXIT_GENERIC,
     EXIT_INVALID_VIEWS,
+    EXIT_REFUSED,
+    EXIT_SUCCESS,
+    EXIT_UNCERTAIN,
     OutputFormat,
     get_state,
     print_json,
@@ -148,3 +154,106 @@ def diff_command(
                 typer.echo(f"\n{result.diff}")
     if exit_code and any(result.outcome != "equal" for result in results):
         raise typer.Exit(EXIT_DIFFERENCES)
+
+
+# --- Pubblicazione ---------------------------------------------------------------------------
+
+_FOUND = {
+    "published": "the new version is published",
+    "unknown": "it is not known if the new version is published",
+}
+_COUNTED = {"create": "new", "replace": "replaced", "mark": "only marked"}
+
+
+def _print_columns(view: deploy.ViewDeploy) -> None:
+    if view.columns is not None:
+        changes = (view.columns.removed, view.columns.added, view.columns.retyped)
+        typer.echo(f"\nColumns of '{view.name}': {_views.column_text(changes)}")
+
+
+def _warn_plan(plan: deploy.DeployPlan) -> None:
+    for view in plan.views:
+        for warning in view.warnings:
+            _warn(f"'{view.name}': {warning}")
+        if view.over_limit:
+            _warn(f"'{view.name}' would process more bytes than max_bytes_billed")
+    for warning in plan.warnings:
+        _warn(warning)
+
+
+def _print_plan(plan: deploy.DeployPlan) -> None:
+    """Il piano leggibile: ordine e azioni, poi differenze, colonne che cambiano e viste a valle."""
+    print_table(
+        ["#", "View", "Action", "Changed", "Reason"],
+        [
+            (
+                number,
+                view.name,
+                f"{view.action} (to be checked again)" if view.recheck else view.action,
+                ", ".join(view.changed),
+                view.reason,
+            )
+            for number, view in enumerate(plan.views, 1)
+        ],
+    )
+    for view in plan.views:
+        if view.diff is not None:
+            typer.echo(f"\n{view.diff}")
+        _print_columns(view)
+    if plan.downstream:
+        listed = ", ".join(f"'{name}'" for name in plan.downstream)
+        typer.echo(f"\nPublished views that depend on the replaced ones: {listed}")
+    _warn_plan(plan)
+
+
+def _print_report(report: deploy.DeployReport) -> None:
+    """Il resoconto leggibile: l'esito di ogni vista, poi quello delle viste a valle."""
+    print_table(
+        ["#", "View", "Outcome", "Reason"],
+        [
+            (
+                number,
+                view.name,
+                view.outcome,
+                f"{view.reason}: {_FOUND[view.found]}" if view.found else view.reason,
+            )
+            for number, view in enumerate(report.views, 1)
+        ],
+    )
+    for view in report.views:
+        if view.recheck:  # quelle delle altre viste erano già nel piano
+            _print_columns(view)
+    if report.downstream:
+        print_table(
+            ["View", "Outcome", "Reason"],
+            [(view.name, view.outcome, view.reason) for view in report.downstream],
+            title="Views that depend on the replaced ones",
+        )
+    for warning in report.warnings:
+        _warn(warning)
+
+
+def _question(plan: deploy.DeployPlan) -> str:
+    """La sola domanda, con quante viste si creano, si sostituiscono e si contrassegnano."""
+    counts = {
+        text: sum(v.action == action for v in plan.views) for action, text in _COUNTED.items()
+    }
+    total = sum(counts.values())
+    detail = ", ".join(f"{count} {text}" for text, count in counts.items() if count)
+    noun = "view" if total == 1 else "views"
+    return f"Publish {total} {noun} to dataset '{plan.dataset}' ({detail})?"
+
+
+def _deploy_code(report: deploy.DeployReport) -> int:
+    """Il codice di uscita dopo le scritture; se ne valgono più d'uno, prevale il primo."""
+    invalid = any(view.outcome == "invalid" for view in report.downstream)
+    codes = {
+        EXIT_UNCERTAIN: report.stopped == "uncertain",
+        EXIT_AUTH: "session" in {report.stopped, report.downstream_error},
+        EXIT_BIGQUERY: report.stopped in {"failed", "bigquery"}
+        or report.downstream_error == "bigquery",
+        EXIT_REFUSED: report.stopped == "refused",
+        EXIT_INVALID_VIEWS: report.stopped == "invalid" or invalid,
+        EXIT_GENERIC: report.stopped == "interrupted",
+    }
+    return next((code for code, holds in codes.items() if holds), EXIT_SUCCESS)
