@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING, Literal
 import structlog
 
 from pynteracta_dtm import _views, auth
-from pynteracta_dtm.exceptions import DeployOptionError, UnknownViewError
+from pynteracta_dtm.content import same_text
+from pynteracta_dtm.exceptions import DeployOptionError, QueryRejectedError, UnknownViewError
 
 if TYPE_CHECKING:
     from pynteracta_dtm._views import DryRun, Objects, Published, Target
@@ -57,7 +58,8 @@ type DeployOutcome = Literal[
 ]
 """Come è andata la pubblicazione di una vista."""
 
-_WRITES = frozenset({"create", "replace", "mark"})
+_CHANGES = frozenset({"create", "replace"})
+_WRITES = _CHANGES | {"mark"}
 _BLOCKING = frozenset({"invalid", "refused"})
 
 _log = structlog.get_logger("pynteracta_dtm.deploy")
@@ -135,13 +137,20 @@ class DeployPlan:
     Attributes:
         project: il progetto del profilo.
         dataset: il dataset personalizzato.
-        views: le viste considerate, nell'ordine in cui si pubblicherebbero.
+        views: le viste considerate, nell'ordine in cui si pubblicherebbero: ognuna dopo quelle da
+            cui dipende, e a parità in ordine di nome.
+        downstream: le viste standard pubblicate che dipendono, anche tramite altre, da una da
+            sostituire, e che il piano non crea o sostituisce: potrebbero smettere di funzionare.
+        warnings: le viste pubblicate di cui non si sa se dipendono da una da sostituire.
     """
 
     project: str
     dataset: str
     views: tuple[ViewDeploy, ...]
+    downstream: tuple[str, ...] = ()
+    warnings: tuple[str, ...] = ()
     _contents: Mapping[str, _Content] = field(default_factory=dict, repr=False, compare=False)
+    _raw_names: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def publishable(self) -> bool:
@@ -196,8 +205,69 @@ def _unpublished() -> _views.Published:
 
 
 @dataclass(frozen=True, slots=True)
+class _Dependencies:
+    """Chi usa chi dopo la pubblicazione: il SQL dei file considerati e quello delle altre viste.
+
+    Attributes:
+        direct: per ogni vista, quelle che cita.
+        upstream: per ogni vista, quelle da cui dipende, anche tramite altre.
+        unknown: perché non si conoscono le dipendenze di alcune viste pubblicate.
+    """
+
+    direct: _views.Graph
+    upstream: dict[str, set[str]]
+    unknown: dict[str, str]
+
+
+def _dependencies(
+    target: Target,
+    read: Callable[[str], Published],
+    standard: set[str],
+    files: _views.Graph,
+    considered: Sequence[str],
+) -> _Dependencies:
+    """Le dipendenze delle viste considerate, con i riferimenti dei loro ``files``, e delle altre.
+
+    È ciò che BigQuery avrà dopo la pubblicazione. I nomi sono quelli delle viste pubblicate o
+    considerate.
+    """
+    known = standard | set(considered)
+    graph: _views.Graph = {name: files.get(name, set()) & known for name in considered}
+    unknown: dict[str, str] = {}
+    for name in sorted(standard - (set(considered) & set(files))):
+        view = read(name)
+        if view.legacy:
+            unknown[name] = "it is written in legacy SQL"
+            continue
+        try:
+            graph[name] = _views.references(target, view.sql) & known
+        except QueryRejectedError:
+            unknown[name] = "its published SQL could not be analysed"
+    return _Dependencies(graph, {name: _views.reachable(graph, name) for name in graph}, unknown)
+
+
+def _ordered(names: Sequence[str], upstream: Mapping[str, set[str]]) -> list[str]:
+    """Le viste dopo quelle da cui dipendono; tra quelle pronte, la prima per nome.
+
+    Le viste di un ciclo, che non si pubblicano, escono in ordine di nome.
+    """
+    left = sorted(names)
+    found: list[str] = []
+    while left:
+        ready = (name for name in left if not upstream.get(name, set()) & (set(left) - {name}))
+        name = next(ready, left[0])
+        left.remove(name)
+        found.append(name)
+    return found
+
+
+@dataclass(frozen=True, slots=True)
 class _Planner:
-    """Gli elementi comuni al piano di ogni vista."""
+    """Gli elementi comuni al piano di ogni vista.
+
+    Le viste si danno nell'ordine di pubblicazione: ``written`` raccoglie quelle da creare o
+    sostituire, che chi viene dopo non può ancora vedere.
+    """
 
     target: Target
     objects: Objects
@@ -205,11 +275,44 @@ class _Planner:
     invalid: dict[str, str]
     read: Callable[[str], Published]
     try_file: Callable[[str], DryRun]
+    dependencies: _Dependencies
+    considered: frozenset[str]
     adopt: bool
     force: bool
+    written: set[str] = field(default_factory=set)
 
     def plan(self, name: str) -> ViewDeploy:
-        """Che cosa accadrebbe a una vista."""
+        """Che cosa accadrebbe a una vista, con dipendenze e avvisi."""
+        view = self._action(name)
+        if view.action in _CHANGES:
+            self.written.add(name)
+        return replace(
+            view,
+            depends_on=tuple(sorted(self.dependencies.direct.get(name, set()))),
+            warnings=(*view.warnings, *self._upstream_warnings(name)),
+        )
+
+    def _upstream_warnings(self, name: str) -> list[str]:
+        """Le viste da cui ``name`` dipende che il piano non considera e che non sono come il file,
+        e quelle di cui non si conoscono le dipendenze.
+        """
+        warnings = []
+        for other in sorted(self.dependencies.upstream.get(name, set()) - {name}):
+            file = self.files.get(other)
+            if other in self.dependencies.unknown:
+                warnings.append(f"the dependencies of '{other}', which it uses, are not known")
+            elif (
+                other not in self.considered
+                and file is not None
+                and not same_text(file.sql, self.read(other).sql)
+            ):
+                warnings.append(
+                    f"it depends on '{other}', whose file differs from the published view and is "
+                    "not in this plan: the published one is used"
+                )
+        return warnings
+
+    def _action(self, name: str) -> ViewDeploy:
         published = self.read(name) if name in _views.standard_views(self.objects) else None
         conflict = _conflict(name, self.objects, published)
         file = self.files.get(name)
@@ -243,7 +346,12 @@ class _Planner:
         if reason := self.invalid.get(view.name):
             return replace(view, action="invalid", step="local", reason=reason, warnings=notes)
         tried = self.try_file(view.name)
-        if tried.reason is not None:
+        deferred = bool(self.dependencies.upstream.get(view.name, set()) & self.written)
+        if tried.reason is not None and deferred and not protected:
+            if published is not None:
+                notes = ("the columns that change will be known only when it is checked again",)
+            return replace(view, recheck=True, reason=tried.reason, warnings=notes)
+        if tried.reason is not None and not deferred:
             return replace(
                 view, action="invalid", step="dry_run", reason=tried.reason, warnings=notes
             )
@@ -297,6 +405,7 @@ def plan_views(
     target = _views.target_of(resolved)
     wanted = _views.unique_names(names)
     paths = _views.view_paths(target)
+    considered = wanted or list(paths)
     if unknown := [name for name in wanted if name not in paths]:
         raise UnknownViewError(unknown, _views.FILE)
     files, invalid = _views.load_files(paths)
@@ -310,15 +419,36 @@ def plan_views(
     client = auth.bigquery_client(resolved)
     try:
         objects = _views.list_objects(client, target)
+        standard = _views.standard_views(objects)
         read = _views.published_reader(client, target, objects)
 
         def try_file(name: str) -> DryRun:
             text = _views.definition_text(files[name])
             return _views.dry_run(client, target, name, text, definition=True)
 
-        planner = _Planner(target, objects, files, invalid, read, try_file, adopt, force)
-        views = [planner.plan(name) for name in sorted(wanted or paths)]
-        standard = _views.standard_views(objects)
+        dependencies = _dependencies(target, read, standard, references, considered)
+        for name in considered:
+            missing = references.get(name, set()) & set(paths) - set(objects) - set(considered)
+            if missing:
+                listed = ", ".join(f"'{other}'" for other in sorted(missing))
+                invalid.setdefault(
+                    name, f"it depends on {listed}, not published yet and not in this plan"
+                )
+        for name, reason in _views.cycles(dependencies.direct).items():
+            invalid.setdefault(name, reason)
+        planner = _Planner(
+            target,
+            objects,
+            files,
+            invalid,
+            read,
+            try_file,
+            dependencies,
+            frozenset(considered),
+            adopt,
+            force,
+        )
+        views = [planner.plan(name) for name in _ordered(considered, dependencies.upstream)]
         contents = {
             view.name: _Content(
                 files[view.name], read(view.name) if view.name in standard else None
@@ -328,5 +458,24 @@ def plan_views(
         }
     finally:
         client.close()
+    replaced = {view.name for view in views if view.action == "replace"}
+    downstream = sorted(
+        name
+        for name in standard - planner.written
+        if dependencies.upstream.get(name, set()) & replaced
+    )
+    warnings = [
+        f"it is not known whether '{name}' depends on a view to be replaced: {reason}"
+        for name, reason in dependencies.unknown.items()
+        if replaced and name not in planner.written
+    ]
     _log_views("views.planned", target.dataset, views, "action")
-    return DeployPlan(target.project, target.dataset, tuple(views), contents)
+    return DeployPlan(
+        target.project,
+        target.dataset,
+        tuple(views),
+        tuple(downstream),
+        tuple(warnings),
+        contents,
+        {name: objects[name].raw_name for name in downstream},
+    )

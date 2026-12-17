@@ -112,7 +112,7 @@ strategia di test del piano.
   3. Creare `deploy.py` con `ColumnChanges`, `ViewDeploy`, `DeployPlan` e `plan_views`, ancora in
      ordine di nome; log `views.planned`.
 
-### [ ] T09 – Piano: ordine, dipendenze e viste a valle
+### [x] T09 – Piano: ordine, dipendenze e viste a valle
 
 - Criteri: 07-C07, 07-C08, 07-C14 (da riprovare), 07-C16 (piano)
 - Dipende da: T08
