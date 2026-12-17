@@ -168,7 +168,7 @@ strategia di test del piano.
   1. Scrivere i test e vederli fallire.
   2. Aggiungere la riprova alla fine di `deploy_views`, anche quando si è fermata.
 
-### [ ] T13 – JSON e interfaccia della libreria
+### [x] T13 – JSON e interfaccia della libreria
 
 - Criteri: 07-C20, 07-C21 (libreria)
 - Dipende da: T12

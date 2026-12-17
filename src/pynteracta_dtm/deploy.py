@@ -22,6 +22,7 @@ BigQuery.
 from __future__ import annotations
 
 import copy
+import dataclasses
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -62,6 +63,7 @@ __all__ = [
     "ViewDeploy",
     "deploy_views",
     "plan_views",
+    "to_json",
 ]
 
 type DeployAction = Literal["create", "replace", "mark", "unchanged", "invalid", "refused"]
@@ -227,6 +229,39 @@ class DeployReport:
     stopped: DeployStop | None = None
     downstream_error: Literal["session", "bigquery"] | None = None
     warnings: tuple[str, ...] = ()
+
+
+def _view_json(view: ViewDeploy) -> dict[str, Any]:
+    values = dataclasses.asdict(view)
+    if view.columns is not None:
+        values["columns"] = {
+            "removed": list(view.columns.removed),
+            "added": list(view.columns.added),
+            "retyped": [
+                {"name": name, "published": old, "file": new}
+                for name, old, new in view.columns.retyped
+            ],
+        }
+    return {key: list(v) if isinstance(v, tuple) else v for key, v in values.items()}
+
+
+def to_json(result: DeployPlan | DeployReport) -> dict[str, Any]:
+    """Un piano o un resoconto come dizionario adatto a ``json.dumps``.
+
+    Le viste hanno le stesse chiavi in tutti e due; in un piano gli esiti sono ``None``.
+    """
+    data: dict[str, Any] = {"views": [_view_json(view) for view in result.views]}
+    if isinstance(result, DeployPlan):
+        data["downstream"] = [
+            {"name": name, "outcome": None, "reason": None} for name in result.downstream
+        ]
+    else:
+        data["downstream"] = [
+            {"name": view.name, "outcome": view.outcome, "reason": view.reason}
+            for view in result.downstream
+        ]
+        data |= {"stopped": result.stopped, "downstream_error": result.downstream_error}
+    return {**data, "warnings": list(result.warnings)}
 
 
 # --- Piano -----------------------------------------------------------------------------------
