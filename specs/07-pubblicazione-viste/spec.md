@@ -1,6 +1,6 @@
 # 07 – Pubblicazione delle viste: `views deploy`
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_07_pubblicazione_viste`
 Requisiti del PRD: RF-019, RF-020; toccati RF-013 (output), RF-014 (libreria), RF-017 (`check`),
 RF-018 (`diff`), RF-023 (codici di uscita 9 e 10), RF-024 (guida), RNF-001, RNF-003, RNF-004,
