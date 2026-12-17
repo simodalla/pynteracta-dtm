@@ -144,3 +144,30 @@ def test_public_names_exist_and_are_documented():
         value = getattr(deploy, name)
         if callable(value):
             assert value.__doc__, name
+
+
+@pytest.mark.criterio("07-C20")
+@pytest.mark.criterio("07-C21")
+def test_json_of_the_cli_is_the_result_of_the_library(repo):
+    plan = deploy.to_json(deploy.plan_views(repo.profile()))
+
+    shown = repo.run("views", "deploy", "--dry-run", output="json")
+    report = repo.run("views", "deploy", "--yes", output="json")
+
+    assert json.loads(shown.stdout) == plan
+    data = json.loads(report.stdout)
+    assert [v["outcome"] for v in data["views"]] == ["replaced", "created"]
+    for before, after in zip(plan["views"], data["views"], strict=True):
+        assert {**before, "outcome": None} == {**after, "outcome": None}
+
+
+@pytest.mark.criterio("07-C20")
+def test_json_is_one_object_after_an_interruption(deploy_bigquery, repo):
+    deploy_bigquery.write_errors["example_c"] = (KeyboardInterrupt(), True)
+
+    result = repo.run("views", "deploy", "--yes", output="json")
+
+    data = json.loads(result.stdout)
+    assert data["stopped"] == "uncertain"
+    assert data["views"][1]["found"] == "published"
+    assert data["downstream"][0]["outcome"] == "valid"

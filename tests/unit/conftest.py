@@ -312,12 +312,20 @@ class ContentRepo:
     def files(self) -> list[str]:
         return sorted(path.name for path in self.views.iterdir()) if self.views.exists() else []
 
-    def run(self, *args: str, output: str = "table") -> Any:
-        """Lancia la CLI con il profilo del repository."""
+    def run(
+        self, *args: str, output: str = "table", answer: str | None = None, terminal: bool = False
+    ) -> Any:
+        """Lancia la CLI con il profilo del repository.
+
+        ``terminal`` simula un terminale interattivo, e ``answer`` è ciò che la persona scrive.
+        """
         from pynteracta_dtm.cli import app  # noqa: PLC0415
+        from pynteracta_dtm.cli import views as views_cli  # noqa: PLC0415
 
         options = ["--config-file", str(self.config), "--output", output]
-        return CliRunner().invoke(app, [*options, *args])
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(views_cli, "_interactive", lambda: terminal, raising=False)
+            return CliRunner().invoke(app, [*options, *args], input=answer)
 
 
 @pytest.fixture

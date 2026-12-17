@@ -30,6 +30,7 @@ from pynteracta_dtm.exceptions import (
     BigQueryError,
     ConfigurationError,
     CostLimitError,
+    DeployOptionError,
     ExportFormatError,
     PreviewError,
     QueryRejectedError,
@@ -168,14 +169,14 @@ def read_errors(state: CliState) -> Generator[None]:
 
 @contextmanager
 def view_errors(state: CliState, *, action: str = "write") -> Generator[None]:
-    """Come :func:`auth_errors`, più i nomi di vista sconosciuti (2) e gli errori sui file (1).
+    """Come :func:`auth_errors`, più gli errori d'uso sulle viste (2) e quelli sui file (1).
 
     ``action`` dice nel messaggio che cosa fa il comando con i file: ``write`` o ``read``.
     """
     try:
         with auth_errors(state):
             yield
-    except UnknownViewError as exc:
+    except (UnknownViewError, DeployOptionError) as exc:
         raise fail(str(exc), EXIT_USAGE) from None
     except OSError as exc:
         name = exc.filename or "the content repository"

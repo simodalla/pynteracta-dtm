@@ -194,7 +194,7 @@ strategia di test del piano.
   3. Scrivere in `cli/views.py` le funzioni che mostrano piano e resoconto e quella che calcola il
      codice, ancora senza comando.
 
-### [ ] T15 – Comando `views deploy`
+### [x] T15 – Comando `views deploy`
 
 - Criteri: 07-C01…07-C16, 07-C20, 07-C21, 07-C22 (CLI)
 - Dipende da: T14
