@@ -23,14 +23,14 @@ SQL queries under the cap on the bytes billed, and `preview` shows a few rows of
 without the columns the profile hides; both export rows to CSV, JSON, YAML (extra `[yaml]`) or
 Parquet (extra `[parquet]`, or `[export]` for both). Custom views can be kept as SQL files:
 `content init` prepares the directory, `views pull` imports the published views, `views check`
-checks at no cost that they work, `views diff` compares the files with what is published, and
-`guide` prints a guide for coding agents. The same features are available from Python. See the
+checks at no cost that they work, `views diff` compares the files with what is published,
+`views deploy` publishes them after showing a plan and asking for confirmation, and `guide` prints a guide for coding agents. The same features are available from Python. See the
 [configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/), the
 [authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/), the
 [catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/), the
 [reading guide](https://simodalla.github.io/pynteracta-dtm/reading/) and the
-[views guide](https://simodalla.github.io/pynteracta-dtm/views/). The planned features —
-publishing the views from their files, materialised results — arrive one at a time.
+[views guide](https://simodalla.github.io/pynteracta-dtm/views/). The planned features, such as
+materialised results, arrive one at a time.
 
 ## Documentation
 

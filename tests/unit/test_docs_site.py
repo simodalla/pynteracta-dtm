@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pynteracta_dtm import content, views
+from pynteracta_dtm import content, deploy, views
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MKDOCS_CONFIG = REPO_ROOT / "mkdocs.yml"
@@ -339,7 +339,7 @@ VIEWS_PAGE = REPO_ROOT / "docs" / "views.md"
 VIEWS_EXAMPLE_NAMES = [
     *EXAMPLE_VALUES,
     re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
-    re.compile(r"views (?:pull|check|diff)[ ]+(?:--[\w-]+[ ]+)*([A-Za-z][\w.-]*)"),
+    re.compile(r"views (?:pull|check|diff|deploy)[ ]+(?:--[\w-]+[ ]+)*([A-Za-z][\w.-]*)"),
     re.compile(r"--content-dir\s+(\S+)"),
     re.compile(r"--profile\s+([\w.-]+)"),
     re.compile(r'resolve_profile\("([^"]+)"\)'),
@@ -429,3 +429,64 @@ def test_readme_and_home_mention_the_views(page):
 
     for item in ("content init", "views pull", "views check", "views diff", "guide"):
         assert item in text, item
+
+
+# --- Pubblicazione (spec 07) -----------------------------------------------------------------
+
+
+@pytest.mark.criterio("07-C23")
+def test_api_page_documents_deploy(site):
+    html = (site / "api" / "views" / "index.html").read_text(encoding="utf-8")
+
+    for name in deploy.__all__:
+        assert f'id="{deploy.__name__}.{name}"' in html, name
+
+
+@pytest.mark.criterio("07-C23")
+def test_views_page_covers_deploy():
+    _, _, text = VIEWS_PAGE.read_text(encoding="utf-8").partition("\n## Deploy the files\n")
+
+    for item in (
+        "views deploy",
+        "--dry-run",
+        "--yes",
+        "--adopt",
+        "--force",
+        "downstream",
+        "uncertain",
+        "not_attempted",
+        "bigquery.tables.update",
+        "| 9 |",
+        "| 10 |",
+    ):
+        assert item in text, item
+
+
+@pytest.mark.criterio("07-C23")
+def test_views_page_covers_the_news_of_check_and_diff():
+    text = VIEWS_PAGE.read_text(encoding="utf-8")
+
+    for item in ("`edited`", "without a name", "change type"):
+        assert item in text, item
+
+
+# Frasi che dicevano, o lasciavano intendere, che lo strumento non pubblica.
+NOT_AVAILABLE = re.compile(
+    r"not available yet|writes to BigQuery\. They read|does not say who made|only be read"
+    r"|planned features — publishing|in later releases, creating views",
+)
+
+
+@pytest.mark.criterio("07-C23")
+def test_no_page_says_that_views_cannot_be_published():
+    pages = [REPO_ROOT / "README.md", *sorted((REPO_ROOT / "docs").rglob("*.md"))]
+
+    for page in pages:
+        text = " ".join(page.read_text(encoding="utf-8").split())
+        assert NOT_AVAILABLE.findall(text) == [], page.name
+
+
+@pytest.mark.criterio("07-C23")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_deploy(page):
+    assert "`views deploy`" in (REPO_ROOT / page).read_text(encoding="utf-8")

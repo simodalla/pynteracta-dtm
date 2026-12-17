@@ -234,7 +234,7 @@ strategia di test del piano.
      dopo un'uscita 10, codici 9 e 10.
   3. Aggiornare `resources/content_agents.md`.
 
-### [ ] T18 – Documentazione pubblicata
+### [x] T18 – Documentazione pubblicata
 
 - Criteri: 07-C23 (sito e README), 07-C24 (valori finti)
 - Dipende da: T17
