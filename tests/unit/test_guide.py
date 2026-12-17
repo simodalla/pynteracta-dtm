@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from importlib.resources import files
 
 import pytest
 from typer.main import get_command
@@ -69,6 +70,7 @@ def test_json_has_the_version_and_the_text(unreadable_config):
         "views pull",
         "views check",
         "views diff",
+        "views deploy",
         "AGENTS.md",
         "/* pynteracta-dtm",
         "description",
@@ -88,7 +90,6 @@ def test_every_command_in_the_guide_exists():
 
     assert cited
     assert cited <= known_commands()
-    assert "views deploy" not in text
 
 
 @pytest.mark.criterio("06-C02")
@@ -109,3 +110,55 @@ def test_the_example_in_the_guide_is_a_valid_view_file(tmp_path):
 
     assert view.description
     assert view.sql.startswith("SELECT")
+
+
+# --- Pubblicazione (spec 07) -----------------------------------------------------------------
+
+
+def section(title):
+    """Il testo di una sezione della guida, su una riga sola."""
+    (found,) = re.findall(rf"(?ms)^##+ {title}\n(.*?)(?=^##+ |\Z)", content.guide_text())
+    return " ".join(found.split())
+
+
+@pytest.mark.criterio("07-C23")
+def test_the_workflow_goes_from_exploring_to_deploying():
+    steps = re.findall(r"\d\. (.*?)(?= \d\. |$)", section("Workflow"))
+
+    order = ["Explore", "views/", "views check", "views diff", "--dry-run", "views deploy"]
+    assert len(steps) == len(order)
+    for step, text in zip(steps, order, strict=True):
+        assert text in step
+
+
+@pytest.mark.criterio("07-C23")
+def test_the_guide_says_when_an_agent_can_use_the_options():
+    text = section("Deploy")
+
+    for option in ("--dry-run", "--yes", "--adopt", "--force"):
+        assert f"`{option}`" in text
+    assert "only after the person has seen the plan and said yes" in text
+    assert "only if the person asks for it after seeing the plan" in text
+
+
+@pytest.mark.criterio("07-C23")
+def test_the_guide_forbids_running_again_after_an_uncertain_write():
+    assert "exits with 10" in section("Deploy")
+    assert "do not run it again" in section("Deploy")
+
+
+@pytest.mark.criterio("07-C23")
+def test_the_guide_does_not_say_that_the_tool_cannot_publish():
+    text = " ".join(content.guide_text().split())
+
+    for old in ("not by this tool", "never write to BigQuery", "does not say who made"):
+        assert old not in text
+
+
+@pytest.mark.criterio("07-C23")
+def test_the_template_of_agents_md_asks_who_approves_the_plan():
+    path = files("pynteracta_dtm") / "resources" / "content_agents.md"
+    _, _, text = path.read_text(encoding="utf-8").partition("## Review and publication\n")
+
+    assert "views deploy" in text
+    assert "approves the plan" in text

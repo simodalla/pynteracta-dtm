@@ -222,7 +222,7 @@ strategia di test del piano.
 - Passi:
   1. Scrivere i test; correggere il codice dove falliscono.
 
-### [ ] T17 – Guida per l'agente e traccia di `AGENTS.md`
+### [x] T17 – Guida per l'agente e traccia di `AGENTS.md`
 
 - Criteri: 07-C23 (guida)
 - Dipende da: T15 (la guida cita solo comandi che esistono)
