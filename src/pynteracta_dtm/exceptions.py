@@ -12,6 +12,7 @@ __all__ = [
     "BigQueryError",
     "ConfigurationError",
     "CostLimitError",
+    "DeployOptionError",
     "DtmError",
     "ExportFormatError",
     "PreviewError",
@@ -142,3 +143,11 @@ class UnknownViewError(DtmError, ValueError):
     def __init__(self, names: Iterable[str], what: str) -> None:
         self.names = tuple(names)
         super().__init__(f"no {what} named {', '.join(repr(name) for name in self.names)}")
+
+
+class DeployOptionError(DtmError, ValueError):
+    """Le opzioni che sostituiscono una vista protetta sono date senza i nomi delle viste.
+
+    Riconosciuto prima di ogni altro controllo. È un errore d'uso: la CLI lo traduce nel codice di
+    uscita 2.
+    """

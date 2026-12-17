@@ -370,7 +370,9 @@ def _check_files(resolved: ResolvedProfile, target: Target, wanted: list[str]) -
     paths = _paths(target)
     if unknown := [name for name in wanted if name not in paths]:
         raise UnknownViewError(unknown, _views.FILE)
-    files, refused = _views.read_files(paths)
+    files, unreadable = _views.load_files(paths)
+    refused = unreadable | _views.refused_sql(files)
+    files = {name: file for name, file in files.items() if name not in refused}
     references = {name: _views.references(target, file.sql) for name, file in files.items()}
     refused |= _views.cycles({name: found & set(paths) for name, found in references.items()})
     shown = wanted or list(paths)

@@ -122,19 +122,27 @@ def view_paths(target: Target) -> dict[str, Path]:
     return {composed(p.name.removesuffix(VIEW_SUFFIX)): p for p in sorted(files)}
 
 
-def read_files(paths: dict[str, Path]) -> tuple[dict[str, ViewFile], dict[str, str]]:
-    """I file di vista validi e, per gli altri, il motivo del controllo locale."""
+def load_files(paths: dict[str, Path]) -> tuple[dict[str, ViewFile], dict[str, str]]:
+    """I file di vista che si leggono e, per gli altri, il motivo; il SQL non è controllato."""
     files: dict[str, ViewFile] = {}
-    refused: dict[str, str] = {}
+    unreadable: dict[str, str] = {}
     for name, path in paths.items():
         try:
-            file = read_view_file(path)
+            files[name] = read_view_file(path)
+        except ViewFileError as exc:
+            unreadable[name] = exc.reason
+    return files, unreadable
+
+
+def refused_sql(files: dict[str, ViewFile]) -> dict[str, str]:
+    """Il motivo per ogni file il cui SQL non è una sola lettura."""
+    refused: dict[str, str] = {}
+    for name, file in files.items():
+        try:
             _sql.check_read_only(file.sql)
-        except (ViewFileError, QueryRejectedError) as exc:
+        except QueryRejectedError as exc:
             refused[name] = exc.reason
-        else:
-            files[name] = file
-    return files, refused
+    return refused
 
 
 def log_outcomes(event: str, target: Target, results: Sequence[Any]) -> None:

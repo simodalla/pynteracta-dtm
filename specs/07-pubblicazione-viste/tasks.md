@@ -95,7 +95,7 @@ strategia di test del piano.
   1. Scrivere i test e vederli fallire.
   2. Aggiungere a `_bigquery.py` `WRITE_TIMEOUT` e `write_failure`.
 
-### [ ] T08 – Piano: azioni, rifiuti e file non validi
+### [x] T08 – Piano: azioni, rifiuti e file non validi
 
 - Criteri: 07-C03, 07-C04, 07-C05, 07-C06, 07-C14, 07-C15 (piano, libreria)
 - Dipende da: T04, T05, T06
