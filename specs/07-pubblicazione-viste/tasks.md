@@ -21,7 +21,7 @@ strategia di test del piano.
 - Passi:
   1. Scrivere il test sul codice di oggi e vederlo verde, senza toccare il codice.
 
-### [ ] T02 – Parti comuni delle viste in `_views.py`
+### [x] T02 – Parti comuni delle viste in `_views.py`
 
 - Criteri: preparazione di 07-C06, 07-C07 e 07-C16
 - Dipende da: T01

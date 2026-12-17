@@ -1,0 +1,367 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Parti comuni di chi lavora sulle viste come file (spec 06 e 07).
+
+Cartelle e profilo, oggetti pubblicati nel dataset personalizzato, prove a secco e dipendenze: le
+usano :mod:`pynteracta_dtm.views`, che non scrive su BigQuery, e :mod:`pynteracta_dtm.deploy`, che
+pubblica. Da qui partono solo letture di metadati e prove a secco.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import structlog
+from google.api_core.exceptions import BadRequest, NotFound
+from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
+
+from pynteracta_dtm import _sql
+from pynteracta_dtm._bigquery import (
+    READ_RETRY,
+    READ_TIMEOUT,
+    bigquery_errors,
+    over_bytes_limit,
+    refusal_reason,
+)
+from pynteracta_dtm.content import (
+    VIEW_SUFFIX,
+    VIEWS_DIR,
+    ViewFile,
+    published_sql,
+    read_view_file,
+    same_text,
+    visible_lines,
+)
+from pynteracta_dtm.exceptions import (
+    ConfigurationError,
+    CostLimitError,
+    QueryRejectedError,
+    ViewFileError,
+)
+
+if TYPE_CHECKING:
+    from pynteracta_dtm.config import ResolvedProfile
+    from pynteracta_dtm.views import DiffPart
+
+VIEW = "VIEW"
+MATERIALIZED_VIEW = "MATERIALIZED_VIEW"
+PUBLISHED = "published standard view"
+FILE = "view file"
+
+_log = structlog.get_logger("pynteracta_dtm.views")
+
+
+# --- Profilo, nomi e file --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Target:
+    """Dove stanno le viste: dataset personalizzato e cartella dei file."""
+
+    project: str
+    dataset: str
+    directory: Path
+    limit: int
+
+    @property
+    def reference(self) -> DatasetReference:
+        return DatasetReference(self.project, self.dataset)
+
+    @property
+    def place(self) -> str:
+        return f"dataset '{self.dataset}' of project '{self.project}'"
+
+
+def target_of(resolved: ResolvedProfile) -> Target:
+    """Campi del profilo e cartelle, controllati prima di ogni richiesta di rete."""
+    project: str = resolved.require("project")
+    dataset: str = resolved.require("custom_dataset")
+    content_dir: Path = resolved.require("content_dir")
+    if not content_dir.is_dir():
+        raise ConfigurationError(
+            f"content_dir '{content_dir}' is not an existing directory: "
+            "create it with 'pynteracta-dtm content init'"
+        )
+    directory = content_dir / VIEWS_DIR
+    if directory.exists() and not directory.is_dir():
+        raise ConfigurationError(f"'{directory}' in content_dir is not a directory")
+    return Target(project, dataset, directory, resolved.settings.max_bytes_billed)
+
+
+def composed(name: str) -> str:
+    return unicodedata.normalize("NFC", name)
+
+
+def unique_names(names: Iterable[str]) -> list[str]:
+    """I nomi dati, senza doppioni e con le lettere accentate composte."""
+    return list(dict.fromkeys(composed(name) for name in names))
+
+
+def view_paths(target: Target) -> dict[str, Path]:
+    """I file di vista per nome, in ordine di nome; una cartella che manca è vuota."""
+    if not target.directory.exists():
+        return {}
+    files = [p for p in target.directory.iterdir() if p.name.endswith(VIEW_SUFFIX) and p.is_file()]
+    return {composed(p.name.removesuffix(VIEW_SUFFIX)): p for p in sorted(files)}
+
+
+def read_files(paths: dict[str, Path]) -> tuple[dict[str, ViewFile], dict[str, str]]:
+    """I file di vista validi e, per gli altri, il motivo del controllo locale."""
+    files: dict[str, ViewFile] = {}
+    refused: dict[str, str] = {}
+    for name, path in paths.items():
+        try:
+            file = read_view_file(path)
+            _sql.check_read_only(file.sql)
+        except (ViewFileError, QueryRejectedError) as exc:
+            refused[name] = exc.reason
+        else:
+            files[name] = file
+    return files, refused
+
+
+def log_outcomes(event: str, target: Target, results: Sequence[Any]) -> None:
+    for result in results:
+        _log.debug(f"{event}.view", view=result.name, outcome=result.outcome)
+    counts = Counter(str(result.outcome) for result in results)
+    _log.info(event, dataset=target.dataset, count=len(results), **counts)
+
+
+# --- Oggetti pubblicati ----------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Object:
+    """Un oggetto del dataset personalizzato: il nome come lo dà BigQuery e il tipo."""
+
+    raw_name: str
+    kind: str
+
+
+type Objects = dict[str, Object]
+"""Gli oggetti per nome, con le lettere accentate composte come nei nomi dei file."""
+
+
+@dataclass(frozen=True, slots=True)
+class Published:
+    """Una vista pubblicata: SQL senza intestazione, descrizione e dialetto."""
+
+    sql: str
+    description: str | None
+    legacy: bool
+
+
+def list_objects(client: Any, target: Target) -> Objects:
+    """Gli oggetti del dataset personalizzato, in ordine di nome.
+
+    Se due nomi differiscono solo per la forma degli accenti, il secondo resta com'è.
+    """
+    with bigquery_errors(target.place):
+        items = list(client.list_tables(target.reference, retry=READ_RETRY, timeout=READ_TIMEOUT))
+    objects: Objects = {}
+    listed = [Object(str(item.table_id), str(item.table_type)) for item in items]
+    # Prima i nomi già composti, che sono le chiavi.
+    for found in sorted(listed, key=lambda o: o.raw_name != composed(o.raw_name)):
+        name = composed(found.raw_name)
+        objects[found.raw_name if name in objects else name] = found
+    return dict(sorted(objects.items()))
+
+
+def standard_views(objects: Objects) -> set[str]:
+    """I nomi delle viste, escluse le materializzate; possono essere in SQL legacy."""
+    return {name for name, found in objects.items() if found.kind == VIEW}
+
+
+def read_published(client: Any, target: Target, name: str, objects: Objects) -> Published:
+    """Il SQL e la descrizione di una vista di ``objects``.
+
+    Il dialetto si legge da qui e non dall'elenco: se l'elenco non lo riporta, la libreria lo dà
+    per SQL legacy.
+    """
+    where = f"view '{name}' in {target.place}"
+    with bigquery_errors(where):
+        table = client.get_table(
+            TableReference(target.reference, objects[name].raw_name),
+            retry=READ_RETRY,
+            timeout=READ_TIMEOUT,
+        )
+        return Published(
+            sql=published_sql(str(table.view_query or "")),
+            description=table.description or None,
+            legacy=bool(table.view_use_legacy_sql),
+        )
+
+
+# --- Prova a secco ---------------------------------------------------------------------------
+
+
+_SUFFIXED = re.compile(r"(.+)_\d+")
+"""Un nome con il suffisso che BigQuery dà alle colonne doppie di una query."""
+
+
+@dataclass(frozen=True, slots=True)
+class DryRun:
+    """L'esito di una prova a secco: il motivo del rifiuto, oppure la stima."""
+
+    reason: str | None = None
+    estimated_bytes: int | None = None
+    over_limit: bool = False
+
+
+def _submit(client: Any, target: Target, name: str, sql: str) -> Any:
+    """Lancia una prova a secco, senza dataset predefinito e con il tetto ai byte.
+
+    Restituisce il job o, se BigQuery rifiuta il SQL, anche perché cita un oggetto che non c'è, il
+    motivo come testo. Ogni altro errore sale al chiamante.
+    """
+    config = QueryJobConfig(dry_run=True, use_query_cache=False, maximum_bytes_billed=target.limit)
+    with bigquery_errors(f"view '{name}' in {target.place}", limit=target.limit):
+        try:
+            return client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
+        except (BadRequest, NotFound) as exc:
+            if over_bytes_limit(exc):
+                raise
+            return refusal_reason(exc)
+
+
+def _duplicates(
+    client: Any, target: Target, name: str, sql: str, schema: Iterable[SchemaField]
+) -> list[str]:
+    """Le colonne che ``sql`` restituisce più volte, ricavate da un'altra prova a secco.
+
+    Una vista non può averle, ma una query sì: nello schema BigQuery le rinomina con un suffisso
+    (``a``, ``a_1``), che può anche essere un nome vero. Le distingue richiamare ``a`` per nome: se
+    è doppia, BigQuery la rifiuta come ambigua. Senza nomi sospetti non parte nessuna prova.
+    """
+    columns = {field.name.lower(): field.name for field in schema}
+    bases = [_SUFFIXED.fullmatch(column) for column in columns]
+    suspects = sorted({columns[m[1]] for m in bases if m and m[1] in columns})
+
+    def ambiguous(names: Sequence[str]) -> bool:
+        selected = ", ".join(f"checked.{_sql.quote_identifier(column)}" for column in names)
+        # A capo dopo il SQL: può finire con un commento.
+        wrapped = f"SELECT {selected} FROM (\n{sql}\n) AS checked"
+        return isinstance(_submit(client, target, name, wrapped), str)
+
+    if not suspects or not ambiguous(suspects):
+        return []
+    return [column for column in suspects if ambiguous([column])]
+
+
+def dry_run(
+    client: Any, target: Target, name: str, sql: str, *, definition: bool = False
+) -> DryRun:
+    """L'esito della prova a secco di una vista; il rifiuto del SQL è un esito.
+
+    Con ``definition`` il testo è la definizione della vista, e le sue colonne non possono avere
+    nomi doppi.
+    """
+    try:
+        job = _submit(client, target, name, sql)
+        if isinstance(job, str):
+            return DryRun(job)
+        statement_type = str(job.statement_type)
+        estimated = int(job.total_bytes_processed or 0)
+        _log.info("views.dry_run", view=name, job_id=job.job_id, estimated_bytes=estimated)
+        if statement_type != "SELECT":
+            return DryRun(f"only reads are allowed, not {statement_type}")
+        if definition and (found := _duplicates(client, target, name, sql, job.schema or ())):
+            listed = ", ".join(f"'{column}'" for column in found)
+            return DryRun(f"a view cannot have duplicate column names: {listed}")
+    except CostLimitError:
+        # BigQuery ha capito il SQL e l'ha fermato solo per il costo: la vista è valida.
+        return DryRun(over_limit=True)
+    return DryRun(estimated_bytes=estimated, over_limit=estimated > target.limit)
+
+
+def definition_text(file: ViewFile) -> str:
+    """Il SQL di un file da provare a secco, con righe vuote al posto dell'intestazione.
+
+    Le posizioni nei motivi di BigQuery sono così quelle del file.
+    """
+    return "\n" * file.header_lines + file.sql
+
+
+def read_text(target: Target, raw_name: str) -> str:
+    """La lettura di una vista pubblicata, da provare a secco."""
+    q = _sql.quote_identifier
+    return f"SELECT * FROM {q(target.project)}.{q(target.dataset)}.{q(raw_name)}"
+
+
+# --- Dipendenze ------------------------------------------------------------------------------
+
+
+type Graph = dict[str, set[str]]
+"""Per ogni vista, le altre viste del dataset personalizzato che cita."""
+
+
+def references(target: Target, sql: str) -> set[str]:
+    """I nomi citati da ``sql`` nel dataset personalizzato, con o senza progetto."""
+    return {
+        composed(ref.name)
+        for ref in _sql.table_references(sql)
+        if ref.dataset == target.dataset and ref.project in {None, target.project}
+    }
+
+
+def reachable(graph: Graph, name: str) -> set[str]:
+    """Le viste da cui ``name`` dipende, anche tramite altre; sé stessa solo in un ciclo."""
+    found: set[str] = set()
+    pending = list(graph.get(name, ()))
+    while pending:
+        current = pending.pop()
+        if current not in found:
+            found.add(current)
+            pending += graph.get(current, ())
+    return found
+
+
+def cycles(graph: Graph) -> dict[str, str]:
+    """Il motivo per ogni vista che dipende da sé stessa, con le viste del suo ciclo."""
+    reached = {name: reachable(graph, name) for name in graph}
+    return {
+        name: "it is in a dependency cycle: "
+        + ", ".join(sorted(other for other in names if name in reached.get(other, ())))
+        for name, names in reached.items()
+        if name in names
+    }
+
+
+# --- Differenze ------------------------------------------------------------------------------
+
+
+def changed_parts(file: ViewFile, view: Published) -> list[DiffPart]:
+    """Le parti del file diverse dalla vista pubblicata."""
+    changed: list[DiffPart] = []
+    if not same_text(file.sql, view.sql):
+        changed.append("sql")
+    if not same_text(file.description, view.description):
+        changed.append("description")
+    return changed
+
+
+def _unified(name: str, part: DiffPart, published: str | None, file: str | None) -> str:
+    return "\n".join(
+        difflib.unified_diff(
+            visible_lines(published),
+            visible_lines(file),
+            f"published/{name} ({part})",
+            f"file/{name} ({part})",
+            lineterm="",
+        )
+    )
+
+
+def unified_diff(name: str, parts: Sequence[DiffPart], file: ViewFile, view: Published) -> str:
+    """Le differenze di ``parts`` in formato unificato, dal pubblicato al file."""
+    texts: dict[DiffPart, tuple[str | None, str | None]] = {
+        "sql": (view.sql, file.sql),
+        "description": (view.description, file.description),
+    }
+    return "\n".join(_unified(name, part, *texts[part]) for part in parts)
