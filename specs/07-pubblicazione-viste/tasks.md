@@ -12,7 +12,7 @@ strategia di test del piano.
 
 ## Elenco
 
-### [ ] T01 – Caratterizzazione delle richieste di `check`
+### [x] T01 – Caratterizzazione delle richieste di `check`
 
 - Criteri: caratterizzazione prevista dal piano, prima di 07-C14
 - Dipende da: nessuno

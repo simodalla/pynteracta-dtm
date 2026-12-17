@@ -186,6 +186,20 @@ def test_names_limit_the_check(views_bigquery, content_repo):
     assert len(dry_runs(views_bigquery)) == 1
 
 
+@pytest.mark.criterio("07-C14")
+def test_metadata_requests_of_the_check(views_bigquery, content_repo):
+    """Caratterizzazione: si leggono solo i metadati delle viste pubblicate citate da altre."""
+    texts = {"example_a": f"SELECT 1 FROM {CUSTOM_DATASET}.example_b", "example_b": SQL}
+    for name, sql in {**texts, "example_c": SQL}.items():
+        views_bigquery.add(CUSTOM_DATASET, name, FakeObject(view_query=sql))
+        content_repo.write(name, sql)
+
+    views.check_views(content_repo.profile())
+
+    read = [call.target for call in views_bigquery.calls if call.method == "get_table"]
+    assert read == [f"{CUSTOM_DATASET}.example_b"]
+
+
 @pytest.mark.criterio("06-C07")
 def test_name_without_a_file_is_an_error_before_any_request(views_bigquery, content_repo):
     content_repo.write("example_a", SQL)
