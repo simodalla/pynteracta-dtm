@@ -280,7 +280,7 @@ strategia di test del piano.
   corretti prima di T21.
 - Esito:
 
-### [ ] T21 – Chiusura: PRD e documenti
+### [x] T21 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T16, T18, T19; se T20 è stato fatto, dal suo esito

@@ -55,8 +55,8 @@ Da confermare.
 
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
 02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
-spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, e RF-015…RF-018, RF-023d e
-RF-024, confermati con la spec 06; di RF-020 è confermata la parte usata da `views check`. Uno per
+spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, RF-015…RF-018, RF-023d e
+RF-024, confermati con la spec 06, e RF-019, RF-020 e RF-023e, confermati con la spec 07. Uno per
 funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
@@ -196,22 +196,37 @@ funzione; il dettaglio arriva con le spec che li toccano.
   ai byte; una stima oltre il tetto è segnalata ma non rende la vista non valida. Con `--published`
   prova invece le viste pubblicate: serve soprattutto dopo la ricostruzione notturna del datamart,
   quando una colonna può aver cambiato nome. Con almeno una vista non valida esce con 7 (RF-023d)
-  (spec 06).
+  (spec 06). Per un file la cui vista è già pubblicata un avviso elenca le colonne tolte, aggiunte e
+  con il tipo cambiato, senza toccare l'esito; un file che restituisce una colonna senza nome non è
+  valido (spec 07).
 - RF-018. `views diff`: confronta i file con ciò che è pubblicato, SQL e descrizione, e mostra le
   differenze riga per riga. Gli esiti sono uguale, diversa, solo nel file, non gestita (pubblicata
   senza file) e conflitto (il nome è di un oggetto che non è una vista standard, o il file non è
-  valido). Esce con 0; con `--exit-code` esce con 8 se qualcosa non è uguale (RF-023d). Riconoscere
-  se è stata modificata a mano la vista pubblicata arriva con il contrassegno di `views deploy`
-  (RF-019) (spec 06).
+  valido). Esce con 0; con `--exit-code` esce con 8 se qualcosa non è uguale (RF-023d)
+  (spec 06). Per una vista diversa dice che cosa è cambiato dall'ultima pubblicazione fatta con lo
+  strumento: il file, la vista pubblicata, tutti e due, o sconosciuto se manca il contrassegno di
+  RF-019 (spec 07).
 - RF-019. `views deploy`: pubblica nel dataset personalizzato, nell'ordine delle dipendenze
-  (RF-020). Mostra la differenza e chiede conferma; un'opzione esplicita la salta. Contrassegna
-  ciò che pubblica, così da riconoscerlo in seguito (RNF-004).
+  (RF-020), tutti i file o quelli nominati. Prima fa un piano con sole letture e prove a secco: per
+  ogni vista dice se è da creare, da sostituire, da contrassegnare, invariata, non valida o
+  rifiutata, con le differenze, le colonne che cambiano e le viste a valle. Se anche una sola è non
+  valida o rifiutata non scrive nulla. Poi chiede una sola conferma: `--yes` la salta, ma non salta
+  i controlli; `--dry-run` mostra solo il piano. Contrassegna ciò che pubblica con un'etichetta che
+  porta un'impronta di SQL e descrizione, così da riconoscerlo in seguito (RNF-004): una vista senza
+  contrassegno si sostituisce solo se nominata con `--adopt`, una modificata a mano solo se nominata
+  con `--force`. Sostituire aggiorna la vista sul posto: cambiano solo SQL, descrizione e
+  contrassegno. Pubblica ciò che il piano ha mostrato; se una vista è cambiata dopo il piano la
+  scrittura è rifiutata. Ogni scrittura si invia una volta (RNF-005): al primo problema si ferma,
+  senza tornare indietro, e il resoconto dà l'esito di ogni vista (spec 07).
 - RF-020. Dipendenze tra viste: lo strumento le ricava e le usa per ordinare la pubblicazione e
   per dire quali viste sono toccate da una vista non più valida. Si ricavano dal SQL: sono i
   riferimenti ad altre viste del dataset personalizzato, con o senza progetto. `views check` dice
   quali viste sono toccate da una non valida, anche tramite altre, avvisa quando una dipendenza non
-  è pubblicata così come nel file e dà per non valide le viste in un ciclo (spec 06). L'ordine di
-  pubblicazione arriva con `views deploy`.
+  è pubblicata così come nel file e dà per non valide le viste in un ciclo (spec 06). `views deploy`
+  pubblica ogni vista dopo quelle da cui dipende; se la prova a secco la rifiuta, ma dipende da una
+  dello stesso piano, la prova si ripete prima del suo turno. Dopo la pubblicazione riprova le viste
+  a valle di quelle sostituite: una non valida fa uscire con 7, ma non annulla la pubblicazione
+  (spec 07).
 
 ### Tabelle ed esportazioni dichiarate
 
@@ -234,6 +249,10 @@ funzione; il dettaglio arriva con le spec che li toccano.
   riusano 0–6 (spec 05).
 - RF-023d. Codici di uscita delle viste: 7 viste non valide (`views check`); 8 differenze trovate da
   `views diff --exit-code`. I codici successivi di RF-023 non riusano 0–8 (spec 06).
+  Il 7 vale anche per `views deploy` (spec 07).
+- RF-023e. Codici di uscita di `views deploy`: 9 pubblicazione rifiutata per proteggere ciò che è
+  pubblicato; 10 scrittura dall'esito incerto. I codici successivi di RF-023 non riusano 0–10
+  (spec 07).
 - RF-025. Log della CLI sullo standard error, livello predefinito `WARNING`, con opzione globale
   `--log-level` e variabile `PYNTERACTA_DTM_LOG_LEVEL`; lo standard output resta per i dati
   (spec 03).
@@ -241,11 +260,13 @@ funzione; il dettaglio arriva con le spec che li toccano.
 ### Agente
 
 - RF-024. Guida per l'agente: una parte generica distribuita con il pacchetto, che descrive i
-  comandi e il giro "esplora, scrivi il file, verifica, pubblica"; e una parte dell'ente nel
-  repository dei contenuti, con le sue convenzioni, creata come traccia da RF-015. La parte
+  comandi e il giro "esplora, scrivi, verifica, confronta, mostra il piano, pubblica"; e una parte
+  dell'ente nel repository dei contenuti, con le sue convenzioni, creata come traccia da RF-015. La parte
   generica la stampa `pynteracta-dtm guide`, in inglese, senza profilo né rete, ed è quella della
-  versione installata; la parte dell'ente è l'`AGENTS.md` del repository. Finché non c'è
-  `views deploy` la guida dice che la pubblicazione la fa una persona (spec 06).
+  versione installata; la parte dell'ente è l'`AGENTS.md` del repository (spec 06).
+  La pubblicazione la approva una persona: l'agente le mostra il piano, usa `--yes`, `--adopt` e
+  `--force` solo se lei lo chiede dopo averlo visto, e non rilancia da sé dopo un esito incerto
+  (spec 07).
 
 ### Ordine di realizzazione previsto
 
@@ -275,7 +296,10 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   vista che corrisponde a un file del repository dei contenuti e scrivere su una tabella
   dichiarata lì, sempre e solo nel dataset personalizzato. Mai nel dataset di lettura, mai SQL di
   scrittura libero, mai eliminazioni automatiche; viste e tabelle non gestite dallo strumento non
-  vengono toccate.
+  vengono toccate. Una vista pubblicata è gestita se porta il contrassegno di RF-019 e l'impronta
+  corrisponde a ciò che è pubblicato. Su una che non lo è si scrive solo se ha un file e, inoltre, è
+  uguale al file, e allora si aggiunge il solo contrassegno, oppure una persona la indica per nome
+  con `--adopt` o `--force`. Una vista senza file non si tocca mai (spec 07).
 - RNF-005. Nessuna scrittura ripetuta in automatico: una scrittura dall'esito incerto non si
   ritenta da sola; l'errore risale al chiamante. Le letture possono essere ritentate. La
   materializzazione è costruita per poter essere rilanciata da una persona senza duplicare dati
@@ -293,7 +317,10 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
 - RNF-009. Test senza rete: i test eseguiti normalmente e dai controlli bloccanti non chiamano
   BigQuery, Google o Interacta. I test di integrazione, che usano un progetto reale, stanno in
   una cartella separata, sono esclusi dal giro normale e si lanciano solo su richiesta esplicita,
-  con progetto e dataset presi da variabili d'ambiente non versionate.
+  con progetto e dataset presi da variabili d'ambiente non versionate. Leggono soltanto, tranne
+  uno: con una variabile dedicata può creare nel dataset personalizzato viste di prova con un
+  prefisso riservato, che non leggono dati del datamart, e alla fine elimina solo quelle create in
+  quella esecuzione (spec 07).
 - RNF-010. Soglie che non scendono: copertura minima 85 %, lint e tipi senza errori; non si
   allentano senza un ADR.
 - RNF-011. Stesso stack e stesse convenzioni di `pynteracta`: Python ≥ 3.12, `uv`, `hatchling`,
@@ -368,9 +395,6 @@ Da chiudere prima o durante le prime spec.
   semplificherebbe entrambi.
 - Nomi e struttura dei due dataset presso altri enti: lo strumento li tratta come configurazione,
   ma la struttura osservata viene da un solo datamart.
-- Scritture nei test di integrazione (RNF-009): decidere se possono creare nel dataset
-  personalizzato oggetti di prova, per esempio una vista con un prefisso riservato, o se restano
-  di sola lettura.
 - Fonti della mappa dei campi nel datamart: il dataset di lettura osservato ha tabelle di
   metadati dei campi del post e delle schermate, oggi vuote, e una vista con la corrispondenza
   tra colonne ed etichette dei campi delle schermate. Potrebbero dare la mappa di RF-008 e le
@@ -415,3 +439,10 @@ Da chiudere prima o durante le prime spec.
   `views check` (anche `--published`), `views diff` e `guide`; precisato RF-020 per le dipendenze
   usate da `views check`; aggiunto e confermato RF-023d (codici di uscita 7 e 8). Pubblicazione,
   contrassegno e ordine (RF-019, resto di RF-020) restano alla spec di `views deploy`.
+- 2026-12-17: spec 07 (pubblicazione delle viste). Confermati RF-019 e RF-020 e precisati con il
+  piano, la conferma unica, `--yes`, `--dry-run`, `--adopt` e `--force`, il contrassegno con
+  impronta, l'aggiornamento sul posto, lo stop al primo problema, la prova rinviata e le viste a
+  valle; precisati RF-017 (colonne che cambiano o senza nome), RF-018 (che cosa è cambiato), RF-024
+  (la persona approva il piano) e RNF-004 (quando una vista è gestita e quando si può adottare), che
+  non si allenta; aggiunto e confermato RF-023e (codici di uscita 9 e 10). Chiusa la questione
+  "Scritture nei test di integrazione": uno solo può scrivere, con una variabile dedicata (RNF-009).
