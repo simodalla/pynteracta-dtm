@@ -246,7 +246,7 @@ strategia di test del piano.
      documenta anche `deploy`.
   3. Aggiornare `docs/index.md`, `docs/authentication.md` e `README.md`.
 
-### [ ] T19 – Test di integrazione che scrive
+### [x] T19 – Test di integrazione che scrive
 
 - Criteri: 07-C24 (test dal vivo escluso e saltato), verifica manuale della spec
 - Dipende da: T15
