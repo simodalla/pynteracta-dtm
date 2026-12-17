@@ -32,7 +32,7 @@ strategia di test del piano.
      comportamento.
   2. Far usare a `views.py` il modulo nuovo, lasciando visibili i nomi che i test sostituiscono.
 
-### [ ] T03 – Client BigQuery finto che scrive viste
+### [x] T03 – Client BigQuery finto che scrive viste
 
 - Criteri: preparazione di 07-C18 e 07-C24
 - Dipende da: nessuno

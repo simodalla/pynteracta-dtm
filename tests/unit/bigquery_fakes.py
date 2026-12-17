@@ -13,15 +13,19 @@ prova a secco e per i job, e ``list_rows``. Le righe sono ``Row`` veri e gli sch
 
 Con ``dry_runs_only=True`` (spec 06) il client permette, oltre ai metadati, solo le prove a secco,
 programmabili per testo con ``dry_runs``: una ``query`` vera è vietata come una scrittura.
+
+Con ``view_writes=True`` (spec 07) permette in più di creare e aggiornare le viste del dataset
+personalizzato, e nient'altro: ogni scrittura finisce in ``writes`` e cambia l'``etag``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from google.api_core import exceptions as api_exceptions
 from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
 from google.cloud.bigquery.table import Row, Table, TableListItem
 
@@ -94,6 +98,8 @@ class FakeObject:
     view_query: str | None = None
     legacy: bool = False
     description: str | None = None
+    labels: dict[str, str] = field(default_factory=dict)
+    etag: str | None = None
 
     def resource(self, project: str, dataset: str, name: str) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -107,12 +113,17 @@ class FakeObject:
             data["view"] = {"query": self.view_query, "useLegacySql": self.legacy}
         if self.description is not None:
             data["description"] = self.description
+        if self.labels:
+            data["labels"] = dict(self.labels)
+        if self.etag is not None:
+            data["etag"] = self.etag
         return data
 
     def list_resource(self, project: str, dataset: str, name: str) -> dict[str, Any]:
         """Come BigQuery nell'elenco: senza SQL, dialetto e descrizione."""
         data = self.resource(project, dataset, name)
-        return {key: data[key] for key in data if key not in {"view", "description", "schema"}}
+        hidden = {"view", "description", "schema", "etag"}
+        return {key: data[key] for key in data if key not in hidden}
 
 
 @dataclass
@@ -126,6 +137,22 @@ class Call:
     config: Any = None
     selected_fields: list[str] | None = None
     max_results: int | None = None
+
+
+@dataclass
+class Write:
+    """Una scrittura ricevuta dal client finto, riuscita o no.
+
+    ``fields`` sono i campi nominati da un aggiornamento, ``resource`` ciò che è stato inviato.
+    """
+
+    method: str
+    name: str
+    fields: tuple[str, ...]
+    resource: dict[str, Any]
+    etag: str | None
+    retry: Any
+    timeout: Any
 
 
 def schema_fields(columns: list[dict[str, Any]]) -> list[SchemaField]:
@@ -229,11 +256,23 @@ class FakeBigQueryClient:
     """
 
     def __init__(
-        self, project: str = PROJECT, *, reads: bool = False, dry_runs_only: bool = False
+        self,
+        project: str = PROJECT,
+        *,
+        reads: bool = False,
+        dry_runs_only: bool = False,
+        view_writes: bool = False,
     ) -> None:
         self.project = project
         self.reads = reads
-        self.dry_runs_only = dry_runs_only
+        self.dry_runs_only = dry_runs_only or view_writes
+        self.view_writes = view_writes
+        self.writes: list[Write] = []
+        # Nome della vista → eccezione della scrittura, e se la scrittura avviene lo stesso.
+        self.write_errors: dict[str, tuple[BaseException, bool]] = {}
+        # Nome della vista → esiti delle prove a secco da quando è stata scritta.
+        self.dry_runs_after: dict[str, dict[str, FakeQuery]] = {}
+        self._versions = 0
         self.dry_runs: dict[str, FakeQuery] = {}  # parte del testo SQL → esito
         self.query_result = FakeQuery()
         self.jobs: list[tuple[str, QueryJobConfig]] = []
@@ -247,7 +286,20 @@ class FakeBigQueryClient:
         """Aggiunge (o sostituisce) un oggetto e lo restituisce."""
         obj = obj or FakeObject()
         self.datasets.setdefault(dataset, {})[name] = obj
+        if self.view_writes and obj.etag is None:
+            self._touch(obj)
         return obj
+
+    def _touch(self, obj: FakeObject) -> None:
+        self._versions += 1
+        obj.etag = f"example-etag-{self._versions}"
+
+    def edit(self, name: str, **values: Any) -> None:
+        """Modifica a mano una vista del dataset personalizzato, come dalla console."""
+        obj = self.datasets[CUSTOM_DATASET][name]
+        for key, value in values.items():
+            setattr(obj, key, value)
+        self._touch(obj)
 
     def methods(self) -> list[str]:
         return [call.method for call in self.calls]
@@ -301,8 +353,7 @@ class FakeBigQueryClient:
             self.forbidden.append("query")
             raise ForbiddenCall("only dry runs are allowed")
         self.calls.append(Call("dry_run" if dry_run else "query", sql, retry, timeout, config))
-        programmed = (value for text, value in self.dry_runs.items() if text in sql)
-        query = next(programmed, self.query_result)
+        query = self._programmed(sql)
         if dry_run:
             if query.dry_run_error is not None:
                 raise query.dry_run_error
@@ -311,6 +362,64 @@ class FakeBigQueryClient:
             if query.job_error is not None:
                 raise query.job_error
         return FakeJob(self, query, dry_run=dry_run)
+
+    def _programmed(self, sql: str) -> FakeQuery:
+        programmed = (value for text, value in self.dry_runs.items() if text in sql)
+        return next(programmed, self.query_result)
+
+    def _write(
+        self, method: str, table: Table, fields: Sequence[str], retry: Any, timeout: Any
+    ) -> Table:
+        """Controlla, registra ed esegue una scrittura, con l'errore programmato se c'è."""
+        name = table.table_id
+        existing = self.datasets.get(CUSTOM_DATASET, {}).get(name)
+        kinds = {obj.type for obj in (existing,) if obj is not None and method == "update_table"}
+        if (
+            table.dataset_id != CUSTOM_DATASET
+            or not set(fields) <= {"view_query", "description", "labels"}
+            or not kinds <= {"VIEW"}
+            or (method == "create_table" and table.view_query is None)
+        ):
+            self.forbidden.append(method)
+            raise ForbiddenCall(f"{method} on {table.reference} is not allowed")
+        resource = (
+            table.to_api_repr() if method == "create_table" else table._build_resource(fields)
+        )
+        self.calls.append(Call(method, f"{CUSTOM_DATASET}.{name}", retry, timeout))
+        self.writes.append(Write(method, name, tuple(fields), resource, table.etag, retry, timeout))
+        error, applied = self.write_errors.get(name, (None, True))
+        if error is None and method == "create_table" and existing is not None:
+            error, applied = api_exceptions.Conflict(f"Already Exists: {name}"), False
+        if error is None and method == "update_table" and existing is None:
+            error, applied = api_exceptions.NotFound(f"Not found: {name}"), False
+        if error is None and existing is not None and table.etag not in {None, existing.etag}:
+            error, applied = api_exceptions.PreconditionFailed("Precondition check failed"), False
+        if applied:
+            obj = existing or self.add(CUSTOM_DATASET, name)
+            if "view" in resource:
+                obj.view_query = resource["view"]["query"]
+                obj.columns = self._programmed(obj.view_query or "").columns
+            if "description" in resource:
+                obj.description = resource["description"]
+            obj.labels = {**obj.labels, **resource.get("labels", {})}
+            self._touch(obj)
+            self.dry_runs |= self.dry_runs_after.get(name, {})
+        if error is not None:
+            raise error
+        return table
+
+    def _create_table(
+        self, table: Table, exists_ok: bool = False, retry: Any = "default", timeout: Any = None
+    ) -> Table:
+        if exists_ok:
+            self.forbidden.append("create_table")
+            raise ForbiddenCall("create_table must not accept an existing object")
+        return self._write("create_table", table, (), retry, timeout)
+
+    def _update_table(
+        self, table: Table, fields: Sequence[str], *, retry: Any = "default", timeout: Any = None
+    ) -> Table:
+        return self._write("update_table", table, fields, retry, timeout)
 
     def _list_rows(
         self,
@@ -340,6 +449,8 @@ class FakeBigQueryClient:
             return self._read(name)
         if name == "query" and self.__dict__.get("dry_runs_only"):
             return self._query
+        if name in {"create_table", "update_table"} and self.__dict__.get("view_writes"):
+            return self._create_table if name == "create_table" else self._update_table
         if name in FORBIDDEN_METHODS:
 
             def forbidden(*_: object, **__: object) -> None:

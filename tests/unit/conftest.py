@@ -269,6 +269,25 @@ def views_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQue
     return client
 
 
+@pytest.fixture
+def deploy_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto della pubblicazione (spec 07): in più scrive le viste.
+
+    Il dataset personalizzato esiste ed è vuoto.
+    """
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(view_writes=True)
+    client.datasets[bigquery_fakes.CUSTOM_DATASET] = {}
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
 @dataclass
 class ContentRepo:
     """Un repository dei contenuti temporaneo, con il profilo che lo indica (spec 06)."""
