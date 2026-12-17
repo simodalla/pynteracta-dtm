@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import dataclasses
 import difflib
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -32,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 from google.api_core.exceptions import BadRequest, NotFound
-from google.cloud.bigquery import DatasetReference, QueryJobConfig, TableReference
+from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
 
 from pynteracta_dtm import _sql, auth
 from pynteracta_dtm._bigquery import (
@@ -413,33 +414,77 @@ def pull_views(
 # --- Controllo -------------------------------------------------------------------------------
 
 
+_SUFFIXED = re.compile(r"(.+)_\d+")
+"""Un nome con il suffisso che BigQuery dà alle colonne doppie di una query."""
+
+
 def _invalid(name: str, step: CheckStep, reason: str) -> ViewCheck:
     return ViewCheck(name, "invalid", step, reason)
 
 
-def _dry_run(client: Any, target: _Target, name: str, sql: str) -> ViewCheck:
-    """La prova a secco di una vista, senza dataset predefinito e con il tetto ai byte.
+def _submit(client: Any, target: _Target, name: str, sql: str) -> Any:
+    """Lancia una prova a secco, senza dataset predefinito e con il tetto ai byte.
 
-    Il rifiuto del SQL è un esito, anche quando cita un oggetto che non c'è; ogni altro errore
-    sale al chiamante.
+    Restituisce il job o, se BigQuery rifiuta il SQL, anche perché cita un oggetto che non c'è, il
+    motivo come testo. Ogni altro errore sale al chiamante.
     """
     config = QueryJobConfig(dry_run=True, use_query_cache=False, maximum_bytes_billed=target.limit)
+    with bigquery_errors(f"view '{name}' in {target.place}", limit=target.limit):
+        try:
+            return client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
+        except (BadRequest, NotFound) as exc:
+            if over_bytes_limit(exc):
+                raise
+            return refusal_reason(exc)
+
+
+def _duplicates(
+    client: Any, target: _Target, name: str, sql: str, schema: Iterable[SchemaField]
+) -> list[str]:
+    """Le colonne che ``sql`` restituisce più volte, ricavate da un'altra prova a secco.
+
+    Una vista non può averle, ma una query sì: nello schema BigQuery le rinomina con un suffisso
+    (``a``, ``a_1``), che può anche essere un nome vero. Le distingue richiamare ``a`` per nome: se
+    è doppia, BigQuery la rifiuta come ambigua. Senza nomi sospetti non parte nessuna prova.
+    """
+    columns = {field.name.lower(): field.name for field in schema}
+    bases = [_SUFFIXED.fullmatch(column) for column in columns]
+    suspects = sorted({columns[m[1]] for m in bases if m and m[1] in columns})
+
+    def ambiguous(names: Sequence[str]) -> bool:
+        selected = ", ".join(f"checked.{_sql.quote_identifier(column)}" for column in names)
+        # A capo dopo il SQL: può finire con un commento.
+        wrapped = f"SELECT {selected} FROM (\n{sql}\n) AS checked"
+        return isinstance(_submit(client, target, name, wrapped), str)
+
+    if not suspects or not ambiguous(suspects):
+        return []
+    return [column for column in suspects if ambiguous([column])]
+
+
+def _dry_run(
+    client: Any, target: _Target, name: str, sql: str, *, definition: bool = False
+) -> ViewCheck:
+    """L'esito della prova a secco di una vista; il rifiuto del SQL è un esito.
+
+    Con ``definition`` il testo è la definizione della vista, e le sue colonne non possono avere
+    nomi doppi.
+    """
     try:
-        with bigquery_errors(f"view '{name}' in {target.place}", limit=target.limit):
-            try:
-                job = client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
-            except (BadRequest, NotFound) as exc:
-                if over_bytes_limit(exc):
-                    raise
-                return _invalid(name, "dry_run", refusal_reason(exc))
+        job = _submit(client, target, name, sql)
+        if isinstance(job, str):
+            return _invalid(name, "dry_run", job)
+        statement_type = str(job.statement_type)
+        estimated = int(job.total_bytes_processed or 0)
+        _log.info("views.dry_run", view=name, job_id=job.job_id, estimated_bytes=estimated)
+        if statement_type != "SELECT":
+            return _invalid(name, "dry_run", f"only reads are allowed, not {statement_type}")
+        if definition and (found := _duplicates(client, target, name, sql, job.schema or ())):
+            listed = ", ".join(f"'{column}'" for column in found)
+            return _invalid(name, "dry_run", f"a view cannot have duplicate column names: {listed}")
     except CostLimitError:
         # BigQuery ha capito il SQL e l'ha fermato solo per il costo: la vista è valida.
         return ViewCheck(name, "valid", over_limit=True)
-    statement_type = str(job.statement_type)
-    estimated = int(job.total_bytes_processed or 0)
-    _log.info("views.dry_run", view=name, job_id=job.job_id, estimated_bytes=estimated)
-    if statement_type != "SELECT":
-        return _invalid(name, "dry_run", f"only reads are allowed, not {statement_type}")
     return ViewCheck(name, "valid", estimated_bytes=estimated, over_limit=estimated > target.limit)
 
 
@@ -574,7 +619,7 @@ def _check_files(resolved: ResolvedProfile, target: _Target, wanted: list[str]) 
                 # Righe vuote al posto dell'intestazione: le posizioni nei motivi di BigQuery
                 # sono così quelle del file.
                 text = "\n" * file.header_lines + file.sql
-                checked[name] = _dry_run(client, target, name, text)
+                checked[name] = _dry_run(client, target, name, text, definition=True)
         cited = set().union(*upstream.values())
         notes = _unpublished(
             client, target, objects, {n: file for n, file in files.items() if n in cited}
