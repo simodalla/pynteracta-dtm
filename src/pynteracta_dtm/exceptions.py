@@ -5,7 +5,13 @@ Tutte derivano da :class:`DtmError`, così chi usa la libreria può catturare co
 clausola ogni errore che viene da ``pynteracta-dtm``.
 """
 
+from __future__ import annotations
+
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pynteracta_dtm.deploy import DeployReport
 
 __all__ = [
     "AuthenticationError",
@@ -13,6 +19,8 @@ __all__ = [
     "ConfigurationError",
     "CostLimitError",
     "DeployOptionError",
+    "DeployPlanError",
+    "DeployStoppedError",
     "DtmError",
     "ExportFormatError",
     "PreviewError",
@@ -151,3 +159,24 @@ class DeployOptionError(DtmError, ValueError):
     Riconosciuto prima di ogni altro controllo. È un errore d'uso: la CLI lo traduce nel codice di
     uscita 2.
     """
+
+
+class DeployPlanError(DtmError, ValueError):
+    """Un piano non si può pubblicare: ha viste non valide o rifiutate, o è di un altro dataset.
+
+    Nessuna richiesta è partita.
+    """
+
+
+class DeployStoppedError(DtmError):
+    """La pubblicazione si è fermata prima della fine; ciò che è già pubblicato resta.
+
+    La CLI la traduce nel codice di uscita che corrisponde al motivo, dopo il resoconto.
+
+    Attributes:
+        report: che cosa è stato fatto, vista per vista, e perché la pubblicazione si è fermata.
+    """
+
+    def __init__(self, message: str, report: DeployReport) -> None:
+        super().__init__(message)
+        self.report = report

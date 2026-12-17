@@ -2,7 +2,12 @@
 """Pubblicazione delle viste personalizzate nel dataset personalizzato (spec 07).
 
 È il solo modulo del pacchetto che scrive su BigQuery. :func:`plan_views` confronta i file del
-repository dei contenuti con ciò che è pubblicato e dice che cosa accadrebbe, con sole letture.
+repository dei contenuti con ciò che è pubblicato e dice che cosa accadrebbe, con sole letture;
+:func:`deploy_views` pubblica un piano. Chi chiama decide se farlo.
+
+Le sole scritture sono la creazione e l'aggiornamento di una vista che ha un file, nel dataset
+personalizzato. Ognuna si invia una volta sola: al primo errore la pubblicazione si ferma, e
+l'eccezione porta con sé il resoconto di ciò che è stato fatto.
 
 Ogni vista pubblicata porta un'etichetta BigQuery con l'impronta del suo SQL e della sua
 descrizione. Così lo strumento riconosce ciò che ha pubblicato e non sostituisce da sé una vista
@@ -16,16 +21,27 @@ BigQuery.
 
 from __future__ import annotations
 
+import copy
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
+from google.cloud.bigquery import Table, TableReference
 
 from pynteracta_dtm import _views, auth
+from pynteracta_dtm._bigquery import WRITE_TIMEOUT, write_failure
 from pynteracta_dtm.content import same_text
-from pynteracta_dtm.exceptions import DeployOptionError, QueryRejectedError, UnknownViewError
+from pynteracta_dtm.exceptions import (
+    AuthenticationError,
+    BigQueryError,
+    DeployOptionError,
+    DeployPlanError,
+    DeployStoppedError,
+    QueryRejectedError,
+    UnknownViewError,
+)
 
 if TYPE_CHECKING:
     from pynteracta_dtm._views import DryRun, Objects, Published, Target
@@ -38,7 +54,10 @@ __all__ = [
     "DeployAction",
     "DeployOutcome",
     "DeployPlan",
+    "DeployReport",
+    "DeployStop",
     "ViewDeploy",
+    "deploy_views",
     "plan_views",
 ]
 
@@ -58,9 +77,17 @@ type DeployOutcome = Literal[
 ]
 """Come è andata la pubblicazione di una vista."""
 
+type DeployStop = Literal[
+    "invalid", "refused", "failed", "uncertain", "session", "bigquery", "interrupted"
+]
+"""Perché la pubblicazione si è fermata."""
+
+_DONE: dict[str, DeployOutcome] = {"create": "created", "replace": "replaced", "mark": "marked"}
 _CHANGES = frozenset({"create", "replace"})
 _WRITES = _CHANGES | {"mark"}
 _BLOCKING = frozenset({"invalid", "refused"})
+
+_COLUMNS_LATER = "the columns that change will be known only when it is checked again"
 
 _log = structlog.get_logger("pynteracta_dtm.deploy")
 
@@ -124,10 +151,17 @@ class ViewDeploy:
 
 @dataclass(frozen=True, slots=True)
 class _Content:
-    """Ciò che il piano scriverebbe per una vista: il file e la risorsa letta da BigQuery."""
+    """Ciò che il piano scriverebbe per una vista.
+
+    Attributes:
+        file: il file letto, che non si rilegge.
+        published: la vista pubblicata, con la risorsa letta da BigQuery; ``None`` se non c'è.
+        after: le viste che il piano crea o sostituisce e da cui questa dipende.
+    """
 
     file: ViewFile
     published: Published | None
+    after: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +195,21 @@ class DeployPlan:
     def empty(self) -> bool:
         """Se non c'è niente da scrivere, né da correggere."""
         return all(view.action == "unchanged" for view in self.views)
+
+
+@dataclass(frozen=True, slots=True)
+class DeployReport:
+    """Che cosa è stato pubblicato.
+
+    Attributes:
+        views: le viste del piano, nello stesso ordine, ognuna con il suo esito.
+        stopped: perché la pubblicazione si è fermata prima della fine; ``None`` se è completa.
+        warnings: gli avvisi del piano.
+    """
+
+    views: tuple[ViewDeploy, ...]
+    stopped: DeployStop | None = None
+    warnings: tuple[str, ...] = ()
 
 
 # --- Piano -----------------------------------------------------------------------------------
@@ -349,7 +398,7 @@ class _Planner:
         deferred = bool(self.dependencies.upstream.get(view.name, set()) & self.written)
         if tried.reason is not None and deferred and not protected:
             if published is not None:
-                notes = ("the columns that change will be known only when it is checked again",)
+                notes = (_COLUMNS_LATER,)
             return replace(view, recheck=True, reason=tried.reason, warnings=notes)
         if tried.reason is not None and not deferred:
             return replace(
@@ -450,11 +499,12 @@ def plan_views(
         )
         views = [planner.plan(name) for name in _ordered(considered, dependencies.upstream)]
         contents = {
-            view.name: _Content(
-                files[view.name], read(view.name) if view.name in standard else None
+            name: _Content(
+                files[name],
+                read(name) if name in standard else None,
+                frozenset(dependencies.upstream.get(name, set()) & planner.written),
             )
-            for view in views
-            if view.action in _WRITES
+            for name in (view.name for view in views if view.action in _WRITES)
         }
     finally:
         client.close()
@@ -479,3 +529,183 @@ def plan_views(
         contents,
         {name: objects[name].raw_name for name in downstream},
     )
+
+
+# --- Pubblicazione ---------------------------------------------------------------------------
+
+
+def _marked(labels: Mapping[str, str] | None, file: ViewFile) -> dict[str, str]:
+    """Le etichette lette con il contrassegno del file; quelle di altri restano."""
+    marker = _views.fingerprint(file.sql, file.description)
+    return {**(labels or {}), _views.MARKER_LABEL: marker}
+
+
+def _create(client: Any, target: Target, file: ViewFile) -> None:
+    """Crea la vista di un file; se l'oggetto esiste BigQuery rifiuta."""
+    table = Table(TableReference(target.reference, file.name))
+    table.view_query = file.sql
+    if file.description:
+        table.description = file.description
+    table.labels = _marked(None, file)
+    client.create_table(table, exists_ok=False, retry=None, timeout=WRITE_TIMEOUT)
+
+
+def _update(client: Any, file: ViewFile, published: Published, *, only_marker: bool) -> None:
+    """Aggiorna sul posto la vista letta con il piano, inviando solo i campi che cambiano.
+
+    La risorsa letta porta il suo ``etag``: se la vista è cambiata nel frattempo BigQuery rifiuta.
+    """
+    table = Table.from_api_repr(copy.deepcopy(published.table.to_api_repr()))
+    fields = ["labels"]
+    if not only_marker:
+        table.view_query = file.sql
+        table.description = file.description
+        fields = ["view_query", "description", "labels"]
+    table.labels = _marked(table.labels, file)
+    client.update_table(table, fields, retry=None, timeout=WRITE_TIMEOUT)
+
+
+class _Publisher:
+    """Una pubblicazione in corso: gli esiti fino a qui e, se si è fermata, il motivo."""
+
+    def __init__(self, client: Any, target: Target, plan: DeployPlan) -> None:
+        self.client = client
+        self.target = target
+        self.plan = plan
+        self.results: dict[str, ViewDeploy] = {}
+        self.stopped: DeployStop | None = None
+
+    def run(self) -> None:
+        """Pubblica le viste nell'ordine del piano e si ferma al primo problema."""
+        for view in self.plan.views:
+            if view.action == "unchanged":
+                self.results[view.name] = replace(view, outcome="unchanged")
+            elif self.stopped is None:
+                self._publish(view)
+
+    def views(self) -> tuple[ViewDeploy, ...]:
+        """Le viste del piano con il loro esito; quelle senza esito non sono state tentate."""
+        return tuple(
+            self.results.get(view.name) or replace(view, outcome="not_attempted")
+            for view in self.plan.views
+        )
+
+    def _changed(self) -> set[str]:
+        """Le viste create o sostituite fino a qui."""
+        done = {"created", "replaced"}
+        return {name for name, view in self.results.items() if view.outcome in done}
+
+    def _stop(self, why: DeployStop, view: ViewDeploy, outcome: DeployOutcome, reason: str) -> None:
+        self.stopped = why
+        self.results[view.name] = replace(view, outcome=outcome, reason=reason)
+
+    def _publish(self, view: ViewDeploy) -> None:
+        content = self.plan._contents[view.name]
+        if view.action in _CHANGES and content.after & self._changed():
+            checked = self._check_again(view, content)
+            if checked is None:
+                return
+            view = checked
+        try:
+            if content.published is None:
+                _create(self.client, self.target, content.file)
+            else:
+                only_marker = view.action == "mark"
+                _update(self.client, content.file, content.published, only_marker=only_marker)
+        except Exception as exc:
+            self._failed(view, exc)
+        else:
+            self.results[view.name] = replace(view, outcome=_DONE[view.action])
+        outcome = self.results[view.name].outcome
+        _log.info(
+            "views.write",
+            dataset=self.target.dataset,
+            view=view.name,
+            action=view.action,
+            outcome=outcome,
+        )
+
+    def _failed(self, view: ViewDeploy, exc: Exception) -> None:
+        """Ferma la pubblicazione dopo una scrittura in errore, che non si ritenta."""
+        where = f"view '{view.name}' in {self.target.place}"
+        failure = write_failure(exc, where, creating=view.action == "create")
+        if failure.kind == "session":
+            self._stop("session", view, "not_attempted", failure.reason)
+        else:
+            self._stop(failure.kind, view, failure.kind, failure.reason)
+
+    def _check_again(self, view: ViewDeploy, content: _Content) -> ViewDeploy | None:
+        """La vista provata contro quelle appena pubblicate; ``None`` se ci si ferma."""
+        text = _views.definition_text(content.file)
+        try:
+            tried = _views.dry_run(self.client, self.target, view.name, text, definition=True)
+        except AuthenticationError as exc:
+            self._stop("session", view, "not_attempted", str(exc))
+            return None
+        except BigQueryError as exc:
+            self._stop("bigquery", view, "not_attempted", str(exc))
+            return None
+        if tried.reason is not None:
+            self._stop("invalid", replace(view, step="dry_run"), "invalid", tried.reason)
+            return None
+        return replace(
+            view,
+            reason=None,
+            columns=_column_changes(content.published, tried),
+            estimated_bytes=tried.estimated_bytes,
+            over_limit=tried.over_limit,
+            warnings=tuple(text for text in view.warnings if text != _COLUMNS_LATER),
+        )
+
+
+_STOPPED: dict[DeployStop, str] = {
+    "invalid": "a view is not valid after the publication of those it uses",
+    "refused": "a published object changed after the plan and was not replaced",
+    "failed": "BigQuery refused to write a view",
+    "uncertain": "it is not known whether a view was written",
+    "session": "the Google session is not valid any more",
+    "bigquery": "a view could not be checked again",
+    "interrupted": "interrupted",
+}
+
+
+def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
+    """Pubblica un piano nel dataset personalizzato, senza chiedere conferme.
+
+    Scrive, nell'ordine del piano, il contenuto letto per farlo: i file non si rileggono. Una vista
+    che dipende da una appena creata o sostituita si prova di nuovo a secco prima di pubblicarla.
+    Ogni scrittura si invia una volta sola; al primo problema ci si ferma, senza tornare indietro.
+
+    Args:
+        resolved: il profilo risolto, lo stesso del piano.
+        plan: il piano di :func:`plan_views`.
+
+    Returns:
+        Il resoconto di una pubblicazione completa.
+
+    Raises:
+        DeployPlanError: il piano non si può pubblicare, o è di un altro progetto o dataset;
+            nessuna richiesta è partita.
+        ConfigurationError: campo mancante o cartella del repository assente.
+        AuthenticationError: sessione Google assente o rifiutata prima di cominciare.
+        DeployStoppedError: la pubblicazione si è fermata; porta il resoconto.
+    """
+    target = _views.target_of(resolved)
+    if (plan.project, plan.dataset) != (target.project, target.dataset):
+        raise DeployPlanError("the plan was made for another custom dataset: make a new one")
+    if not plan.publishable:
+        raise DeployPlanError("the plan has views that are not valid or that were refused")
+    if plan.empty:
+        unchanged = tuple(replace(view, outcome="unchanged") for view in plan.views)
+        return DeployReport(unchanged, warnings=plan.warnings)
+    client = auth.bigquery_client(resolved)
+    try:
+        publisher = _Publisher(client, target, plan)
+        publisher.run()
+    finally:
+        client.close()
+    report = DeployReport(publisher.views(), publisher.stopped, plan.warnings)
+    _log_views("views.deployed", target.dataset, report.views, "outcome")
+    if report.stopped is not None:
+        raise DeployStoppedError(f"the deploy stopped: {_STOPPED[report.stopped]}", report)
+    return report

@@ -125,7 +125,7 @@ strategia di test del piano.
   3. Ordinare le viste e segnare quelle da riprovare e le dipendenze fuori dal piano.
   4. Ricavare le viste a valle e gli avvisi su quelle che non si possono analizzare.
 
-### [ ] T10 – Pubblicazione nella libreria
+### [x] T10 – Pubblicazione nella libreria
 
 - Criteri: 07-C01, 07-C02, 07-C03, 07-C04, 07-C05, 07-C07 (scritture), 07-C21 (piano non pubblicabile)
 - Dipende da: T07, T09

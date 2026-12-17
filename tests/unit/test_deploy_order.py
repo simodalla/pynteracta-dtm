@@ -4,10 +4,11 @@
 from __future__ import annotations
 
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery
+from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, column
 from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import _views, deploy
+from pynteracta_dtm.exceptions import DeployStoppedError
 
 BASE = "SELECT 1 AS example_n"
 MISSING = "Not found: Table example_custom.example_b"
@@ -218,3 +219,106 @@ def test_named_view_with_an_unpublished_dependency_is_invalid(content_repo, plan
     assert (view.action, view.step) == ("invalid", "local")
     assert "'example_b'" in view.reason
     assert "not published" in view.reason
+
+
+# --- Pubblicazione ---------------------------------------------------------------------------
+
+
+def written(client):
+    return [write.name for write in client.writes]
+
+
+@pytest.fixture
+def run(content_repo):
+    def _run(*names, **options):
+        profile = content_repo.profile()
+        return deploy.deploy_views(profile, deploy.plan_views(profile, names, **options))
+
+    return _run
+
+
+@pytest.mark.criterio("07-C07")
+@pytest.mark.parametrize("middle", ["file", "published"])
+def test_views_are_written_in_order(deploy_bigquery, content_repo, run, middle):
+    content_repo.write("example_a", uses("example_b"))
+    content_repo.write("example_c", BASE)
+    if middle == "file":
+        content_repo.write("example_b", uses("example_c"))
+    else:
+        publish(deploy_bigquery, "example_b", uses("example_c"))
+
+    run()
+
+    expected = ["example_c", "example_b", "example_a"]
+    if middle == "published":
+        expected.remove("example_b")
+    assert written(deploy_bigquery) == expected
+
+
+@pytest.fixture
+def deferred(deploy_bigquery, content_repo):
+    """A usa una colonna nuova di B: la sua prova riesce solo dopo la pubblicazione di B."""
+    content_repo.write("example_a", uses("example_b", extra="example_new"))
+    content_repo.write("example_b", "SELECT 1 AS example_new")
+    content_repo.write("example_c", uses("example_a"))
+    deploy_bigquery.dry_runs["SELECT example_new"] = refused()
+    return deploy_bigquery
+
+
+@pytest.mark.criterio("07-C07")
+def test_deferred_view_is_checked_again_and_published(deferred, run):
+    deferred.dry_runs_after["example_b"] = {"SELECT example_new": FakeQuery()}
+
+    report = run()
+
+    assert written(deferred) == ["example_b", "example_a", "example_c"]
+    view = by_name(report)["example_a"]
+    assert (view.outcome, view.recheck, view.reason) == ("created", True, None)
+    assert view.estimated_bytes is not None
+
+
+@pytest.mark.criterio("07-C07")
+def test_deferred_view_that_is_still_refused_stops_the_run(deferred, content_repo):
+    profile = content_repo.profile()
+    plan = deploy.plan_views(profile)
+    deferred.dry_runs_after["example_b"] = {"SELECT example_new": refused("Still wrong")}
+
+    with pytest.raises(DeployStoppedError) as raised:
+        deploy.deploy_views(profile, plan)
+
+    report = raised.value.report
+    assert {v.name: v.outcome for v in report.views} == {
+        "example_b": "created",
+        "example_a": "invalid",
+        "example_c": "not_attempted",
+    }
+    view = by_name(report)["example_a"]
+    assert (view.step, view.reason, report.stopped) == ("dry_run", "Still wrong", "invalid")
+    assert written(deferred) == ["example_b"]
+
+
+@pytest.mark.criterio("07-C07")
+def test_only_views_that_use_a_changed_one_are_checked_again(deploy_bigquery, content_repo, run):
+    publish(deploy_bigquery, "example_marked", BASE)
+    content_repo.write("example_marked", BASE)
+    content_repo.write("example_top", uses("example_marked"))
+    content_repo.write("example_z", uses("example_top"))
+
+    run()
+
+    tried = [call.target for call in deploy_bigquery.calls if call.method == "dry_run"]
+    assert tried.count(uses("example_marked")) == 1
+    assert tried.count(uses("example_top")) == 2  # noqa: PLR2004
+
+
+@pytest.mark.criterio("07-C14")
+def test_columns_of_a_deferred_view_are_in_the_report(deferred, content_repo, run):
+    publish(deferred, "example_a", BASE, labels=mark(BASE), columns=[column("example_old")])
+    after = FakeQuery(columns=[column("example_n")])
+    deferred.dry_runs_after["example_b"] = {"SELECT example_new": after}
+
+    view = by_name(run())["example_a"]
+
+    assert view.outcome == "replaced"
+    assert view.columns == deploy.ColumnChanges(("example_old",), ("example_n",))
+    assert view.warnings == ()
