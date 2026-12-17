@@ -86,6 +86,8 @@ WHERE status = 'OPEN'
   no other statement.
 - Every table or view is qualified with its dataset: `dataset.object` or `project.dataset.object`.
   There is no default dataset, unlike in `query`.
+- Every column of the result has its own name; letter case does not count. With `SELECT title, *`
+  write `* EXCEPT (title)`, or give an alias.
 - To use another custom view, refer to it in the custom dataset:
   `example_custom.example_open_tasks`.
 

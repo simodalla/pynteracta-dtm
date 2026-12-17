@@ -79,3 +79,14 @@ def test_dry_run_over_the_cap_still_gives_the_estimate(live):
     if not over:
         pytest.skip("no view of the custom dataset reads more than 1 byte")
     assert sum(r.estimated_bytes is None for r in over) == 0
+
+
+def test_duplicate_columns_are_found_and_suffixes_are_not(live, tmp_path):
+    """BigQuery rinomina le colonne doppie di una query, ma rifiuta una vista che le ha."""
+    folder = tmp_path / "content" / "views"
+    (folder / "example_double.sql").write_text("SELECT 1 AS a, 2 AS A, 3 AS a_1", encoding="utf-8")
+    (folder / "example_suffix.sql").write_text("SELECT 1 AS a, 2 AS a_1", encoding="utf-8")
+
+    double, suffix = views.check_views(live())
+
+    assert (double.outcome, suffix.outcome) == ("invalid", "valid")

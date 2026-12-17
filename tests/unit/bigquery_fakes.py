@@ -192,13 +192,14 @@ class FakeQuery:
 
 
 class FakeJob:
-    """Al posto di ``QueryJob``: tipo di istruzione, byte, id e risultato."""
+    """Al posto di ``QueryJob``: tipo di istruzione, schema, byte, id e risultato."""
 
     def __init__(self, client: FakeBigQueryClient, query: FakeQuery, *, dry_run: bool) -> None:
         self._client = client
         self._query = query
         self.job_id = None if dry_run else f"example-job-{len(client.jobs)}"
         self.statement_type = query.statement_type
+        self.schema = schema_fields(query.columns)
         self.total_bytes_processed = query.estimated_bytes
         self.total_bytes_billed = None if dry_run else query.bytes_billed
 

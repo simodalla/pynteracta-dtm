@@ -132,6 +132,10 @@ those of the file. A view that would process more bytes than `max_bytes_billed` 
 is marked with `over_limit` and a warning. `estimated_bytes` is `null` when BigQuery refuses the dry
 run because of the cap.
 
+BigQuery allows a query to return two columns with the same name, for example `SELECT title, *`, but
+not a view: `views check` reports them as not valid and names the columns. Use an alias, or
+`* EXCEPT (title)`.
+
 ### Views that use other views
 
 The references to other views of the custom dataset are listed in `depends_on`.
