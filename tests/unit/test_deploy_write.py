@@ -172,7 +172,7 @@ def test_equal_view_gets_only_the_marker(deploy_bigquery, content_repo, run, sql
 def test_nothing_to_publish(deploy_bigquery, run):
     report = run()
 
-    assert (report.views, report.warnings) == ((), ())
+    assert (report.views, report.downstream, report.warnings) == ((), (), ())
     assert deploy_bigquery.built == 1
 
 

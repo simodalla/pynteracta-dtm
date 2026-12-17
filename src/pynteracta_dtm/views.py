@@ -278,7 +278,7 @@ def _invalid(name: str, step: CheckStep, reason: str) -> ViewCheck:
     return ViewCheck(name, "invalid", step, reason)
 
 
-def _as_check(name: str, tried: _views.DryRun) -> ViewCheck:
+def as_check(name: str, tried: _views.DryRun) -> ViewCheck:
     """L'esito di una prova a secco come esito del controllo della vista."""
     if tried.reason is not None:
         return _invalid(name, "dry_run", tried.reason)
@@ -393,7 +393,7 @@ def _check_files(resolved: ResolvedProfile, target: Target, wanted: list[str]) -
                 tried[name] = _views.dry_run(
                     client, target, name, _views.definition_text(file), definition=True
                 )
-                checked[name] = _as_check(name, tried[name])
+                checked[name] = as_check(name, tried[name])
         cited = set().union(*upstream.values())
         notes = _unpublished(read, standard, {n: file for n, file in files.items() if n in cited})
         notes |= unread
@@ -444,7 +444,7 @@ def _check_published(
         if unknown := [name for name in wanted if name in legacy]:
             raise UnknownViewError(unknown, _views.PUBLISHED)
         checked = {
-            name: _as_check(
+            name: as_check(
                 name,
                 _views.dry_run(
                     client, target, name, _views.read_text(target, objects[name].raw_name)

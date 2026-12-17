@@ -44,12 +44,13 @@ from pynteracta_dtm.exceptions import (
     UncertainWriteError,
     UnknownViewError,
 )
+from pynteracta_dtm.views import as_check
 
 if TYPE_CHECKING:
     from pynteracta_dtm._views import DryRun, Objects, Published, Target
     from pynteracta_dtm.config import ResolvedProfile
     from pynteracta_dtm.content import ViewFile
-    from pynteracta_dtm.views import CheckStep, DiffPart
+    from pynteracta_dtm.views import CheckStep, DiffPart, ViewCheck
 
 __all__ = [
     "ColumnChanges",
@@ -167,6 +168,14 @@ class _Content:
 
 
 @dataclass(frozen=True, slots=True)
+class _Reader:
+    """Una vista a valle: il nome come lo dà BigQuery e le viste da sostituire da cui dipende."""
+
+    raw_name: str
+    uses: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class DeployPlan:
     """Che cosa accadrebbe pubblicando i file, deciso prima di ogni scrittura.
 
@@ -186,7 +195,7 @@ class DeployPlan:
     downstream: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     _contents: Mapping[str, _Content] = field(default_factory=dict, repr=False, compare=False)
-    _raw_names: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
+    _readers: Mapping[str, _Reader] = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def publishable(self) -> bool:
@@ -205,12 +214,18 @@ class DeployReport:
 
     Attributes:
         views: le viste del piano, nello stesso ordine, ognuna con il suo esito.
+        downstream: l'esito della prova a secco delle viste che dipendono da quelle sostituite; una
+            non valida non annulla la pubblicazione.
         stopped: perché la pubblicazione si è fermata prima della fine; ``None`` se è completa.
-        warnings: gli avvisi del piano.
+        downstream_error: perché alcune viste a valle non sono state provate: ``session`` o
+            ``bigquery``; ``None`` se lo sono state tutte.
+        warnings: gli avvisi del piano, e le viste a valle non provate.
     """
 
     views: tuple[ViewDeploy, ...]
+    downstream: tuple[ViewCheck, ...] = ()
     stopped: DeployStop | None = None
+    downstream_error: Literal["session", "bigquery"] | None = None
     warnings: tuple[str, ...] = ()
 
 
@@ -415,12 +430,14 @@ class _Planner:
         return replace(view, action="refused", reason=protected) if protected else view
 
 
-def _log_views(event: str, dataset: str, views: Sequence[ViewDeploy], key: str) -> None:
+def _log_views(
+    event: str, dataset: str, views: Sequence[ViewDeploy], key: str, **values: str | None
+) -> None:
     """Un evento con i conteggi e, al livello di dettaglio, uno per vista."""
     for view in views:
         _log.debug(f"{event}.view", view=view.name, **{key: getattr(view, key)})
     counts = Counter(str(getattr(view, key)) for view in views)
-    _log.info(event, dataset=dataset, count=len(views), **counts)
+    _log.info(event, dataset=dataset, count=len(views), **counts, **values)
 
 
 def plan_views(
@@ -529,7 +546,10 @@ def plan_views(
         tuple(downstream),
         tuple(warnings),
         contents,
-        {name: objects[name].raw_name for name in downstream},
+        {
+            name: _Reader(objects[name].raw_name, frozenset(dependencies.upstream[name] & replaced))
+            for name in downstream
+        },
     )
 
 
@@ -577,6 +597,9 @@ class _Publisher:
         self.results: dict[str, ViewDeploy] = {}
         self.stopped: DeployStop | None = None
         self.sending: ViewDeploy | None = None
+        self.downstream: dict[str, ViewCheck] = {}
+        self.downstream_error: Literal["session", "bigquery"] | None = None
+        self.warnings = list(plan.warnings)
 
     def run(self) -> None:
         """Pubblica le viste nell'ordine del piano e si ferma al primo problema.
@@ -695,6 +718,41 @@ class _Publisher:
             warnings=tuple(text for text in view.warnings if text != _COLUMNS_LATER),
         )
 
+    def check_downstream(self) -> None:
+        """Prova a secco le viste che dipendono da quelle sostituite, anche dopo uno stop.
+
+        Un errore qui non è un errore della pubblicazione, che è già avvenuta.
+        """
+        replaced = {name for name, view in self.results.items() if view.outcome == "replaced"}
+        names = [name for name, found in self.plan._readers.items() if found.uses & replaced]
+        cause = "interrupted"
+        try:
+            for name in names:
+                text = _views.read_text(self.target, self.plan._readers[name].raw_name)
+                self.downstream[name] = as_check(
+                    name, _views.dry_run(self.client, self.target, name, text)
+                )
+        except AuthenticationError as exc:
+            self.downstream_error, cause = "session", str(exc)
+        except BigQueryError as exc:
+            self.downstream_error, cause = "bigquery", str(exc)
+        except KeyboardInterrupt:
+            self.stopped = self.stopped or "interrupted"
+        if left := [f"'{name}'" for name in names if name not in self.downstream]:
+            self.warnings.append(
+                "these views, which depend on the replaced ones, were not checked: "
+                f"{', '.join(left)} ({cause})"
+            )
+
+    def report(self) -> DeployReport:
+        return DeployReport(
+            self.views(),
+            tuple(self.downstream.values()),
+            self.stopped,
+            self.downstream_error,
+            tuple(self.warnings),
+        )
+
 
 _STOPPED: dict[DeployStop, str] = {
     "invalid": "a view is not valid after the publication of those it uses",
@@ -713,6 +771,8 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
     Scrive, nell'ordine del piano, il contenuto letto per farlo: i file non si rileggono. Una vista
     che dipende da una appena creata o sostituita si prova di nuovo a secco prima di pubblicarla.
     Ogni scrittura si invia una volta sola; al primo problema ci si ferma, senza tornare indietro.
+    Alla fine, anche se ci si è fermati, si provano a secco le viste che dipendono da quelle
+    sostituite.
 
     Args:
         resolved: il profilo risolto, lo stesso del piano.
@@ -741,10 +801,11 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
     try:
         publisher = _Publisher(client, target, plan)
         publisher.run()
+        publisher.check_downstream()
     finally:
         client.close()
-    report = DeployReport(publisher.views(), publisher.stopped, plan.warnings)
-    _log_views("views.deployed", target.dataset, report.views, "outcome")
+    report = publisher.report()
+    _log_views("views.deployed", target.dataset, report.views, "outcome", stopped=report.stopped)
     if report.stopped is not None:
         error = UncertainWriteError if report.stopped == "uncertain" else DeployStoppedError
         raise error(f"the deploy stopped: {_STOPPED[report.stopped]}", report)

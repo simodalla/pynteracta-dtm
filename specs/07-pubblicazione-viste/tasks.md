@@ -156,7 +156,7 @@ strategia di test del piano.
   3. Dare a ogni classe di errore il suo esito e il suo `stopped`.
   4. Aggiungere la rilettura unica dopo un esito incerto.
 
-### [ ] T12 – Riprova delle viste a valle
+### [x] T12 – Riprova delle viste a valle
 
 - Criteri: 07-C16 (dopo la pubblicazione), 07-C14 (elenco nel resoconto)
 - Dipende da: T11
