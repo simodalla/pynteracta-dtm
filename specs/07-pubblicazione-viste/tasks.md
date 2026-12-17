@@ -142,7 +142,7 @@ strategia di test del piano.
      prova rinviata. Da subito ogni errore di scrittura ferma il giro, senza ritentativi.
   4. Log `views.write` e `views.deployed`.
 
-### [ ] T11 – Interruzioni ed esiti incerti
+### [x] T11 – Interruzioni ed esiti incerti
 
 - Criteri: 07-C11, 07-C12, 07-C13, 07-C22 (sessione durante le scritture, permesso negato)
 - Dipende da: T10

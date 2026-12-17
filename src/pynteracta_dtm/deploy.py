@@ -39,7 +39,9 @@ from pynteracta_dtm.exceptions import (
     DeployOptionError,
     DeployPlanError,
     DeployStoppedError,
+    DtmError,
     QueryRejectedError,
+    UncertainWriteError,
     UnknownViewError,
 )
 
@@ -574,14 +576,27 @@ class _Publisher:
         self.plan = plan
         self.results: dict[str, ViewDeploy] = {}
         self.stopped: DeployStop | None = None
+        self.sending: ViewDeploy | None = None
 
     def run(self) -> None:
-        """Pubblica le viste nell'ordine del piano e si ferma al primo problema."""
+        """Pubblica le viste nell'ordine del piano e si ferma al primo problema.
+
+        Anche un'interruzione da tastiera lascia un resoconto; se arriva durante una scrittura,
+        l'esito di quella è incerto.
+        """
         for view in self.plan.views:
             if view.action == "unchanged":
                 self.results[view.name] = replace(view, outcome="unchanged")
-            elif self.stopped is None:
-                self._publish(view)
+        try:
+            for view in self.plan.views:
+                if self.stopped is None and view.action in _WRITES:
+                    self._publish(view)
+        except KeyboardInterrupt as exc:
+            if self.sending is None or self.sending.name in self.results:
+                self.stopped = self.stopped or "interrupted"
+            else:
+                self._failed(self.sending, exc)
+                self._log_write(self.sending)
 
     def views(self) -> tuple[ViewDeploy, ...]:
         """Le viste del piano con il loro esito; quelle senza esito non sono state tentate."""
@@ -606,6 +621,7 @@ class _Publisher:
             if checked is None:
                 return
             view = checked
+        self.sending = view
         try:
             if content.published is None:
                 _create(self.client, self.target, content.file)
@@ -616,23 +632,45 @@ class _Publisher:
             self._failed(view, exc)
         else:
             self.results[view.name] = replace(view, outcome=_DONE[view.action])
-        outcome = self.results[view.name].outcome
+        self._log_write(view)
+        self.sending = None
+
+    def _log_write(self, view: ViewDeploy) -> None:
         _log.info(
             "views.write",
             dataset=self.target.dataset,
             view=view.name,
             action=view.action,
-            outcome=outcome,
+            outcome=self.results[view.name].outcome,
         )
 
-    def _failed(self, view: ViewDeploy, exc: Exception) -> None:
+    def _failed(self, view: ViewDeploy, exc: BaseException) -> None:
         """Ferma la pubblicazione dopo una scrittura in errore, che non si ritenta."""
         where = f"view '{view.name}' in {self.target.place}"
         failure = write_failure(exc, where, creating=view.action == "create")
+        if failure.kind == "uncertain":
+            view = replace(view, found=self._read_back(view))
         if failure.kind == "session":
             self._stop("session", view, "not_attempted", failure.reason)
         else:
             self._stop(failure.kind, view, failure.kind, failure.reason)
+
+    def _read_back(self, view: ViewDeploy) -> Literal["published", "unknown"]:
+        """Se BigQuery ha la nuova versione dopo una scrittura dall'esito incerto.
+
+        È una lettura sola, e se non la trova non vuol dire che non arriverà: non si sa.
+        """
+        content = self.plan._contents[view.name]
+        table = None if content.published is None else content.published.table
+        raw_name = view.name if table is None else str(table.table_id)
+        objects = {view.name: _views.Object(raw_name, _views.VIEW)}
+        try:
+            found = _views.read_published(self.client, self.target, view.name, objects)
+        except (DtmError, KeyboardInterrupt):
+            return "unknown"
+        marker = _views.fingerprint(content.file.sql, content.file.description)
+        written = found.marker == marker and _views.marker_state(found) == "managed"
+        return "published" if written else "unknown"
 
     def _check_again(self, view: ViewDeploy, content: _Content) -> ViewDeploy | None:
         """La vista provata contro quelle appena pubblicate; ``None`` se ci si ferma."""
@@ -688,7 +726,8 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
             nessuna richiesta è partita.
         ConfigurationError: campo mancante o cartella del repository assente.
         AuthenticationError: sessione Google assente o rifiutata prima di cominciare.
-        DeployStoppedError: la pubblicazione si è fermata; porta il resoconto.
+        UncertainWriteError: non si sa se una scrittura è avvenuta; porta il resoconto.
+        DeployStoppedError: la pubblicazione si è fermata per un altro motivo; porta il resoconto.
     """
     target = _views.target_of(resolved)
     if (plan.project, plan.dataset) != (target.project, target.dataset):
@@ -707,5 +746,6 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
     report = DeployReport(publisher.views(), publisher.stopped, plan.warnings)
     _log_views("views.deployed", target.dataset, report.views, "outcome")
     if report.stopped is not None:
-        raise DeployStoppedError(f"the deploy stopped: {_STOPPED[report.stopped]}", report)
+        error = UncertainWriteError if report.stopped == "uncertain" else DeployStoppedError
+        raise error(f"the deploy stopped: {_STOPPED[report.stopped]}", report)
     return report

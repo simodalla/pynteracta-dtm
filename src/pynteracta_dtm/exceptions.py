@@ -25,6 +25,7 @@ __all__ = [
     "ExportFormatError",
     "PreviewError",
     "QueryRejectedError",
+    "UncertainWriteError",
     "UnknownViewError",
     "ViewFileError",
     "ViewNameError",
@@ -180,3 +181,11 @@ class DeployStoppedError(DtmError):
     def __init__(self, message: str, report: DeployReport) -> None:
         super().__init__(message)
         self.report = report
+
+
+class UncertainWriteError(DeployStoppedError):
+    """La pubblicazione si è fermata perché non si sa se una scrittura è avvenuta.
+
+    Non si ritenta da sola: prima di rilanciare conviene guardare la vista, che nel resoconto ha
+    l'esito ``uncertain`` e ciò che ha dato la rilettura. La CLI la traduce nel codice di uscita 10.
+    """
