@@ -211,7 +211,7 @@ strategia di test del piano.
      anche dalle eccezioni.
   4. Correggere il testo di aiuto del gruppo `views`, che dice che BigQuery è solo letto.
 
-### [ ] T16 – Scritture ammesse, segreti e isolamento
+### [x] T16 – Scritture ammesse, segreti e isolamento
 
 - Criteri: 07-C18, 07-C19, 07-C24
 - Dipende da: T15

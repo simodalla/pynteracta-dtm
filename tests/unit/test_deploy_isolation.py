@@ -7,12 +7,30 @@ può fare.
 
 from __future__ import annotations
 
+import ast
+import re
+from pathlib import Path
+
+import google_fakes as gf
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, PROJECT, READ_DATASET, FakeObject, FakeQuery, column
+from bigquery_fakes import (
+    CUSTOM_DATASET,
+    FORBIDDEN_METHODS,
+    PROJECT,
+    READ_DATASET,
+    FakeObject,
+    FakeQuery,
+    column,
+)
 from bigquery_fakes import ForbiddenCall as Forbidden
 from google.api_core import exceptions as api_exceptions
 from google.cloud.bigquery import DatasetReference, QueryJobConfig, Table, TableReference
 
+from pynteracta_dtm import _session_store, _views
+from pynteracta_dtm.cli._common import EXIT_BIGQUERY, EXIT_SUCCESS
+from pynteracta_dtm.config import DEFAULT_MAX_BYTES_BILLED
+
+ROOT = Path(__file__).resolve().parents[2]
 DATASET = DatasetReference(PROJECT, CUSTOM_DATASET)
 DRY = QueryJobConfig(dry_run=True)
 SQL = "SELECT 1 AS example_n"
@@ -122,3 +140,156 @@ def test_fake_dry_runs_can_change_after_a_write(deploy_bigquery):
     job = deploy_bigquery.query("SELECT 1 FROM example_b", job_config=DRY)
 
     assert [field.name for field in job.schema] == ["example_n"]
+
+
+# --- Scritture ammesse -----------------------------------------------------------------------
+
+
+def mark(sql):
+    return {_views.MARKER_LABEL: _views.fingerprint(sql, None)}
+
+
+@pytest.fixture
+def repo(deploy_bigquery, content_repo):
+    """Un caso per azione del piano, più viste e oggetti senza file e uno nel dataset di lettura."""
+    old = "SELECT 2 AS example_n"
+    for name, options in {
+        "example_managed": {"view_query": old, "labels": mark(old)},
+        "example_equal": {"view_query": SQL},
+        "example_unchanged": {"view_query": SQL, "labels": mark(SQL)},
+        "example_unmanaged": {
+            "view_query": f"SELECT 1 AS example_n FROM {CUSTOM_DATASET}.example_managed"
+        },
+        "example_legacy": {"view_query": "x", "legacy": True},
+        "example_table": {"type": "TABLE"},
+    }.items():
+        deploy_bigquery.add(CUSTOM_DATASET, name, FakeObject(**options))
+    deploy_bigquery.add(READ_DATASET, "example_new", FakeObject(view_query=old))
+    for name in ("example_managed", "example_equal", "example_unchanged", "example_new"):
+        content_repo.write(name, SQL)
+    return content_repo
+
+
+ERRORS = {
+    "success": None,
+    "failed": api_exceptions.BadRequest("no"),
+    "uncertain": api_exceptions.ServiceUnavailable("no"),
+    "interrupted": KeyboardInterrupt(),
+}
+
+
+@pytest.mark.criterio("07-C18")
+@pytest.mark.parametrize("error", ERRORS.values(), ids=ERRORS)
+def test_only_views_with_a_file_are_written(deploy_bigquery, repo, error):
+    if error is not None:
+        deploy_bigquery.write_errors["example_managed"] = (error, False)
+    before = dict(deploy_bigquery.datasets[READ_DATASET])
+
+    repo.run("views", "deploy", "--yes")
+
+    assert deploy_bigquery.forbidden == []
+    files = {name.removesuffix(".sql") for name in repo.files()}
+    written = [write.name for write in deploy_bigquery.writes]
+    assert len(written) == len(set(written))
+    assert set(written) <= files - {"example_unchanged"}
+    assert {w.method for w in deploy_bigquery.writes} <= {"create_table", "update_table"}
+    for write in deploy_bigquery.writes:
+        assert write.retry is None
+        assert set(write.resource) <= {"tableReference", "view", "description", "labels"}
+    assert deploy_bigquery.datasets[READ_DATASET] == before
+    assert set(deploy_bigquery.methods()) <= {
+        "list_tables",
+        "get_table",
+        "dry_run",
+        "create_table",
+        "update_table",
+        "close",
+    }
+    tried = [call for call in deploy_bigquery.calls if call.method == "dry_run"]
+    assert tried
+    for call in tried:
+        assert call.config.dry_run is True
+        assert call.config.maximum_bytes_billed == DEFAULT_MAX_BYTES_BILLED
+        assert call.config.destination is None
+
+
+@pytest.mark.criterio("07-C18")
+@pytest.mark.parametrize(
+    "command",
+    [["pull", "--force"], ["check"], ["check", "--published"], ["diff"], ["deploy", "--dry-run"]],
+    ids=" ".join,
+)
+def test_other_commands_write_nothing(deploy_bigquery, repo, command):
+    result = repo.run("views", *command)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert (deploy_bigquery.writes, deploy_bigquery.forbidden) == ([], [])
+
+
+WRITING = {m for m in FORBIDDEN_METHODS if m.startswith(("create_", "update_", "delete_"))} | {
+    m for m in FORBIDDEN_METHODS if m.startswith(("insert_", "load_", "copy_", "extract_"))
+}
+
+
+@pytest.mark.criterio("07-C18")
+def test_the_code_names_the_writing_methods_only_in_two_functions_of_deploy():
+    found = set()
+    for path in sorted((ROOT / "src").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef):
+                found |= {
+                    (path.name, function.name, node.attr)
+                    for node in ast.walk(function)
+                    if isinstance(node, ast.Attribute) and node.attr in WRITING
+                }
+        outside = path.read_text(encoding="utf-8") if path.name != "deploy.py" else ""
+        assert not [m for m in WRITING if f"{m}(" in outside], path.name
+
+    assert found == {
+        ("deploy.py", "_create", "create_table"),
+        ("deploy.py", "_update", "update_table"),
+    }
+
+
+# --- Rete e valori finti ---------------------------------------------------------------------
+
+
+@pytest.mark.criterio("07-C24")
+@pytest.mark.usefixtures("memory_keychain", "google")
+def test_the_command_without_the_fake_is_stopped_by_the_network_guard(content_repo):
+    content_repo.write("example_a", SQL)
+    _session_store.open_store(content_repo.profile()).save(
+        _session_store.StoredSession(refresh_token=gf.REFRESH_TOKEN, email=gf.EMAIL, login_at="t"),
+        gf.CLIENT_ID,
+        gf.CLIENT_SECRET,
+    )
+
+    result = content_repo.run("views", "deploy", "--yes")
+
+    assert result.exit_code == EXIT_BIGQUERY, result.stderr
+    assert "NetworkAccessBlocked" in result.stderr
+
+
+QUOTED_PROJECT = re.compile(r"`([a-z][a-z0-9-]{4,28}[a-z0-9])`?\.`?\w")
+DOMAIN = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+PLACE = re.compile(r"\b(?:FROM|JOIN)\s+`?(?:[\w-]+\.)?(\w+)\.\w+")
+SPEC_FILES = [
+    *sorted((ROOT / "tests").rglob("test_deploy_*.py")),
+    ROOT / "tests" / "unit" / "test_views_columns.py",
+    ROOT / "docs" / "views.md",
+    ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
+]
+
+
+@pytest.mark.criterio("07-C24")
+@pytest.mark.parametrize("path", SPEC_FILES, ids=lambda p: str(p.relative_to(ROOT)))
+def test_spec_files_use_only_fake_values(path):
+    text = path.read_text(encoding="utf-8")
+
+    # `dataset.object` e `project.dataset.object` sono i segnaposto con cui la guida spiega i nomi.
+    placeholders = {"dataset", "project"}
+    quoted = set(QUOTED_PROJECT.findall(text)) - placeholders
+    assert quoted <= {"example-project", "other-project"}
+    assert set(DOMAIN.findall(text)) <= {"example.com"}
+    assert set(PLACE.findall(text)) <= {"example_read", "example_custom"}
