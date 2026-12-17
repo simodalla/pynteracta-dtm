@@ -26,4 +26,5 @@ Replace the notes in parentheses with your own conventions.
 
 ## Review and publication
 
-(Who reviews a change and who publishes it.)
+(Who reviews a change, who approves the plan shown by `pynteracta-dtm views deploy --dry-run` and
+who publishes it.)

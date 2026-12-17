@@ -63,7 +63,7 @@ The login asks Google for two scopes, and fails if either is not granted:
 
 | Scope | Why |
 |---|---|
-| `https://www.googleapis.com/auth/bigquery` | the narrowest scope that allows reading the datamart and, in later releases, creating views and writing tables in your custom dataset. The read-only scope does not allow running queries |
+| `https://www.googleapis.com/auth/bigquery` | the narrowest scope that allows reading the datamart and publishing views in your custom dataset, with [`views deploy`](views.md#deploy-the-files). The read-only scope does not allow running queries |
 | `email` | to show which account the session belongs to |
 
 ## Signing in with a browser

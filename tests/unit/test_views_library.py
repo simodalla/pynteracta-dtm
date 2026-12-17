@@ -26,7 +26,7 @@ KEYS = {
         "affected_by",
         "warnings",
     ],
-    "diff": ["name", "outcome", "changed", "reason", "diff"],
+    "diff": ["name", "outcome", "changed", "reason", "diff", "edited"],
 }
 
 

@@ -15,8 +15,8 @@ when it is stricter than this guide, follow it.
 - The **content repository** is a directory, usually under version control, that keeps those views
   as files in `views/`. The profile names it with `content_dir`.
 
-The commands below never write to BigQuery. They need a profile and an open Google session: if a
-command exits with 3 or 4, ask the person you work with to fix the profile or to run
+Only `views deploy` writes to BigQuery, and only views of the custom dataset that have a file. The
+commands need a profile and an open Google session: if one exits with 3 or 4, ask the person you work with to fix the profile or to run
 `pynteracta-dtm auth login`. Do not try to log in yourself.
 
 Add `--output json` right after `pynteracta-dtm` to get JSON on standard output. Warnings and logs
@@ -28,7 +28,8 @@ go to standard error.
 2. Write or change a file in `views/`.
 3. Run `views check` until every view is valid.
 4. Run `views diff` and read what would change.
-5. Stop there and report. Publishing a view is done by a person, not by this tool.
+5. Run `views deploy --dry-run`, show the plan to the person you work with and wait.
+6. If they say yes, publish with `views deploy --yes` and report the outcome of every view.
 
 ## Explore
 
@@ -98,6 +99,7 @@ pynteracta-dtm content init
 pynteracta-dtm views pull
 pynteracta-dtm views check
 pynteracta-dtm views diff
+pynteracta-dtm views deploy --dry-run
 ```
 
 The `views` commands accept view names; without names they work on all the views.
@@ -110,6 +112,7 @@ The `views` commands accept view names; without names they work on all the views
   with a BigQuery dry run. `--published` checks the published views instead of the files.
 - `views diff` compares the files with the published views. Lines with `-` are published, lines with
   `+` are in the file. With `--exit-code` it exits with 8 when something differs.
+- `views deploy` publishes the files as views of the custom dataset; see [Deploy](#deploy).
 
 ### Reading the result of `views check`
 
@@ -121,7 +124,11 @@ The `views` commands accept view names; without names they work on all the views
 - `affected_by` lists the invalid views this one depends on: fix those first.
 - `warnings` tell you when the outcome could change. The dry run only sees what is published: a view
   that uses another view whose file changed is checked against the published one, and a view that
-  uses one not published yet is refused until that one is published.
+  uses one not published yet is refused until that one is published. `views deploy` publishes them in
+  the right order and checks them again.
+- A warning also lists the columns that a published view would lose, gain or change type. Who uses
+  that view may depend on them: tell the person.
+- Every column needs a name: write `COUNT(*) AS n`, not `COUNT(*)`.
 
 ### Reading the result of `views diff`
 
@@ -132,8 +139,43 @@ The `views` commands accept view names; without names they work on all the views
 - `conflict`: `reason` says why the file cannot be compared, for example because a table has that
   name.
 
-`views diff` does not say who made a change: the published view may have been edited by hand. If a
-difference is not yours, ask before you overwrite anything.
+For a different view, `edited` says what changed since the last deploy: the `file`, the `published`
+view, `both`, or `unknown` if the view was not published by this tool. Unless it is `file`, somebody
+may have edited the published view by hand: ask before you overwrite anything.
+
+## Deploy
+
+```bash
+pynteracta-dtm --output json views deploy --dry-run
+pynteracta-dtm --output json views deploy --yes example_open_tasks
+```
+
+`views deploy` makes a plan, asks for confirmation and publishes. You cannot answer the question, so
+use one of these options:
+
+- `--dry-run` shows the plan and writes nothing. You can always use it. Show the person the whole
+  plan: what happens to each view, the differences, the columns that change, the published views
+  that depend on the replaced ones (`downstream`) and the warnings.
+- `--yes` publishes without asking. Use it only after the person has seen the plan and said yes, and
+  for the same views. If the files change after that, show a new plan.
+- `--adopt` replaces a published view that was not published by this tool. `--force` replaces one that
+  was edited by hand after the last deploy. Both need the names of the views, and both overwrite the
+  work of somebody else: use them only if the person asks for it after seeing the plan.
+
+In the plan, `action` is `create`, `replace`, `mark` (the view is equal to the file, only the mark of
+this tool is written), `unchanged`, `invalid` or `refused`. If one view is `invalid` or `refused`
+nothing is published: fix it, or name the other views. `recheck` means that the view uses another one
+of the same plan and is checked again before it is published.
+
+After a deploy, `outcome` says what happened to each view. A deploy stops at the first problem and
+does not go back: the views already published stay, the others are `not_attempted`.
+
+- If it exits with 9, something in the custom dataset is protected, or changed after the plan. Read
+  `reason` and ask; do not add an option on your own.
+- If it exits with 10, it is not known whether a write happened: do not run it again. Report `reason`
+  and `found`, and let the person look at the published view.
+- If it exits with 7 after publishing, a view in `downstream` does not work any more: report it at
+  once.
 
 ## Exit codes
 
@@ -144,7 +186,9 @@ difference is not yours, ask before you overwrite anything.
 | 2 | wrong usage: unknown option or view name, SQL that is not a single read |
 | 3 | profile not valid or incomplete, or content repository missing |
 | 4 | Google session missing, expired or revoked |
-| 5 | error from BigQuery or from the network |
+| 5 | error from BigQuery or from the network; in a deploy, also a write that BigQuery refused |
 | 6 | query refused because of its cost |
-| 7 | `views check` found at least one view that is not valid |
+| 7 | `views check` or `views deploy` found at least one view that is not valid |
 | 8 | `views diff --exit-code` found at least one view that is not equal |
+| 9 | `views deploy` was refused, to protect what is published |
+| 10 | `views deploy`: it is not known whether a write happened |

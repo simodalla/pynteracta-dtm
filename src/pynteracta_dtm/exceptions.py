@@ -5,17 +5,27 @@ Tutte derivano da :class:`DtmError`, così chi usa la libreria può catturare co
 clausola ogni errore che viene da ``pynteracta-dtm``.
 """
 
+from __future__ import annotations
+
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pynteracta_dtm.deploy import DeployReport
 
 __all__ = [
     "AuthenticationError",
     "BigQueryError",
     "ConfigurationError",
     "CostLimitError",
+    "DeployOptionError",
+    "DeployPlanError",
+    "DeployStoppedError",
     "DtmError",
     "ExportFormatError",
     "PreviewError",
     "QueryRejectedError",
+    "UncertainWriteError",
     "UnknownViewError",
     "ViewFileError",
     "ViewNameError",
@@ -142,3 +152,40 @@ class UnknownViewError(DtmError, ValueError):
     def __init__(self, names: Iterable[str], what: str) -> None:
         self.names = tuple(names)
         super().__init__(f"no {what} named {', '.join(repr(name) for name in self.names)}")
+
+
+class DeployOptionError(DtmError, ValueError):
+    """Le opzioni che sostituiscono una vista protetta sono date senza i nomi delle viste.
+
+    Riconosciuto prima di ogni altro controllo. È un errore d'uso: la CLI lo traduce nel codice di
+    uscita 2.
+    """
+
+
+class DeployPlanError(DtmError, ValueError):
+    """Un piano non si può pubblicare: ha viste non valide o rifiutate, o è di un altro dataset.
+
+    Nessuna richiesta è partita.
+    """
+
+
+class DeployStoppedError(DtmError):
+    """La pubblicazione si è fermata prima della fine; ciò che è già pubblicato resta.
+
+    La CLI la traduce nel codice di uscita che corrisponde al motivo, dopo il resoconto.
+
+    Attributes:
+        report: che cosa è stato fatto, vista per vista, e perché la pubblicazione si è fermata.
+    """
+
+    def __init__(self, message: str, report: DeployReport) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+class UncertainWriteError(DeployStoppedError):
+    """La pubblicazione si è fermata perché non si sa se una scrittura è avvenuta.
+
+    Non si ritenta da sola: prima di rilanciare conviene guardare la vista, che nel resoconto ha
+    l'esito ``uncertain`` e ciò che ha dato la rilettura. La CLI la traduce nel codice di uscita 10.
+    """

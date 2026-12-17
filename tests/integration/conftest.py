@@ -19,7 +19,9 @@ Variabili d'ambiente (senza, i test saltano). Non hanno il prefisso ``PYNTERACTA
 - ``DTM_IT_PREVIEW_TABLE`` e ``DTM_IT_PREVIEW_VIEW`` (facoltative, spec 05): una tabella e una
   vista del dataset di lettura, per l'anteprima.
 - ``DTM_IT_CUSTOM_DATASET`` (facoltativa, spec 06): il dataset personalizzato, per le viste come
-  file. Anche lì si legge soltanto.
+  file. Anche lì si legge soltanto, salvo il test qui sotto.
+- ``DTM_IT_ALLOW_WRITES`` (facoltativa, spec 07): con ``1`` autorizza il solo test che scrive,
+  ``test_deploy_live.py``, a creare ed eliminare viste di prova nel dataset personalizzato.
 
 I test ricostruiscono il profilo in un file di configurazione temporaneo, perché la
 configurazione di chi li lancia è isolata; la sessione invece si legge dal portachiavi reale.

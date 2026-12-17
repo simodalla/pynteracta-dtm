@@ -269,6 +269,25 @@ def views_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQue
     return client
 
 
+@pytest.fixture
+def deploy_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto della pubblicazione (spec 07): in più scrive le viste.
+
+    Il dataset personalizzato esiste ed è vuoto.
+    """
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(view_writes=True)
+    client.datasets[bigquery_fakes.CUSTOM_DATASET] = {}
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
 @dataclass
 class ContentRepo:
     """Un repository dei contenuti temporaneo, con il profilo che lo indica (spec 06)."""
@@ -293,12 +312,20 @@ class ContentRepo:
     def files(self) -> list[str]:
         return sorted(path.name for path in self.views.iterdir()) if self.views.exists() else []
 
-    def run(self, *args: str, output: str = "table") -> Any:
-        """Lancia la CLI con il profilo del repository."""
+    def run(
+        self, *args: str, output: str = "table", answer: str | None = None, terminal: bool = False
+    ) -> Any:
+        """Lancia la CLI con il profilo del repository.
+
+        ``terminal`` simula un terminale interattivo, e ``answer`` è ciò che la persona scrive.
+        """
         from pynteracta_dtm.cli import app  # noqa: PLC0415
+        from pynteracta_dtm.cli import views as views_cli  # noqa: PLC0415
 
         options = ["--config-file", str(self.config), "--output", output]
-        return CliRunner().invoke(app, [*options, *args])
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(views_cli, "_interactive", lambda: terminal, raising=False)
+            return CliRunner().invoke(app, [*options, *args], input=answer)
 
 
 @pytest.fixture
