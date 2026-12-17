@@ -54,6 +54,7 @@ __all__ = [
     "CheckStep",
     "DiffOutcome",
     "DiffPart",
+    "Edited",
     "PullOutcome",
     "PullResult",
     "ViewCheck",
@@ -78,6 +79,9 @@ type DiffOutcome = Literal["equal", "different", "only_in_file", "unmanaged", "c
 
 type DiffPart = Literal["sql", "description"]
 """Una parte della vista che può essere diversa."""
+
+type Edited = Literal["file", "published", "both", "unknown"]
+"""Che cosa è cambiato dall'ultima pubblicazione fatta con lo strumento."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +145,9 @@ class ViewDiff:
         reason: il motivo di un conflitto; ``None`` altrimenti.
         diff: le differenze in formato unificato, dal pubblicato al file; ``None`` se non ce ne
             sono.
+        edited: per una vista diversa, che cosa è cambiato dall'ultima pubblicazione fatta con lo
+            strumento: ``file``, ``published``, ``both`` o ``unknown`` se la vista non ha il
+            contrassegno; ``None`` per gli altri esiti.
     """
 
     name: str
@@ -148,6 +155,7 @@ class ViewDiff:
     changed: tuple[DiffPart, ...] = ()
     reason: str | None = None
     diff: str | None = None
+    edited: Edited | None = None
 
 
 def to_json(result: PullResult | ViewCheck | ViewDiff) -> dict[str, Any]:
@@ -459,6 +467,16 @@ def check_views(
 # --- Confronto -------------------------------------------------------------------------------
 
 
+def _edited(file: ViewFile, view: Published) -> Edited:
+    """Che cosa è cambiato dall'ultima pubblicazione, per un file diverso dal pubblicato."""
+    state = _views.marker_state(view)
+    if state == "unmarked":
+        return "unknown"
+    if state == "managed":
+        return "file"
+    return "published" if view.marker == _views.fingerprint(file.sql, file.description) else "both"
+
+
 def _compare(name: str, path: Path, view: Published | None) -> ViewDiff:
     """Confronta un file con la vista pubblicata, se c'è.
 
@@ -478,14 +496,14 @@ def _compare(name: str, path: Path, view: Published | None) -> ViewDiff:
     if view is None:
         return ViewDiff(name, "only_in_file")
     diff = _views.unified_diff(name, changed, file, view)
-    return ViewDiff(name, "different", tuple(changed), diff=diff)
+    return ViewDiff(name, "different", tuple(changed), diff=diff, edited=_edited(file, view))
 
 
 def diff_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[ViewDiff]:
     """Confronta i file del repository con le viste pubblicate nel dataset personalizzato.
 
-    Non dice chi ha cambiato cosa, se il file o la vista pubblicata. Le viste materializzate e
-    quelle in SQL legacy senza un file non sono tra gli esiti.
+    Per una vista diversa dice anche che cosa è cambiato dall'ultima pubblicazione fatta con lo
+    strumento. Le viste materializzate e quelle in SQL legacy senza un file non sono tra gli esiti.
 
     Args:
         resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.

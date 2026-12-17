@@ -9,13 +9,15 @@ pubblica. Da qui partono solo letture di metadati e prove a secco.
 from __future__ import annotations
 
 import difflib
+import hashlib
+import json
 import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 from google.api_core.exceptions import BadRequest, NotFound
@@ -53,6 +55,15 @@ VIEW = "VIEW"
 MATERIALIZED_VIEW = "MATERIALIZED_VIEW"
 PUBLISHED = "published standard view"
 FILE = "view file"
+
+MARKER_LABEL = "pynteracta-dtm"
+"""L'etichetta BigQuery delle viste pubblicate dallo strumento; il valore è l'impronta."""
+
+_FINGERPRINT_VERSION = "v1"
+_FINGERPRINT_LENGTH = 40
+
+type MarkerState = Literal["managed", "edited", "unmarked"]
+"""Una vista pubblicata dallo strumento, modificata dopo, o mai contrassegnata."""
 
 _log = structlog.get_logger("pynteracta_dtm.views")
 
@@ -150,11 +161,16 @@ type Objects = dict[str, Object]
 
 @dataclass(frozen=True, slots=True)
 class Published:
-    """Una vista pubblicata: SQL senza intestazione, descrizione e dialetto."""
+    """Una vista pubblicata: SQL senza intestazione, descrizione, dialetto e contrassegno.
+
+    ``table`` è la risorsa letta, con schema, etichette ed ``etag``.
+    """
 
     sql: str
     description: str | None
     legacy: bool
+    marker: str | None = None
+    table: Any = field(default=None, repr=False, compare=False)
 
 
 def list_objects(client: Any, target: Target) -> Objects:
@@ -195,7 +211,23 @@ def read_published(client: Any, target: Target, name: str, objects: Objects) -> 
             sql=published_sql(str(table.view_query or "")),
             description=table.description or None,
             legacy=bool(table.view_use_legacy_sql),
+            marker=(table.labels or {}).get(MARKER_LABEL),
+            table=table,
         )
+
+
+def fingerprint(sql: str, description: str | None) -> str:
+    """L'impronta di SQL e descrizione, uguale per due testi uguali nel confronto delle viste."""
+    texts = json.dumps([visible_lines(sql), visible_lines(description)])
+    digest = hashlib.sha256(texts.encode()).hexdigest()[:_FINGERPRINT_LENGTH]
+    return f"{_FINGERPRINT_VERSION}-{digest}"
+
+
+def marker_state(view: Published) -> MarkerState:
+    """Se il contrassegno c'è e corrisponde a ciò che è pubblicato."""
+    if view.marker is None:
+        return "unmarked"
+    return "managed" if view.marker == fingerprint(view.sql, view.description) else "edited"
 
 
 # --- Prova a secco ---------------------------------------------------------------------------

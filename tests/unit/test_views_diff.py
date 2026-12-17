@@ -3,10 +3,13 @@
 
 from __future__ import annotations
 
+import json
+import re
+
 import pytest
 from bigquery_fakes import CUSTOM_DATASET, FakeObject, table_rows
 
-from pynteracta_dtm import views
+from pynteracta_dtm import _views, views
 from pynteracta_dtm.cli._common import EXIT_DIFFERENCES, EXIT_SUCCESS, EXIT_USAGE
 from pynteracta_dtm.exceptions import UnknownViewError
 
@@ -154,6 +157,89 @@ def test_empty_dataset_and_missing_directory(views_bigquery, content_repo):
     assert [r.outcome for r in views.diff_views(content_repo.profile())] == ["only_in_file"]
 
 
+# --- Che cosa è cambiato dall'ultima pubblicazione -------------------------------------------
+
+EDITS = {
+    "file": (SQL, "SELECT 2 AS example_n", SQL),
+    "published": ("SELECT 2 AS example_n", SQL, SQL),
+    "both": ("SELECT 2 AS example_n", "SELECT 3 AS example_n", SQL),
+    "unknown": (SQL, "SELECT 2 AS example_n", None),
+}
+"""Per ogni esito: SQL pubblicato, SQL del file e SQL dell'ultima pubblicazione."""
+
+
+def marked(sql, description=None):
+    return {_views.MARKER_LABEL: _views.fingerprint(sql, description)}
+
+
+@pytest.mark.criterio("07-C17")
+@pytest.mark.parametrize("edited", EDITS)
+def test_diff_says_what_changed(views_bigquery, content_repo, edited):
+    published, file, last = EDITS[edited]
+    publish(views_bigquery, "example_a", published, labels=marked(last) if last else {"other": "x"})
+    content_repo.write("example_a", file)
+
+    (result,) = views.diff_views(content_repo.profile())
+    shown = content_repo.run("views", "diff")
+    (data,) = json.loads(content_repo.run("views", "diff", output="json").stdout)
+
+    assert (result.outcome, result.edited) == ("different", edited)
+    assert table_rows(shown.stdout) == [["example_a", "different", "sql", edited, ""]]
+    assert data["edited"] == edited
+    assert shown.exit_code == EXIT_SUCCESS
+
+
+@pytest.mark.criterio("07-C17")
+def test_description_is_part_of_the_marker(views_bigquery, content_repo):
+    publish(views_bigquery, "example_a", SQL, description="By hand", labels=marked(SQL, "Example"))
+    content_repo.write("example_a", f"{header('Example')}{SQL}")
+
+    (result,) = views.diff_views(content_repo.profile())
+
+    assert (result.changed, result.edited) == (("description",), "published")
+
+
+@pytest.mark.criterio("07-C17")
+def test_only_different_views_say_what_changed(mixed, content_repo):
+    results = views.diff_views(content_repo.profile())
+
+    assert {r.name for r in results if r.edited is not None} == {"sql", "description", "both"}
+
+
+@pytest.mark.criterio("07-C17")
+def test_fingerprint_follows_the_rule_of_equal_texts():
+    first = _views.fingerprint("SELECT 1  \r\nAS n\n\n", "Example ")
+
+    assert first == _views.fingerprint("\nSELECT 1\nAS n", "Example")
+    assert _views.fingerprint(SQL, None) == _views.fingerprint(SQL, "")
+    different = {
+        first,
+        _views.fingerprint("SELECT 1\n  AS n", "Example"),
+        _views.fingerprint("SELECT 1\nAS n", None),
+        _views.fingerprint("", "SELECT 1\nAS n"),
+    }
+    assert len(different) == 4  # noqa: PLR2004
+    assert re.fullmatch(r"[a-z0-9-]{1,63}", first)
+
+
+@pytest.mark.criterio("07-C17")
+@pytest.mark.parametrize(
+    ("change", "state"),
+    [
+        (lambda marker: marker, "managed"),
+        (lambda marker: marker.replace("v1-", "v2-"), "edited"),
+        (lambda marker: marker[:-1], "edited"),
+        (lambda _: "", "edited"),
+        (lambda _: None, "unmarked"),
+    ],
+    ids=["same", "version", "short", "empty", "missing"],
+)
+def test_marker_that_is_not_recognised_never_matches(change, state):
+    marker = change(_views.fingerprint(SQL, None))
+
+    assert _views.marker_state(_views.Published(SQL, None, False, marker)) == state
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
 
@@ -163,9 +249,9 @@ def test_cli_diff_shows_outcomes_and_differences(mixed, content_repo):
 
     assert result.exit_code == EXIT_SUCCESS, result.stderr
     assert table_rows(result.stdout) == [
-        ["both", "different", "sql, description", ""],
-        ["equal", "equal", "", ""],
-        ["sql", "different", "sql", ""],
+        ["both", "different", "sql, description", "unknown", ""],
+        ["equal", "equal", "", "", ""],
+        ["sql", "different", "sql", "unknown", ""],
     ]
     lines = result.stdout.splitlines()
     assert "-SELECT example_id" in lines

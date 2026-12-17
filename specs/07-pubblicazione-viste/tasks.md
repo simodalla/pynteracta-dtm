@@ -49,7 +49,7 @@ strategia di test del piano.
   2. Estendere `FakeObject` e `FakeBigQueryClient` in `tests/unit/bigquery_fakes.py`.
   3. Aggiungere a `tests/unit/conftest.py` la fixture `deploy_bigquery`.
 
-### [ ] T04 – Contrassegno e `edited` in `views diff`
+### [x] T04 – Contrassegno e `edited` in `views diff`
 
 - Criteri: 07-C17
 - Dipende da: T02, T03

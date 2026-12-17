@@ -140,8 +140,8 @@ def diff_command(
         print_json([views.to_json(result) for result in results])
     else:
         print_table(
-            ["View", "Outcome", "Changed", "Reason"],
-            [(r.name, r.outcome, ", ".join(r.changed), r.reason) for r in results],
+            ["View", "Outcome", "Changed", "Edited", "Reason"],
+            [(r.name, r.outcome, ", ".join(r.changed), r.edited, r.reason) for r in results],
         )
         for result in results:
             if result.diff is not None:
