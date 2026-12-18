@@ -219,15 +219,7 @@ class DeployReport:
 
 def _view_json(view: ViewDeploy) -> dict[str, Any]:
     values = dataclasses.asdict(view)
-    if view.columns is not None:
-        values["columns"] = {
-            "removed": list(view.columns.removed),
-            "added": list(view.columns.added),
-            "retyped": [
-                {"name": name, "published": old, "file": new}
-                for name, old, new in view.columns.retyped
-            ],
-        }
+    values["columns"] = _views.columns_json(view.columns)
     return {key: list(v) if isinstance(v, tuple) else v for key, v in values.items()}
 
 

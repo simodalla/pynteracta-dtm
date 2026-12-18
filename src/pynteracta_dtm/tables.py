@@ -23,7 +23,7 @@ from pynteracta_dtm.exceptions import UnknownTableError
 if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
-__all__ = ["ColumnChanges", "TableCheck", "TableDeclaration", "check_tables"]
+__all__ = ["ColumnChanges", "TableCheck", "TableDeclaration", "check_tables", "to_json"]
 
 type CheckOutcome = Literal["valid", "invalid"]
 """L'esito del controllo di una dichiarazione."""
@@ -153,3 +153,21 @@ def check_tables(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[T
     checked = [results[name] for name in sorted(results)]
     _tables.log_outcomes("tables.checked", target, checked)
     return checked
+
+
+def to_json(results: Sequence[TableCheck]) -> dict[str, Any]:
+    """Gli esiti del controllo come dizionario adatto a ``json.dumps``.
+
+    Ogni tabella ha nome, esito, motivo e avvisi.
+    """
+    return {
+        "tables": [
+            {
+                "name": result.name,
+                "outcome": result.outcome,
+                "reason": result.reason,
+                "warnings": list(result.warnings),
+            }
+            for result in results
+        ]
+    }

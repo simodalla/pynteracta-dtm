@@ -414,6 +414,19 @@ class ColumnChanges:
     retyped: tuple[tuple[str, str, str], ...] = ()
 
 
+def columns_json(changes: ColumnChanges | None) -> dict[str, Any] | None:
+    """Le colonne che cambiano come dizionario adatto a ``json.dumps``."""
+    if changes is None:
+        return None
+    return {
+        "removed": list(changes.removed),
+        "added": list(changes.added),
+        "retyped": [
+            {"name": name, "published": old, "file": new} for name, old, new in changes.retyped
+        ],
+    }
+
+
 type ColumnDiff = tuple[tuple[str, ...], tuple[str, ...], tuple[tuple[str, str, str], ...]]
 """Colonne tolte, aggiunte e con il tipo cambiato (percorso, tipo pubblicato, tipo nuovo)."""
 

@@ -71,6 +71,7 @@ __all__ = [
     "TableMaterialize",
     "materialize_tables",
     "plan_tables",
+    "to_json",
 ]
 
 type MaterializeAction = Literal["create", "update", "invalid", "refused", "over_limit"]
@@ -815,3 +816,39 @@ def materialize_tables(resolved: ResolvedProfile, plan: MaterializePlan) -> Mate
         )
         raise error(f"the materialization stopped: {_STOPPED[report.stopped]}", report)
     return report
+
+
+# --- JSON ------------------------------------------------------------------------------------
+
+
+def _table_json(table: TableMaterialize) -> dict[str, Any]:
+    return {
+        "name": table.name,
+        "source": table.source,
+        "mode": table.mode,
+        "action": table.action,
+        "day": None if table.day is None else table.day.isoformat(),
+        "estimated_bytes": table.estimated_bytes,
+        "limit": table.limit,
+        "columns": _views.columns_json(table.columns),
+        "changes": list(table.changes),
+        "outcome": table.outcome,
+        "found": table.found,
+        "reason": table.reason,
+        "rows": table.rows,
+        "bytes_billed": table.bytes_billed,
+        "job_id": table.job_id,
+        "warnings": list(table.warnings),
+    }
+
+
+def to_json(result: MaterializePlan | MaterializeReport) -> dict[str, Any]:
+    """Un piano o un resoconto come dizionario adatto a ``json.dumps``.
+
+    Le tabelle hanno le stesse chiavi in tutti e due; in un piano gli esiti sono ``None``. Le date
+    sono in ISO 8601.
+    """
+    data: dict[str, Any] = {"tables": [_table_json(table) for table in result.tables]}
+    if isinstance(result, MaterializeReport):
+        data["stopped"] = result.stopped
+    return {**data, "warnings": list(result.warnings)}

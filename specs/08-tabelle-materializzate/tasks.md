@@ -143,7 +143,7 @@ Nota sui controlli:
   2. Classificare gli errori come nella tabella del piano; rileggere il job con `get_job` dopo un esito incerto.
   3. Gestire l'interruzione da tastiera durante una scrittura, durante l'attesa e tra due tabelle.
 
-### [ ] T11 – JSON e interfaccia della libreria
+### [x] T11 – JSON e interfaccia della libreria
 
 - Criteri: 08-C19, 08-C20
 - Dipende da: T05, T10
