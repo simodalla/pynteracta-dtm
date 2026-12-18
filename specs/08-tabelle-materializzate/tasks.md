@@ -198,7 +198,7 @@ Nota sui controlli:
   2. Creare `tables/` in `init_content`, con le stesse regole di `views/`.
   3. Aggiungere a `resources/content_agents.md` la sezione sulle tabelle (viste da copiare, conservazione, chi approva il piano).
 
-### [ ] T16 – Guida per l'agente
+### [x] T16 – Guida per l'agente
 
 - Criteri: 08-C23 (guida)
 - Dipende da: T13, T15

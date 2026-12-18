@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""La guida per gli agenti: ``guide`` (spec 06)."""
+"""La guida per gli agenti: ``guide`` (spec 06, 07 e 08)."""
 
 from __future__ import annotations
 
@@ -11,13 +11,13 @@ import pytest
 from typer.main import get_command
 from typer.testing import CliRunner
 
-from pynteracta_dtm import __version__, content
+from pynteracta_dtm import __version__, _tables, content
 from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli._common import EXIT_SUCCESS
 
 # I comandi citati stanno in codice: "`views check …`" o "pynteracta-dtm views check …".
-GROUPS = {"auth", "catalog", "config", "content", "views"}
-CITED = re.compile(r"(?:pynteracta-dtm |`)((?:auth|catalog|config|content|views) [a-z]+)\b")
+GROUPS = {"auth", "catalog", "config", "content", "tables", "views"}
+CITED = re.compile(r"(?:pynteracta-dtm |`)((?:auth|catalog|config|content|tables|views) [a-z]+)\b")
 CITED_ROOT = re.compile(r"pynteracta-dtm (?:--output json )?([a-z]+)\b")
 
 runner = CliRunner()
@@ -162,3 +162,61 @@ def test_the_template_of_agents_md_asks_who_approves_the_plan():
 
     assert "views deploy" in text
     assert "approves the plan" in text
+
+
+@pytest.mark.criterio("08-C23")
+@pytest.mark.parametrize(
+    "item",
+    [
+        "tables/",
+        "source",
+        'mode = "replace"',
+        'mode = "history"',
+        "date_column",
+        "snapshot_date",
+        "timezone",
+        "retention_days",
+        "max_bytes_billed",
+        "tables check",
+        "tables materialize",
+    ],
+)
+def test_the_tables_section_covers(item):
+    assert item in section("Materialized tables")
+
+
+@pytest.mark.criterio("08-C23")
+def test_the_guide_says_when_an_agent_can_materialize():
+    text = section("Materialized tables")
+
+    for option in ("--dry-run", "--yes"):
+        assert f"`{option}`" in text
+    assert "only after the person has seen the plan and said yes" in text
+    assert "running it again does not duplicate" in text
+
+
+@pytest.mark.criterio("08-C23")
+def test_the_guide_explains_the_exit_codes_of_materialize():
+    text = section("Materialized tables")
+
+    for code in ("6", "7", "9"):
+        assert f"exits with {code}" in text
+    assert "exits with 10, it is not known whether a write happened: do not run it again" in text
+    codes = section("Exit codes")
+    assert "`tables check`" in codes
+    assert "`tables materialize`" in codes
+
+
+@pytest.mark.criterio("08-C23")
+def test_the_example_declaration_in_the_guide_is_valid(tmp_path):
+    (example,) = re.findall(r"(?s)```toml\n(.*?)```", content.guide_text())
+    path = tmp_path / "example_open_tasks_history.toml"
+    path.write_text(example, encoding="utf-8")
+
+    declaration = _tables.read_declaration(path)
+
+    assert (declaration.mode, declaration.zone, declaration.retention_days) == (
+        "history",
+        "Europe/Rome",
+        400,
+    )
