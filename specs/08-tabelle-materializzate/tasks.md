@@ -107,7 +107,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Completare `plan_tables` con modo, colonne, cambiamenti dei metadati, tetto e giorno.
 
-### [ ] T08 – Scrittura nel modo `replace`
+### [x] T08 – Scrittura nel modo `replace`
 
 - Criteri: 08-C01, 08-C02
 - Dipende da: T01, T07

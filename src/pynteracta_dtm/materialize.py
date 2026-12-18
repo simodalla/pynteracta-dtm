@@ -17,19 +17,42 @@ colonne, i valori delle righe o i motivi di BigQuery.
 
 from __future__ import annotations
 
+import copy
+import uuid
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo
 
 import structlog
+from google.cloud.bigquery import (
+    CreateDisposition,
+    QueryJobConfig,
+    SchemaUpdateOption,
+    Table,
+    TableReference,
+    TimePartitioning,
+    TimePartitioningType,
+    WriteDisposition,
+)
 
 from pynteracta_dtm import _tables, _views, auth
+from pynteracta_dtm._bigquery import (
+    MATERIALIZE_TIMEOUT,
+    READ_RETRY,
+    WRITE_TIMEOUT,
+    write_failure,
+)
 from pynteracta_dtm._tables import TableDeclaration, TableMode
 from pynteracta_dtm._views import ColumnChanges
 from pynteracta_dtm.content import read_view_file, same_text
+from pynteracta_dtm.exceptions import (
+    MaterializePlanError,
+    MaterializeStoppedError,
+    UncertainMaterializeError,
+)
 from pynteracta_dtm.tables import selected
 
 if TYPE_CHECKING:
@@ -40,7 +63,10 @@ __all__ = [
     "MaterializeAction",
     "MaterializeOutcome",
     "MaterializePlan",
+    "MaterializeReport",
+    "MaterializeStop",
     "TableMaterialize",
+    "materialize_tables",
     "plan_tables",
 ]
 
@@ -409,3 +435,280 @@ def plan_tables(
     tables = tuple(planned[name] for name in sorted(planned))
     _log_tables("tables.planned", target.dataset, tables, "action")
     return MaterializePlan(target.project, target.dataset, tables, _contents=contents)
+
+
+# --- Scrittura -------------------------------------------------------------------------------
+
+
+type MaterializeStop = Literal["refused", "failed", "cost", "uncertain", "session", "interrupted"]
+"""Perché la materializzazione si è fermata."""
+
+_DONE: dict[str, MaterializeOutcome] = {"create": "created", "update": "updated"}
+
+_JOB_PREFIX = "pynteracta_dtm_materialize_"
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializeReport:
+    """Che cosa è stato scritto.
+
+    Attributes:
+        tables: le tabelle del piano, nello stesso ordine, ognuna con il suo esito.
+        stopped: perché la materializzazione si è fermata prima della fine; ``None`` se è
+            completa.
+        warnings: gli avvisi del piano.
+    """
+
+    tables: tuple[TableMaterialize, ...]
+    stopped: MaterializeStop | None = None
+    warnings: tuple[str, ...] = ()
+
+
+def _marked(labels: Mapping[str, str] | None, declaration: TableDeclaration) -> dict[str, str]:
+    """Le etichette lette con il contrassegno della dichiarazione; quelle di altri restano."""
+    return {**(labels or {}), _views.MARKER_LABEL: _tables.table_marker(declaration)}
+
+
+def _partitioning(declaration: TableDeclaration) -> TimePartitioning | None:
+    column = declaration.day_column
+    if column is None:
+        return None
+    days = declaration.retention_days
+    return TimePartitioning(
+        type_=TimePartitioningType.DAY,
+        field=column,
+        expiration_ms=days * _DAY_MS if days else None,
+    )
+
+
+def _create(client: Any, target: _tables.TableTarget, content: _Content) -> None:
+    """Crea la tabella vuota di una dichiarazione; se l'oggetto esiste BigQuery rifiuta."""
+    declaration = content.declaration
+    table = Table(
+        TableReference(target.views.reference, declaration.name), schema=list(content.schema)
+    )
+    if declaration.description:
+        table.description = declaration.description
+    table.labels = _marked(None, declaration)
+    if (partitioning := _partitioning(declaration)) is not None:
+        table.time_partitioning = partitioning
+    client.create_table(table, exists_ok=False, retry=None, timeout=WRITE_TIMEOUT)
+
+
+def _metadata_fields(content: _Content) -> list[str]:
+    """I metadati da aggiornare su una tabella gestita, sempre con il contrassegno."""
+    declaration = content.declaration
+    table = content.table
+    fields: list[str] = []
+    if not same_text(table.description, declaration.description):
+        fields.append("description")
+    if "retention_days" in _changes(declaration, table):
+        fields.append("time_partitioning")
+    if (table.labels or {}).get(_views.MARKER_LABEL) != _tables.table_marker(declaration):
+        fields.append("labels")
+    return [*fields, "labels"] if fields and "labels" not in fields else fields
+
+
+def _update(client: Any, content: _Content, fields: list[str]) -> None:
+    """Aggiorna sul posto i metadati della tabella letta con il piano.
+
+    La risorsa letta porta il suo ``etag``: se la tabella è cambiata nel frattempo BigQuery
+    rifiuta.
+    """
+    table = Table.from_api_repr(copy.deepcopy(content.table.to_api_repr()))
+    declaration = content.declaration
+    table.description = declaration.description
+    table.labels = _marked(table.labels, declaration)
+    if "time_partitioning" in fields:
+        table.time_partitioning = _partitioning(declaration)
+    client.update_table(table, fields, retry=None, timeout=WRITE_TIMEOUT)
+
+
+def _start_copy(
+    client: Any, target: _tables.TableTarget, content: _Content, view: TableMaterialize
+) -> Any:
+    """Lancia il job di copia, una volta sola, verso la tabella o la partizione del giorno."""
+    declaration = content.declaration
+    destination = declaration.name
+    if view.day is not None:
+        destination = f"{destination}${view.day:%Y%m%d}"
+    config = QueryJobConfig(
+        destination=TableReference(target.views.reference, destination),
+        write_disposition=WriteDisposition.WRITE_TRUNCATE,
+        create_disposition=CreateDisposition.CREATE_NEVER,
+        maximum_bytes_billed=view.limit,
+        use_query_cache=False,
+    )
+    if view.day is not None:
+        config.schema_update_options = [SchemaUpdateOption.ALLOW_FIELD_ADDITION]
+    text = _tables.copy_text(target, declaration, content.source_raw_name, view.day)
+    return client.query(
+        text,
+        job_config=config,
+        job_id=f"{_JOB_PREFIX}{uuid.uuid4().hex}",
+        retry=None,
+        job_retry=None,
+        timeout=WRITE_TIMEOUT,
+    )
+
+
+def _wait(job: Any) -> int | None:
+    """Aspetta la fine del job, senza rilanciarlo; le righe scritte."""
+    rows = job.result(max_results=0, retry=READ_RETRY, job_retry=None, timeout=MATERIALIZE_TIMEOUT)
+    total = getattr(rows, "total_rows", None)
+    return None if total is None else int(total)
+
+
+class _Writer:
+    """Una materializzazione in corso: gli esiti fino a qui e, se si è fermata, il motivo."""
+
+    def __init__(self, client: Any, target: _tables.TableTarget, plan: MaterializePlan) -> None:
+        self.client = client
+        self.target = target
+        self.plan = plan
+        self.results: dict[str, TableMaterialize] = {}
+        self.stopped: MaterializeStop | None = None
+
+    def run(self) -> None:
+        """Scrive le tabelle in ordine di nome e si ferma al primo problema."""
+        for view in self.plan.tables:
+            if self.stopped is None:
+                self._write(view)
+
+    def tables(self) -> tuple[TableMaterialize, ...]:
+        """Le tabelle del piano con il loro esito; quelle senza esito non sono state tentate."""
+        return tuple(
+            self.results.get(view.name) or replace(view, outcome="not_attempted")
+            for view in self.plan.tables
+        )
+
+    def _stop(
+        self, why: MaterializeStop, view: TableMaterialize, outcome: MaterializeOutcome, reason: str
+    ) -> None:
+        self.stopped = why
+        self.results[view.name] = replace(view, outcome=outcome, reason=reason)
+
+    def _source_changed(self, content: _Content) -> str | None:
+        """Perché la vista d'origine non è più quella del piano; ``None`` se lo è."""
+        source = content.declaration.source
+        objects = {source: _views.Object(content.source_raw_name, _views.VIEW)}
+        found = _views.read_published(self.client, self.target.views, source, objects)
+        same = found.marker == content.source_marker and _views.marker_state(found) == "managed"
+        return None if same else f"the source view '{source}' changed after the plan"
+
+    def _table_changed(self, content: _Content) -> str | None:
+        """Perché la tabella non è più quella del piano; ``None`` se lo è."""
+        found = _tables.read_table(self.client, self.target, content.table.table_id)
+        return None if found.etag == content.table.etag else "the table changed after the plan"
+
+    def _write(self, view: TableMaterialize) -> None:
+        content = self.plan._contents[view.name]
+        if changed := self._source_changed(content):
+            self._stop("refused", view, "refused", changed)
+            return
+        creating = content.table is None
+        try:
+            if creating:
+                _create(self.client, self.target, content)
+            elif fields := _metadata_fields(content):
+                _update(self.client, content, fields)
+            elif changed := self._table_changed(content):
+                self._stop("refused", view, "refused", changed)
+                return
+            job = _start_copy(self.client, self.target, content, view)
+            rows = _wait(job)
+        except Exception as exc:
+            self._failed(view, exc, creating=creating)
+        else:
+            self.results[view.name] = replace(
+                view,
+                outcome=_DONE[view.action],
+                rows=rows,
+                bytes_billed=job.total_bytes_billed,
+                job_id=job.job_id,
+            )
+        self._log_write(view)
+
+    def _log_write(self, view: TableMaterialize) -> None:
+        done = self.results[view.name]
+        _log.info(
+            "tables.write",
+            dataset=self.target.dataset,
+            table=view.name,
+            action=view.action,
+            day=None if view.day is None else view.day.isoformat(),
+            outcome=done.outcome,
+            job_id=done.job_id,
+            rows=done.rows,
+            bytes_billed=done.bytes_billed,
+        )
+
+    def _failed(self, view: TableMaterialize, exc: BaseException, *, creating: bool) -> None:
+        """Ferma la materializzazione dopo una scrittura in errore, che non si ritenta."""
+        where = f"table '{view.name}' in {self.target.place}"
+        failure = write_failure(exc, where, creating=creating, kind="table")
+        if failure.kind == "session":
+            self._stop("session", view, "not_attempted", failure.reason)
+        else:
+            self._stop(failure.kind, view, failure.kind, failure.reason)
+
+    def report(self) -> MaterializeReport:
+        return MaterializeReport(self.tables(), self.stopped, self.plan.warnings)
+
+
+_STOPPED: dict[MaterializeStop, str] = {
+    "refused": "an object changed after the plan and was not written",
+    "failed": "BigQuery refused to write a table",
+    "cost": "BigQuery stopped a copy over the limit of bytes billed",
+    "uncertain": "it is not known whether a table was written",
+    "session": "the Google session is not valid any more",
+    "interrupted": "interrupted",
+}
+
+
+def materialize_tables(resolved: ResolvedProfile, plan: MaterializePlan) -> MaterializeReport:
+    """Esegue un piano nel dataset personalizzato, senza chiedere conferme.
+
+    Scrive le tabelle in ordine di nome, con le dichiarazioni lette per fare il piano. Prima di
+    ogni tabella controlla che la vista d'origine e la tabella siano quelle del piano. Ogni
+    scrittura si invia una volta sola; al primo problema ci si ferma, senza tornare indietro.
+
+    Args:
+        resolved: il profilo risolto, lo stesso del piano.
+        plan: il piano di :func:`plan_tables`.
+
+    Returns:
+        Il resoconto di una materializzazione completa.
+
+    Raises:
+        MaterializePlanError: il piano non si può eseguire, o è di un altro progetto o dataset;
+            nessuna richiesta è partita.
+        ConfigurationError: campo mancante o cartella del repository assente.
+        AuthenticationError: sessione Google assente o rifiutata prima di cominciare.
+        UncertainMaterializeError: non si sa se una scrittura è avvenuta; porta il resoconto.
+        MaterializeStoppedError: la materializzazione si è fermata per un altro motivo; porta il
+            resoconto.
+    """
+    target = _tables.table_target(resolved)
+    if (plan.project, plan.dataset) != (target.project, target.dataset):
+        raise MaterializePlanError("the plan was made for another custom dataset: make a new one")
+    if not plan.executable:
+        raise MaterializePlanError(
+            "the plan has tables that are not valid, were refused or are over the limit"
+        )
+    if plan.empty:
+        return MaterializeReport((), warnings=plan.warnings)
+    client = auth.bigquery_client(resolved)
+    try:
+        writer = _Writer(client, target, plan)
+        writer.run()
+    finally:
+        client.close()
+    report = writer.report()
+    _log_tables("tables.materialized", target.dataset, report.tables, "outcome")
+    if report.stopped is not None:
+        error = (
+            UncertainMaterializeError if report.stopped == "uncertain" else MaterializeStoppedError
+        )
+        raise error(f"the materialization stopped: {_STOPPED[report.stopped]}", report)
+    return report

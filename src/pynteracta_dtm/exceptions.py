@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pynteracta_dtm.deploy import DeployReport
+    from pynteracta_dtm.materialize import MaterializeReport
 
 __all__ = [
     "AuthenticationError",
@@ -223,3 +224,34 @@ class UnknownTableError(DtmError, ValueError):
         self.names = tuple(names)
         listed = ", ".join(repr(name) for name in self.names)
         super().__init__(f"no table declaration named {listed}")
+
+
+class MaterializePlanError(DtmError, ValueError):
+    """Un piano non si può eseguire: ha tabelle non valide, rifiutate od oltre il tetto, o è di
+    un altro dataset.
+
+    Nessuna richiesta è partita.
+    """
+
+
+class MaterializeStoppedError(DtmError):
+    """La materializzazione si è fermata prima della fine; ciò che è già scritto resta.
+
+    La CLI la traduce nel codice di uscita che corrisponde al motivo, dopo il resoconto.
+
+    Attributes:
+        report: che cosa è stato fatto, tabella per tabella, e perché ci si è fermati.
+    """
+
+    def __init__(self, message: str, report: MaterializeReport) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+class UncertainMaterializeError(MaterializeStoppedError):
+    """La materializzazione si è fermata perché non si sa se una scrittura è avvenuta.
+
+    Non si ritenta da sola: prima di rilanciare conviene guardare il job e la tabella, che nel
+    resoconto ha l'esito ``uncertain`` e ciò che ha dato la rilettura del job. La CLI la traduce
+    nel codice di uscita 10.
+    """

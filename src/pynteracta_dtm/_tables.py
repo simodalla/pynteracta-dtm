@@ -411,3 +411,13 @@ def marker_parts(value: str | None) -> MarkerParts | None:
         return None
     mode: TableMode = "replace" if match[1] == "replace" else "history"
     return MarkerParts(mode, match[2], match[3])
+
+
+def copy_text(target: TableTarget, declaration: TableDeclaration, raw_source: str, day: Any) -> str:
+    """La copia generata dallo strumento: le colonne della vista e, nello storico, il giorno."""
+    read = _views.read_text(target.views, raw_source)
+    column = declaration.day_column
+    if column is None:
+        return read
+    selected = f"DATE '{day.isoformat()}' AS {_sql.quote_identifier(column)}, *"
+    return read.replace("SELECT *", f"SELECT {selected}", 1)
