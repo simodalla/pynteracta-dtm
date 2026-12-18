@@ -66,7 +66,7 @@ Nota sui controlli:
   3. Aggiungere `DeclarationError` e `UnknownTableError` a `exceptions.py`.
   4. Scrivere `_tables.py` (cartelle, elenco, `read_declaration`, controllo locale, tetto effettivo) e `TableDeclaration` in `tables.py`.
 
-### [ ] T05 – `tables check` nella libreria
+### [x] T05 – `tables check` nella libreria
 
 - Criteri: 08-C07 (prova a secco, colonna data), 08-C11 (`check`)
 - Dipende da: T03, T04

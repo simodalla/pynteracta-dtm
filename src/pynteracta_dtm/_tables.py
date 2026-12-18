@@ -10,12 +10,18 @@ from __future__ import annotations
 import re
 import tomllib
 import unicodedata
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import structlog
+from google.cloud.bigquery import SchemaField, TableReference
+
 from pynteracta_dtm import _sql, _views
+from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm.content import is_view_name, read_view_file
 from pynteracta_dtm.exceptions import (
     ConfigurationError,
@@ -46,6 +52,8 @@ _MODES = ("replace", "history")
 _HISTORY_KEYS = ("date_column", "timezone", "retention_days")
 _KEYS = ("source", "mode", "description", "max_bytes_billed", *_HISTORY_KEYS)
 _COLUMN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,299}")
+
+_log = structlog.get_logger("pynteracta_dtm.tables")
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,3 +289,75 @@ def effective_limit(target: TableTarget, declaration: TableDeclaration) -> tuple
 def limited(target: TableTarget, limit: int) -> _views.Target:
     """Il bersaglio delle viste con il tetto di una tabella, per la sua prova a secco."""
     return replace(target.views, limit=limit)
+
+
+# --- Prova a secco della copia ---------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Tried:
+    """L'esito della prova a secco di una copia, con il tetto della tabella."""
+
+    dry_run: _views.DryRun
+    limit: int
+    reason: str | None
+    warnings: tuple[str, ...]
+
+
+def source_raw_name(objects: _views.Objects, source: str) -> str:
+    """Il nome della vista d'origine come lo dà BigQuery, o quello dichiarato se non c'è."""
+    found = objects.get(source)
+    return source if found is None else found.raw_name
+
+
+def day_field(name: str) -> SchemaField:
+    """La colonna data dello storico."""
+    return SchemaField(name, "DATE")
+
+
+def copy_schema(declaration: TableDeclaration, schema: tuple[SchemaField, ...]) -> list[Any]:
+    """Le colonne della tabella: quelle della vista e, nello storico, la colonna data in testa."""
+    day = declaration.day_column
+    return list(schema) if day is None else [day_field(day), *schema]
+
+
+def try_copy(
+    client: Any, target: TableTarget, declaration: TableDeclaration, objects: _views.Objects
+) -> Tried:
+    """La prova a secco della lettura della vista d'origine, con il tetto della tabella.
+
+    Il rifiuto di BigQuery, o una colonna data che la vista restituisce già, sono il motivo
+    dell'esito; ogni altro errore sale al chiamante.
+    """
+    limit, warning = effective_limit(target, declaration)
+    warnings = [warning] if warning else []
+    text = _views.read_text(target.views, source_raw_name(objects, declaration.source))
+    tried = _views.dry_run(client, limited(target, limit), declaration.name, text)
+    reason = tried.reason
+    day = declaration.day_column
+    if reason is None and day and any(f.name.lower() == day.lower() for f in tried.schema):
+        reason = (
+            f"the source view already returns a column named '{day}': choose another 'date_column'"
+        )
+    if reason is None and tried.over_limit:
+        estimate = "" if tried.estimated_bytes is None else f" ({tried.estimated_bytes} bytes)"
+        warnings.append(f"the estimate{estimate} is over the limit of {limit} bytes")
+    return Tried(tried, limit, reason, tuple(warnings))
+
+
+def read_table(client: Any, target: TableTarget, raw_name: str) -> Any:
+    """La tabella del dataset personalizzato, con schema, etichette, partizione ed ``etag``."""
+    with bigquery_errors(f"table '{raw_name}' in {target.place}"):
+        return client.get_table(
+            TableReference(target.views.reference, raw_name),
+            retry=READ_RETRY,
+            timeout=READ_TIMEOUT,
+        )
+
+
+def log_outcomes(event: str, target: TableTarget, results: Sequence[Any]) -> None:
+    """Un evento per tabella con il suo esito, e uno con i conteggi; mai motivi o colonne."""
+    for result in results:
+        _log.debug(f"{event}.table", table=result.name, outcome=result.outcome)
+    counts = Counter(str(result.outcome) for result in results)
+    _log.info(event, dataset=target.dataset, count=len(results), **counts)
