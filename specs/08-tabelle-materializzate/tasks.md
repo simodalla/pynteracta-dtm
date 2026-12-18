@@ -25,7 +25,7 @@ Nota sui controlli:
   2. Spostare `ColumnChanges` in `_views.py` e riesportarlo da `deploy`.
   3. Dare a `write_failure` il tipo di oggetto (`view` o `table`), lasciando identici i testi per le viste; aggiungere `MATERIALIZE_TIMEOUT`.
 
-### [ ] T02 – Conferma e terminale in `cli/_common.py`
+### [x] T02 – Conferma e terminale in `cli/_common.py`
 
 - Criteri: caratterizzazione prevista dal piano, prima di 08-C13
 - Dipende da: nessuno

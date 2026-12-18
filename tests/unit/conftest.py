@@ -319,12 +319,11 @@ class ContentRepo:
 
         ``terminal`` simula un terminale interattivo, e ``answer`` è ciò che la persona scrive.
         """
-        from pynteracta_dtm.cli import app  # noqa: PLC0415
-        from pynteracta_dtm.cli import views as views_cli  # noqa: PLC0415
+        from pynteracta_dtm.cli import _common, app  # noqa: PLC0415
 
         options = ["--config-file", str(self.config), "--output", output]
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(views_cli, "_interactive", lambda: terminal, raising=False)
+            patch.setattr(_common, "interactive", lambda: terminal)
             return CliRunner().invoke(app, [*options, *args], input=answer)
 
 

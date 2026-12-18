@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import sys
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -203,3 +204,17 @@ def print_table(
     for row in rows:
         table.add_row(*(Text("" if cell is None else str(cell)) for cell in row))
     Console().print(table)
+
+
+def interactive() -> bool:
+    """Se si può fare una domanda a una persona."""
+    return sys.stdin is not None and bool(sys.stdin.isatty())
+
+
+def confirm(question: str) -> bool:
+    """La risposta a una domanda sì o no; un'interruzione o la fine dell'input valgono no."""
+    try:
+        return typer.confirm(question, default=False, err=True)
+    except typer.Abort:
+        typer.echo(err=True)
+        return False

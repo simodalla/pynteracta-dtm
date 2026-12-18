@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-import sys
 from typing import Annotated
 
 import typer
 
 from pynteracta_dtm import _views, deploy, views
+from pynteracta_dtm.cli import _common
 from pynteracta_dtm.cli._common import (
     EXIT_AUTH,
     EXIT_BIGQUERY,
@@ -271,20 +271,6 @@ def _deploy_code(report: deploy.DeployReport) -> int:
     return next((code for code, holds in codes.items() if holds), EXIT_SUCCESS)
 
 
-def _interactive() -> bool:
-    """Se si può fare una domanda a una persona."""
-    return sys.stdin is not None and bool(sys.stdin.isatty())
-
-
-def _confirmed(plan: deploy.DeployPlan) -> bool:
-    """La risposta alla sola domanda; un'interruzione o la fine dell'input valgono no."""
-    try:
-        return typer.confirm(_question(plan), default=False, err=True)
-    except typer.Abort:
-        typer.echo(err=True)
-        return False
-
-
 def _refused_plan(plan: deploy.DeployPlan) -> typer.Exit:
     """L'uscita per un piano che non si può pubblicare."""
     if any(view.action == "invalid" for view in plan.views):
@@ -359,7 +345,7 @@ def deploy_command(  # noqa: PLR0913
     if dry_run and yes:
         raise fail("--dry-run and --yes cannot be used together", EXIT_USAGE)
     as_json = state.output is OutputFormat.JSON
-    if not (dry_run or yes) and (as_json or not _interactive()):
+    if not (dry_run or yes) and (as_json or not _common.interactive()):
         raise fail("confirmation is not possible here: use --yes or --dry-run", EXIT_USAGE)
     with view_errors(state, action="read"):
         resolved = state.resolve()
@@ -376,7 +362,7 @@ def deploy_command(  # noqa: PLR0913
         typer.echo("Nothing to publish.", err=True)
     if dry_run or (plan.empty and not as_json):
         return
-    if not yes and not _confirmed(plan):
+    if not yes and not _common.confirm(_question(plan)):
         raise fail("Nothing was published", EXIT_GENERIC)
     stopped = None
     with view_errors(state, action="read"):
