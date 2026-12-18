@@ -399,6 +399,21 @@ class Column:
         return len(kinds) == 1 and self.repeated == other.repeated
 
 
+@dataclass(frozen=True, slots=True)
+class ColumnChanges:
+    """Le colonne che cambiano rispetto all'oggetto pubblicato; quelle annidate con il percorso.
+
+    Attributes:
+        removed: le colonne che non ci sono più.
+        added: le colonne nuove.
+        retyped: per ogni colonna con il tipo cambiato, nome, tipo pubblicato e tipo nuovo.
+    """
+
+    removed: tuple[str, ...] = ()
+    added: tuple[str, ...] = ()
+    retyped: tuple[tuple[str, str, str], ...] = ()
+
+
 type ColumnDiff = tuple[tuple[str, ...], tuple[str, ...], tuple[tuple[str, str, str], ...]]
 """Colonne tolte, aggiunte e con il tipo cambiato (percorso, tipo pubblicato, tipo nuovo)."""
 

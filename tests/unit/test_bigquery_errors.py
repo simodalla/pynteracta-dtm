@@ -279,3 +279,35 @@ def test_every_other_write_error_is_uncertain(error):
     assert type(error).__name__ in failure.reason
     assert "SECRET" not in failure.reason
     assert VIEW in failure.reason
+
+
+TABLE = "table 'example_t' in dataset 'example_custom' of project 'example-project'"
+
+
+@pytest.mark.criterio("08-C21")
+@pytest.mark.parametrize(
+    "error",
+    [api_exceptions.Forbidden("no"), _api(api_exceptions.Forbidden, reason="accessDenied")],
+    ids=["plain", "reason"],
+)
+def test_denied_table_write_asks_for_the_permissions_on_tables_and_jobs(error):
+    failure = _bigquery.write_failure(error, TABLE, creating=True, kind="table")
+
+    assert failure.kind == "failed"
+    assert "create and update tables and run query jobs in the custom dataset" in failure.reason
+
+
+@pytest.mark.criterio("08-C16")
+@pytest.mark.parametrize(
+    ("error", "creating", "text"),
+    [
+        (_api(api_exceptions.Conflict), True, "an object with this name appeared after the plan"),
+        (_api(api_exceptions.PreconditionFailed), False, "the table changed after the plan"),
+        (_api(api_exceptions.NotFound), False, "the table was deleted after the plan"),
+    ],
+    ids=["created-meanwhile", "changed", "deleted"],
+)
+def test_table_that_changed_after_the_plan_is_refused(error, creating, text):
+    failure = _bigquery.write_failure(error, TABLE, creating=creating, kind="table")
+
+    assert (failure.kind, failure.reason) == ("refused", text)

@@ -13,7 +13,7 @@ Nota sui controlli:
 
 ## Elenco
 
-### [ ] T01 – Parti comuni per le tabelle, senza cambiare comportamento
+### [x] T01 – Parti comuni per le tabelle, senza cambiare comportamento
 
 - Criteri: caratterizzazione prevista dal piano, prima di 08-C14, 08-C15 e 08-C16
 - Dipende da: nessuno
