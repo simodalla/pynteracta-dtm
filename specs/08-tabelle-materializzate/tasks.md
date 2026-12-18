@@ -217,7 +217,7 @@ Nota sui controlli:
   2. Scrivere `docs/tables.md`, con la nota sulle scadenze predefinite del dataset, e `docs/api/tables.md`; aggiornare `mkdocs.yml`.
   3. Aggiornare `docs/index.md`, `docs/views.md` (`content init`) e `README.md`.
 
-### [ ] T18 – Test di integrazione che scrive tabelle
+### [x] T18 – Test di integrazione che scrive tabelle
 
 - Criteri: 08-C24 (test dal vivo escluso e saltato), verifica manuale della spec
 - Dipende da: T13

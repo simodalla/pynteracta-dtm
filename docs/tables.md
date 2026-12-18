@@ -122,9 +122,14 @@ bigquery.tables.update
 bigquery.tables.updateData
 ```
 
-It also needs to read the source views and what they use, and to run query jobs in the project
-(`bigquery.jobs.create`). The permission to delete is not needed: the command never deletes
-anything.
+and this one on the project, to run the dry runs and the copy jobs:
+
+```text
+bigquery.jobs.create
+```
+
+It also needs to read the source views and what they use. The permission to delete is not needed:
+the command never deletes anything.
 
 ### The plan
 
