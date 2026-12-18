@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Sito di documentazione: build rigorosa e contenuto pubblicato (spec 01).
+"""Sito di documentazione: build rigorosa e contenuto pubblicato (spec 01 e seguenti).
 
 Il sito è pubblico. PRD, ADR e spec sono documenti interni del metodo e non devono finirci:
 stanno in ``specs/``, fuori dalla cartella che MkDocs pubblica.
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pynteracta_dtm import content, deploy, views
+from pynteracta_dtm import content, deploy, materialize, tables, views
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MKDOCS_CONFIG = REPO_ROOT / "mkdocs.yml"
@@ -490,3 +490,116 @@ def test_no_page_says_that_views_cannot_be_published():
 @pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
 def test_readme_and_home_mention_deploy(page):
     assert "`views deploy`" in (REPO_ROOT / page).read_text(encoding="utf-8")
+
+
+# --- Tabelle materializzate (spec 08) --------------------------------------------------------
+
+
+TABLES_PAGE = REPO_ROOT / "docs" / "tables.md"
+TABLES_EXAMPLE_NAMES = [
+    *EXAMPLE_VALUES,
+    re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
+    re.compile(r"tables (?:check|materialize)[ ]+(?:--[\w-]+[ ]+)*([A-Za-z][\w.-]*)"),
+    re.compile(r'(?m)^source\s*=\s*"([^"]+)"'),
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r'resolve_profile\("([^"]+)"\)'),
+    re.compile(r'"(?:name|source)":\s*"([^"]+)"'),
+    re.compile(r"tables/([\w.-]+)\.toml"),
+]
+
+
+@pytest.mark.criterio("08-C23")
+@pytest.mark.parametrize("page", ["tables/index.html", "api/tables/index.html"])
+def test_site_has_tables_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("08-C23")
+def test_tables_pages_are_in_the_navigation():
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    pages = yaml.safe_dump(config["nav"])
+
+    assert "- Tables: tables.md" in pages
+    assert "api/tables.md" in pages
+
+
+@pytest.mark.criterio("08-C23")
+def test_api_page_documents_tables_and_materialize(site):
+    html = (site / "api" / "tables" / "index.html").read_text(encoding="utf-8")
+
+    for module in (tables, materialize):
+        for name in module.__all__:
+            assert f'id="{module.__name__}.{name}"' in html, name
+
+
+@pytest.mark.criterio("08-C23")
+def test_tables_page_covers_commands_keys_modes_and_exit_codes():
+    text = TABLES_PAGE.read_text(encoding="utf-8")
+
+    for item in (
+        "content init",
+        "tables check",
+        "tables materialize",
+        "--dry-run",
+        "--yes",
+        "source",
+        "mode",
+        "description",
+        "max_bytes_billed",
+        "date_column",
+        "timezone",
+        "retention_days",
+        '"replace"',
+        '"history"',
+        "bigquery.tables.create",
+        "bigquery.tables.updateData",
+        "bigquery.jobs.create",
+        "default expiration",
+        "systemd",
+        "uncertain",
+        "not_attempted",
+        "| 6 |",
+        "| 7 |",
+        "| 9 |",
+        "| 10 |",
+    ):
+        assert item in text, item
+
+
+@pytest.mark.criterio("08-C24")
+def test_tables_examples_use_only_fake_values():
+    blocks = FENCE.findall(TABLES_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in TABLES_EXAMPLE_NAMES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    assert [value for value in values if "example" not in value.lower()] == []
+
+
+@pytest.mark.criterio("08-C23")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_the_tables(page):
+    text = (REPO_ROOT / page).read_text(encoding="utf-8")
+
+    assert "`tables check`" in text
+    assert "`tables materialize`" in text
+
+
+@pytest.mark.criterio("08-C23")
+def test_views_page_says_that_content_init_creates_tables():
+    assert "`tables/`" in VIEWS_PAGE.read_text(encoding="utf-8")
+
+
+@pytest.mark.criterio("08-C23")
+def test_configuration_page_says_that_tables_use_content_dir():
+    (row,) = [
+        line
+        for line in CONFIGURATION_PAGE.read_text(encoding="utf-8").splitlines()
+        if line.startswith("| `content_dir`")
+    ]
+
+    assert "`tables`" in row

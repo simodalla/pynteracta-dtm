@@ -207,7 +207,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiornare `resources/guide.md`.
 
-### [ ] T17 – Documentazione pubblicata
+### [x] T17 – Documentazione pubblicata
 
 - Criteri: 08-C23 (sito), 08-C24 (valori finti nelle pagine)
 - Dipende da: T13, T15
