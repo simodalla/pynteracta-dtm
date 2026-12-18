@@ -24,7 +24,7 @@ from google.cloud.bigquery import SchemaField, TableReference
 
 from pynteracta_dtm import _sql, _views
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
-from pynteracta_dtm.content import is_view_name, read_view_file
+from pynteracta_dtm.content import TABLES_DIR, is_view_name, read_view_file
 from pynteracta_dtm.exceptions import (
     ConfigurationError,
     DeclarationError,
@@ -35,7 +35,6 @@ from pynteracta_dtm.exceptions import (
 if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
-TABLES_DIR = "tables"
 """La cartella delle dichiarazioni nel repository dei contenuti."""
 
 DECLARATION_SUFFIX = ".toml"

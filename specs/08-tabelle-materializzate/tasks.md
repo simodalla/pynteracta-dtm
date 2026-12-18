@@ -188,7 +188,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire, se qualcosa manca.
   2. Correggere ciò che i test trovano.
 
-### [ ] T15 – `content init` e traccia di `AGENTS.md`
+### [x] T15 – `content init` e traccia di `AGENTS.md`
 
 - Criteri: 08-C22
 - Dipende da: nessuno
