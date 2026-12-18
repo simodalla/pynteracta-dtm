@@ -166,7 +166,7 @@ Nota sui controlli:
   2. Scrivere `cli/tables.py` con il gruppo `tables` e il comando `check`, e `table_errors()` in `cli/_common.py`.
   3. Registrare il gruppo in `cli/__init__.py`.
 
-### [ ] T13 – Comando `tables materialize`
+### [x] T13 – Comando `tables materialize`
 
 - Criteri: 08-C12 (codici), 08-C13, 08-C21
 - Dipende da: T12
