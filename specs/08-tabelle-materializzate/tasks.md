@@ -133,7 +133,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere alla creazione partizione e scadenza, e al job il decoratore, la colonna data nella copia e l'opzione sullo schema.
 
-### [ ] T10 – Errori, esiti incerti e cambiamenti dopo il piano
+### [x] T10 – Errori, esiti incerti e cambiamenti dopo il piano
 
 - Criteri: 08-C11 (job fermato dal tetto), 08-C14, 08-C15, 08-C16
 - Dipende da: T09

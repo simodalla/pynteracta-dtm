@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from google.api_core import exceptions as api_exceptions
 from google.cloud.bigquery import SchemaField, TableReference
 
 from pynteracta_dtm import _sql, _views
@@ -346,14 +347,22 @@ def try_copy(
     return Tried(tried, limit, reason, tuple(warnings))
 
 
-def read_table(client: Any, target: TableTarget, raw_name: str) -> Any:
-    """La tabella del dataset personalizzato, con schema, etichette, partizione ed ``etag``."""
+def read_table(client: Any, target: TableTarget, raw_name: str, *, missing_ok: bool = False) -> Any:
+    """La tabella del dataset personalizzato, con schema, etichette, partizione ed ``etag``.
+
+    Con ``missing_ok`` una tabella che non c'è dà ``None`` invece di un errore.
+    """
     with bigquery_errors(f"table '{raw_name}' in {target.place}"):
-        return client.get_table(
-            TableReference(target.views.reference, raw_name),
-            retry=READ_RETRY,
-            timeout=READ_TIMEOUT,
-        )
+        try:
+            return client.get_table(
+                TableReference(target.views.reference, raw_name),
+                retry=READ_RETRY,
+                timeout=READ_TIMEOUT,
+            )
+        except api_exceptions.NotFound:
+            if missing_ok:
+                return None
+            raise
 
 
 def log_outcomes(event: str, target: TableTarget, results: Sequence[Any]) -> None:

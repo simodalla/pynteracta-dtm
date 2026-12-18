@@ -42,6 +42,7 @@ from pynteracta_dtm import _tables, _views, auth
 from pynteracta_dtm._bigquery import (
     MATERIALIZE_TIMEOUT,
     READ_RETRY,
+    READ_TIMEOUT,
     WRITE_TIMEOUT,
     write_failure,
 )
@@ -49,6 +50,8 @@ from pynteracta_dtm._tables import TableDeclaration, TableMode
 from pynteracta_dtm._views import ColumnChanges
 from pynteracta_dtm.content import read_view_file, same_text
 from pynteracta_dtm.exceptions import (
+    AuthenticationError,
+    BigQueryError,
     MaterializePlanError,
     MaterializeStoppedError,
     UncertainMaterializeError,
@@ -531,7 +534,11 @@ def _update(client: Any, content: _Content, fields: list[str]) -> None:
 
 
 def _start_copy(
-    client: Any, target: _tables.TableTarget, content: _Content, view: TableMaterialize
+    client: Any,
+    target: _tables.TableTarget,
+    content: _Content,
+    view: TableMaterialize,
+    job_id: str,
 ) -> Any:
     """Lancia il job di copia, una volta sola, verso la tabella o la partizione del giorno."""
     declaration = content.declaration
@@ -551,7 +558,7 @@ def _start_copy(
     return client.query(
         text,
         job_config=config,
-        job_id=f"{_JOB_PREFIX}{uuid.uuid4().hex}",
+        job_id=job_id,
         retry=None,
         job_retry=None,
         timeout=WRITE_TIMEOUT,
@@ -563,6 +570,49 @@ def _wait(job: Any) -> int | None:
     rows = job.result(max_results=0, retry=READ_RETRY, job_retry=None, timeout=MATERIALIZE_TIMEOUT)
     total = getattr(rows, "total_rows", None)
     return None if total is None else int(total)
+
+
+_COST_REASON = "BigQuery stopped the copy because it was over the limit of bytes billed"
+
+
+@dataclass(slots=True)
+class _Step:
+    """Fin dove è arrivata la scrittura: ``read``, ``create``, ``update`` o ``job``."""
+
+    stage: str = "read"
+    job_id: str | None = None
+    job: Any = None
+
+
+def _over_limit(exc: BaseException) -> bool:
+    errors = getattr(exc, "errors", None) or []
+    return any(error.get("reason") == "bytesBilledLimitExceeded" for error in errors)
+
+
+def _job_error(job: Any) -> tuple[str, bool] | None:
+    """Se il job è finito con un errore, cioè i dati non sono cambiati: motivo e se è il tetto.
+
+    Si guarda lo stato già letto, senza richieste.
+    """
+    if job is None or getattr(job, "state", None) != "DONE":
+        return None
+    error = getattr(job, "error_result", None)
+    if not error:
+        return None
+    if error.get("reason") == "bytesBilledLimitExceeded":
+        return _COST_REASON, True
+    return f"the copy job failed: {error.get('message') or error.get('reason')}", False
+
+
+def _read_job(client: Any, job_id: str) -> JobFound:
+    """Che cosa dà la rilettura del job dopo un esito incerto; una sola volta."""
+    try:
+        job = client.get_job(job_id, retry=READ_RETRY, timeout=READ_TIMEOUT)
+    except Exception:
+        return "unknown"
+    if job.state != "DONE":
+        return "running"
+    return "failed" if job.error_result else "succeeded"
 
 
 class _Writer:
@@ -604,36 +654,54 @@ class _Writer:
 
     def _table_changed(self, content: _Content) -> str | None:
         """Perché la tabella non è più quella del piano; ``None`` se lo è."""
-        found = _tables.read_table(self.client, self.target, content.table.table_id)
+        found = _tables.read_table(
+            self.client, self.target, content.table.table_id, missing_ok=True
+        )
+        if found is None:
+            return "the table was deleted after the plan"
         return None if found.etag == content.table.etag else "the table changed after the plan"
 
     def _write(self, view: TableMaterialize) -> None:
+        """Scrive una tabella: metadati, poi il job di copia; registra l'esito."""
         content = self.plan._contents[view.name]
+        step = _Step()
+        try:
+            self._send(view, content, step)
+        except KeyboardInterrupt:
+            if step.stage == "read":
+                self._stop("interrupted", view, "not_attempted", "interrupted before writing")
+            else:
+                reason = "interrupted while the table was being written"
+                self._uncertain(view, reason, step)
+        except Exception as exc:
+            self._failed(view, exc, step)
+        self._log_write(view)
+
+    def _send(self, view: TableMaterialize, content: _Content, step: _Step) -> None:
+        """Le richieste di una tabella, in ordine; ``step`` dice fin dove sono arrivate."""
         if changed := self._source_changed(content):
             self._stop("refused", view, "refused", changed)
             return
-        creating = content.table is None
-        try:
-            if creating:
-                _create(self.client, self.target, content)
-            elif fields := _metadata_fields(content):
-                _update(self.client, content, fields)
-            elif changed := self._table_changed(content):
-                self._stop("refused", view, "refused", changed)
-                return
-            job = _start_copy(self.client, self.target, content, view)
-            rows = _wait(job)
-        except Exception as exc:
-            self._failed(view, exc, creating=creating)
-        else:
-            self.results[view.name] = replace(
-                view,
-                outcome=_DONE[view.action],
-                rows=rows,
-                bytes_billed=job.total_bytes_billed,
-                job_id=job.job_id,
-            )
-        self._log_write(view)
+        if content.table is None:
+            step.stage = "create"
+            _create(self.client, self.target, content)
+        elif fields := _metadata_fields(content):
+            step.stage = "update"
+            _update(self.client, content, fields)
+        elif changed := self._table_changed(content):
+            self._stop("refused", view, "refused", changed)
+            return
+        step.stage = "job"
+        step.job_id = f"{_JOB_PREFIX}{uuid.uuid4().hex}"
+        step.job = _start_copy(self.client, self.target, content, view, step.job_id)
+        rows = _wait(step.job)
+        self.results[view.name] = replace(
+            view,
+            outcome=_DONE[view.action],
+            rows=rows,
+            bytes_billed=step.job.total_bytes_billed,
+            job_id=step.job_id,
+        )
 
     def _log_write(self, view: TableMaterialize) -> None:
         done = self.results[view.name]
@@ -649,14 +717,43 @@ class _Writer:
             bytes_billed=done.bytes_billed,
         )
 
-    def _failed(self, view: TableMaterialize, exc: BaseException, *, creating: bool) -> None:
-        """Ferma la materializzazione dopo una scrittura in errore, che non si ritenta."""
+    def _failed(self, view: TableMaterialize, exc: BaseException, step: _Step) -> None:
+        """Ferma la materializzazione dopo un errore; una scrittura non si ritenta mai."""
+        if step.stage == "read":
+            if isinstance(exc, AuthenticationError):
+                self._stop("session", view, "not_attempted", str(exc))
+            elif isinstance(exc, BigQueryError):
+                self._stop("failed", view, "not_attempted", str(exc))
+            else:
+                raise exc
+            return
+        if (ended := _job_error(step.job)) is not None:
+            reason, cost = ended
+            self._stop("cost" if cost else "failed", view, "failed", reason)
+            self.results[view.name] = replace(self.results[view.name], job_id=step.job_id)
+            return
         where = f"table '{view.name}' in {self.target.place}"
-        failure = write_failure(exc, where, creating=creating, kind="table")
-        if failure.kind == "session":
+        failure = write_failure(exc, where, creating=step.stage == "create", kind="table")
+        if failure.kind == "uncertain":
+            self._uncertain(view, failure.reason, step)
+        elif failure.kind == "session":
             self._stop("session", view, "not_attempted", failure.reason)
+        elif failure.kind == "failed" and _over_limit(exc):
+            self._stop("cost", view, "failed", _COST_REASON)
         else:
             self._stop(failure.kind, view, failure.kind, failure.reason)
+
+    def _uncertain(self, view: TableMaterialize, reason: str, step: _Step) -> None:
+        """Un esito incerto: si rilegge il job una volta, mai la scrittura."""
+        found: JobFound = "unknown"
+        if step.stage == "job" and step.job_id is not None:
+            found = _read_job(self.client, step.job_id)
+        else:
+            reason = f"{reason}; it is not known whether the table was written"
+        self.stopped = "uncertain"
+        self.results[view.name] = replace(
+            view, outcome="uncertain", reason=reason, found=found, job_id=step.job_id
+        )
 
     def report(self) -> MaterializeReport:
         return MaterializeReport(self.tables(), self.stopped, self.plan.warnings)
