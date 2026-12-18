@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Literal
+from zoneinfo import ZoneInfo
 
 import structlog
 
@@ -210,6 +211,61 @@ def _table_problem(found: _views.Object | None, table: Any) -> str | None:
     return None
 
 
+_DAY_MS = 24 * 60 * 60 * 1000
+
+
+def _mode_problem(declaration: TableDeclaration, table: Any) -> str | None:
+    """Perché una tabella gestita non va più bene per la dichiarazione: modo o colonna data."""
+    parts = _tables.marker_parts((table.labels or {}).get(_views.MARKER_LABEL))
+    if parts is not None and parts.mode != declaration.mode:
+        return (
+            f'the table was created with mode "{parts.mode}": a different mode needs a new '
+            "table, and pynteracta-dtm never deletes one; change it by hand"
+        )
+    day = declaration.day_column
+    if day is None:
+        return None
+    partitioned = getattr(table.time_partitioning, "field", None)
+    if partitioned is None or partitioned.lower() != day.lower():
+        return (
+            f"the table is not partitioned on the date column '{day}': a different date column "
+            "needs a new table, and pynteracta-dtm never deletes one; change it by hand"
+        )
+    return None
+
+
+def _changes(declaration: TableDeclaration, table: Any) -> tuple[str, ...]:
+    """Che cosa della dichiarazione cambia rispetto alla tabella gestita."""
+    parts = _tables.marker_parts((table.labels or {}).get(_views.MARKER_LABEL))
+    wanted = _tables.marker_of(declaration)
+    retention = getattr(table.time_partitioning, "expiration_ms", None)
+    days = declaration.retention_days
+    changed = {
+        "source": parts is not None and parts.source != wanted.source,
+        "timezone": parts is not None and parts.zone != wanted.zone,
+        "description": not same_text(table.description, declaration.description),
+        "retention_days": (retention or None) != (days * _DAY_MS if days else None),
+    }
+    return tuple(key for key, holds in changed.items() if holds)
+
+
+def _columns(
+    declaration: TableDeclaration, table: Any, schema: list[Any]
+) -> tuple[ColumnChanges | None, str | None]:
+    """Le colonne che cambiano rispetto alla tabella, e il rifiuto se lo storico non le regge."""
+    changes = _views.column_changes(table.schema or (), schema)
+    if changes is None:
+        return None, None
+    columns = ColumnChanges(*changes)
+    text = _views.column_text(changes)
+    if declaration.mode == "history" and (columns.removed or columns.retyped):
+        return columns, (
+            f"the columns of the source view do not fit the history ({text}): only new columns "
+            "can be added to it; change the view or the table by hand"
+        )
+    return columns, None
+
+
 class _Planner:
     """Il piano di una tabella dopo l'altra, con il client e gli oggetti del dataset."""
 
@@ -235,9 +291,23 @@ class _Planner:
         if found is not None and found.kind == "TABLE":
             table = _tables.read_table(self.client, self.target, found.raw_name)
         refusal = refusal or _table_problem(found, table)
+        schema = _tables.copy_schema(declaration, dry.schema)
+        columns, changes = None, ()
+        if table is not None and refusal is None:
+            refusal = _mode_problem(declaration, table)
+            changes = _changes(declaration, table)
+            if refusal is None and tried.reason is None:
+                columns, refusal = _columns(declaration, table, schema)
+        if columns is not None and refusal is None:
+            text = _views.column_text((columns.removed, columns.added, columns.retyped))
+            warnings.append(f"the columns change from the existing table: {text}")
+        zone = declaration.zone
         common = {
             "estimated_bytes": dry.estimated_bytes,
             "limit": tried.limit,
+            "columns": columns,
+            "changes": changes,
+            "day": None if zone is None else self.now.astimezone(ZoneInfo(zone)).date(),
         }
         if tried.reason is not None:
             if refusal:
@@ -256,7 +326,7 @@ class _Planner:
         action = "create" if table is None else "update"
         self.contents[declaration.name] = _Content(
             declaration,
-            tuple(_tables.copy_schema(declaration, dry.schema)),
+            tuple(schema),
             _tables.source_raw_name(self.objects, declaration.source),
             source_marker,
             table,

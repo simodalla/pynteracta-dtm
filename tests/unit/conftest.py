@@ -14,6 +14,7 @@ import sys
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -305,6 +306,23 @@ def tables_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQu
 
     monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
     return client
+
+
+@dataclass
+class Clock:
+    """L'istante che la materializzazione vede come adesso (spec 08)."""
+
+    now: datetime
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    """Un orologio fermo al 18 dicembre 2026 alle 10 UTC, che i test possono spostare."""
+    from pynteracta_dtm import materialize  # noqa: PLC0415
+
+    found = Clock(datetime(2026, 12, 18, 10, tzinfo=UTC))
+    monkeypatch.setattr(materialize, "_now", lambda: found.now)
+    return found
 
 
 @dataclass

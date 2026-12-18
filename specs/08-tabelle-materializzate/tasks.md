@@ -93,7 +93,7 @@ Nota sui controlli:
   2. Aggiungere a `_tables.py` il contrassegno delle tabelle (`table_marker`, `marker_parts`).
   3. Scrivere in `materialize.py` `TableMaterialize`, `MaterializePlan` e `plan_tables`, con azioni, rifiuti e il log `tables.planned`.
 
-### [ ] T07 – Piano: modo, colonne, metadati e giorno
+### [x] T07 – Piano: modo, colonne, metadati e giorno
 
 - Criteri: 08-C05 (piano), 08-C09, 08-C11 (piano), 08-C03 (giorno)
 - Dipende da: T06
