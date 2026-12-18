@@ -469,16 +469,22 @@ def _marked(labels: Mapping[str, str] | None, declaration: TableDeclaration) -> 
     return {**(labels or {}), _views.MARKER_LABEL: _tables.table_marker(declaration)}
 
 
-def _partitioning(declaration: TableDeclaration) -> TimePartitioning | None:
+def _partitioning(
+    declaration: TableDeclaration, *, updating: bool = False
+) -> TimePartitioning | None:
+    """La partizione per giorno dello storico, con la scadenza dichiarata.
+
+    In un aggiornamento la scadenza tolta si invia nulla: senza la chiave BigQuery terrebbe
+    quella di prima.
+    """
     column = declaration.day_column
     if column is None:
         return None
+    partitioning = TimePartitioning(type_=TimePartitioningType.DAY, field=column)
     days = declaration.retention_days
-    return TimePartitioning(
-        type_=TimePartitioningType.DAY,
-        field=column,
-        expiration_ms=days * _DAY_MS if days else None,
-    )
+    if days or updating:
+        partitioning.expiration_ms = days * _DAY_MS if days else None
+    return partitioning
 
 
 def _create(client: Any, target: _tables.TableTarget, content: _Content) -> None:
@@ -520,7 +526,7 @@ def _update(client: Any, content: _Content, fields: list[str]) -> None:
     table.description = declaration.description
     table.labels = _marked(table.labels, declaration)
     if "time_partitioning" in fields:
-        table.time_partitioning = _partitioning(declaration)
+        table.time_partitioning = _partitioning(declaration, updating=True)
     client.update_table(table, fields, retry=None, timeout=WRITE_TIMEOUT)
 
 

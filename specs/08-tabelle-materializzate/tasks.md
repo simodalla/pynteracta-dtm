@@ -120,7 +120,7 @@ Nota sui controlli:
   2. Aggiungere `MaterializePlanError`, `MaterializeStoppedError` e `UncertainMaterializeError`.
   3. Scrivere in `materialize.py` le funzioni private di creazione, aggiornamento dei metadati e job, il controllo di tabella e vista d'origine prima del job, `MaterializeReport` e `materialize_tables`, con il log `tables.write` e `tables.materialized`.
 
-### [ ] T09 – Scrittura nel modo `history` e conservazione
+### [x] T09 – Scrittura nel modo `history` e conservazione
 
 - Criteri: 08-C03, 08-C04, 08-C05 (scrittura), 08-C06
 - Dipende da: T08
