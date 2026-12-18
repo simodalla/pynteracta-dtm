@@ -153,7 +153,7 @@ Nota sui controlli:
   2. Scrivere `to_json` in `tables.py` e in `materialize.py`.
   3. Completare docstring e `__all__`.
 
-### [ ] T12 – Comando `tables check`
+### [x] T12 – Comando `tables check`
 
 - Criteri: 08-C07 (CLI), 08-C11 (CLI di `check`), 08-C21 (`check`)
 - Dipende da: T02, T11

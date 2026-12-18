@@ -35,6 +35,7 @@ from pynteracta_dtm.exceptions import (
     ExportFormatError,
     PreviewError,
     QueryRejectedError,
+    UnknownTableError,
     UnknownViewError,
 )
 
@@ -45,10 +46,10 @@ EXIT_CONFIG = 3
 EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
 EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
 EXIT_COST = 6  # query rifiutata per costo: stima o job oltre il tetto ai byte
-EXIT_INVALID_VIEWS = 7  # `views check` e `views deploy`: almeno una vista non è valida
+EXIT_INVALID_VIEWS = 7  # `views` e `tables`: almeno una vista o tabella non è valida
 EXIT_DIFFERENCES = 8  # `views diff --exit-code`: almeno una vista non è uguale
-EXIT_REFUSED = 9  # `views deploy`: pubblicazione rifiutata per proteggere ciò che è pubblicato
-EXIT_UNCERTAIN = 10  # `views deploy`: non si sa se una scrittura è avvenuta
+EXIT_REFUSED = 9  # `views deploy`, `tables materialize`: rifiutata per proteggere ciò che c'è
+EXIT_UNCERTAIN = 10  # `views deploy`, `tables materialize`: non si sa se una scrittura è avvenuta
 
 
 class LogLevel(StrEnum):
@@ -182,6 +183,19 @@ def view_errors(state: CliState, *, action: str = "write") -> Generator[None]:
     except OSError as exc:
         name = exc.filename or "the content repository"
         raise fail(f"cannot {action} '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
+
+
+@contextmanager
+def table_errors(state: CliState) -> Generator[None]:
+    """Come :func:`auth_errors`, più i nomi senza dichiarazione (2) e gli errori sui file (1)."""
+    try:
+        with auth_errors(state):
+            yield
+    except UnknownTableError as exc:
+        raise fail(str(exc), EXIT_USAGE) from None
+    except OSError as exc:
+        name = exc.filename or "the content repository"
+        raise fail(f"cannot read '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
 def print_json(data: Any) -> None:
