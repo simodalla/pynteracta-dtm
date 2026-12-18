@@ -52,7 +52,7 @@ Nota sui controlli:
   2. Estendere `FakeObject` (partizione, righe per partizione) e `FakeBigQueryClient` in `tests/unit/bigquery_fakes.py`.
   3. Aggiungere a `tests/unit/conftest.py` la fixture `tables_bigquery`, `ContentRepo.write_table` e l'orologio simulato.
 
-### [ ] T04 – Dichiarazioni e controllo locale
+### [x] T04 – Dichiarazioni e controllo locale
 
 - Criteri: 08-C07 (casi locali)
 - Dipende da: nessuno

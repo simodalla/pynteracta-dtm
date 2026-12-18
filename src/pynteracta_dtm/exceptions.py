@@ -189,3 +189,37 @@ class UncertainWriteError(DeployStoppedError):
     Non si ritenta da sola: prima di rilanciare conviene guardare la vista, che nel resoconto ha
     l'esito ``uncertain`` e ciò che ha dato la rilettura. La CLI la traduce nel codice di uscita 10.
     """
+
+
+class DeclarationError(DtmError, ValueError):
+    """Un file di ``tables/`` non è una dichiarazione di tabella valida.
+
+    Il nome non può essere quello di una tabella, il testo non è UTF-8 o TOML, manca una chiave o
+    un valore ha la forma sbagliata. Il controllo delle tabelle la riporta come esito, non come
+    errore.
+
+    Attributes:
+        name: il nome del file senza estensione.
+        reason: il motivo, senza il contenuto del file.
+    """
+
+    def __init__(self, name: str, reason: str) -> None:
+        super().__init__(f"'{name}' is not a valid table declaration: {reason}")
+        self.name = name
+        self.reason = reason
+
+
+class UnknownTableError(DtmError, ValueError):
+    """Un nome dato non corrisponde a una dichiarazione di ``tables/``.
+
+    Riconosciuto prima di ogni richiesta di rete. È un errore d'uso: la CLI lo traduce nel codice
+    di uscita 2.
+
+    Attributes:
+        names: i nomi non trovati.
+    """
+
+    def __init__(self, names: Iterable[str]) -> None:
+        self.names = tuple(names)
+        listed = ", ".join(repr(name) for name in self.names)
+        super().__init__(f"no table declaration named {listed}")
