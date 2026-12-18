@@ -288,6 +288,25 @@ def deploy_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQu
     return client
 
 
+@pytest.fixture
+def tables_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto della materializzazione (spec 08): scrive solo tabelle.
+
+    Il dataset personalizzato esiste ed è vuoto.
+    """
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(table_writes=True)
+    client.datasets[bigquery_fakes.CUSTOM_DATASET] = {}
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
 @dataclass
 class ContentRepo:
     """Un repository dei contenuti temporaneo, con il profilo che lo indica (spec 06)."""
@@ -306,6 +325,17 @@ class ContentRepo:
         """Scrive ``views/<name>.sql`` con ``text``, byte per byte."""
         self.views.mkdir(exist_ok=True)
         path = self.views / f"{name}.sql"
+        path.write_bytes(text.encode())
+        return path
+
+    @property
+    def tables(self) -> Path:
+        return self.path / "tables"
+
+    def write_table(self, name: str, text: str) -> Path:
+        """Scrive ``tables/<name>.toml`` con ``text``, byte per byte."""
+        self.tables.mkdir(exist_ok=True)
+        path = self.tables / f"{name}.toml"
         path.write_bytes(text.encode())
         return path
 

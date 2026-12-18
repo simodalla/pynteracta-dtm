@@ -34,7 +34,7 @@ Nota sui controlli:
   1. Spostare `_interactive` e la domanda di conferma da `cli/views.py` a `cli/_common.py` come `interactive()` e `confirm(question)`.
   2. Far usare a `cli/views.py` le funzioni spostate e aggiornare `conftest.run`.
 
-### [ ] T03 – Client BigQuery finto che scrive tabelle
+### [x] T03 – Client BigQuery finto che scrive tabelle
 
 - Criteri: preparazione di 08-C17 e 08-C24
 - Dipende da: nessuno
