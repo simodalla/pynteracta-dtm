@@ -1,0 +1,341 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Materializzazione delle tabelle dichiarate nel dataset personalizzato (spec 08).
+
+:func:`plan_tables` confronta le dichiarazioni di ``tables/`` con ciò che c'è nel dataset
+personalizzato e dice che cosa accadrebbe, con sole letture e prove a secco. Chi chiama decide se
+eseguirlo.
+
+Ogni tabella copia una vista del repository dei contenuti, pubblicata uguale al suo file. Lo
+strumento scrive solo sulle tabelle che ha creato, riconosciute da un'etichetta propria, e non le
+elimina mai.
+
+Tabelle non valide e rifiuti sono esiti del piano, non errori. Nessuna funzione chiede conferme,
+scrive sullo standard output o legge lo standard input. I log riportano nomi delle tabelle,
+conteggi, byte, identificativi dei job ed esiti: mai il testo SQL, le descrizioni, i nomi delle
+colonne, i valori delle righe o i motivi di BigQuery.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from typing import TYPE_CHECKING, Any, Literal
+
+import structlog
+
+from pynteracta_dtm import _tables, _views, auth
+from pynteracta_dtm._tables import TableDeclaration, TableMode
+from pynteracta_dtm._views import ColumnChanges
+from pynteracta_dtm.content import read_view_file, same_text
+from pynteracta_dtm.tables import selected
+
+if TYPE_CHECKING:
+    from pynteracta_dtm.config import ResolvedProfile
+
+__all__ = [
+    "ColumnChanges",
+    "MaterializeAction",
+    "MaterializeOutcome",
+    "MaterializePlan",
+    "TableMaterialize",
+    "plan_tables",
+]
+
+type MaterializeAction = Literal["create", "update", "invalid", "refused", "over_limit"]
+"""Che cosa prevede il piano per una tabella."""
+
+type MaterializeOutcome = Literal[
+    "created",
+    "updated",
+    "invalid",
+    "refused",
+    "over_limit",
+    "failed",
+    "uncertain",
+    "not_attempted",
+]
+"""Come è andata la materializzazione di una tabella."""
+
+type JobFound = Literal["succeeded", "failed", "running", "unknown"]
+"""Che cosa dà la rilettura di un job dopo una scrittura dall'esito incerto."""
+
+_WRITES = frozenset({"create", "update"})
+
+_log = structlog.get_logger("pynteracta_dtm.materialize")
+
+
+@dataclass(frozen=True, slots=True)
+class TableMaterialize:
+    """Che cosa accadrà, o è accaduto, a una tabella.
+
+    Attributes:
+        name: il nome della tabella.
+        source: la vista d'origine.
+        mode: ``replace`` o ``history``.
+        action: ``create``, ``update``, ``invalid`` (la dichiarazione non passa il controllo),
+            ``refused`` (la scrittura toccherebbe qualcosa da proteggere) o ``over_limit`` (la
+            stima supera il tetto ai byte).
+        outcome: come è andata; ``None`` in un piano, perché nulla è stato scritto.
+        reason: perché non è valida, è rifiutata, è oltre il tetto o non è stata scritta.
+        day: nello storico, il giorno che si scrive.
+        estimated_bytes: i byte che la copia leggerebbe, dalla prova a secco.
+        limit: il tetto ai byte della tabella, il minore tra profilo e dichiarazione.
+        columns: le colonne che cambiano rispetto alla tabella esistente.
+        changes: che cosa cambia della dichiarazione rispetto alla tabella esistente, fra
+            ``source``, ``timezone``, ``description`` e ``retention_days``.
+        found: dopo una scrittura dall'esito incerto, che cosa dà la rilettura del job.
+        rows: le righe scritte.
+        bytes_billed: i byte fatturati dal job.
+        job_id: l'identificativo del job di copia.
+        warnings: che cosa conviene sapere prima di scrivere.
+    """
+
+    name: str
+    source: str | None
+    mode: TableMode | None
+    action: MaterializeAction
+    outcome: MaterializeOutcome | None = None
+    reason: str | None = None
+    day: date | None = None
+    estimated_bytes: int | None = None
+    limit: int | None = None
+    columns: ColumnChanges | None = None
+    changes: tuple[str, ...] = ()
+    found: JobFound | None = None
+    rows: int | None = None
+    bytes_billed: int | None = None
+    job_id: str | None = None
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Content:
+    """Ciò che serve per scrivere una tabella, letto per fare il piano."""
+
+    declaration: TableDeclaration
+    schema: tuple[Any, ...]
+    source_raw_name: str
+    source_marker: str | None
+    table: Any = None
+
+
+@dataclass(frozen=True, slots=True)
+class MaterializePlan:
+    """Che cosa accadrebbe materializzando le tabelle dichiarate, deciso prima di ogni scrittura.
+
+    Attributes:
+        project: il progetto del profilo.
+        dataset: il dataset personalizzato.
+        tables: le tabelle considerate, in ordine di nome.
+        warnings: gli avvisi che non riguardano una sola tabella.
+    """
+
+    project: str
+    dataset: str
+    tables: tuple[TableMaterialize, ...]
+    warnings: tuple[str, ...] = ()
+    _contents: Mapping[str, _Content] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def executable(self) -> bool:
+        """Se nessuna tabella è non valida, rifiutata od oltre il tetto."""
+        return all(table.action in _WRITES for table in self.tables)
+
+    @property
+    def empty(self) -> bool:
+        """Se non c'è nessuna tabella dichiarata."""
+        return not self.tables
+
+
+def _now() -> datetime:
+    """L'istante del piano; i test lo sostituiscono."""
+    return datetime.now(UTC)
+
+
+# --- Piano -----------------------------------------------------------------------------------
+
+
+_SOURCE_HINT = "compare it with 'views diff' and publish it with 'views deploy'"
+
+
+def _source_state(published: _views.Published, file: Any) -> str | None:
+    """Che cosa non va nella vista d'origine pubblicata, rispetto al suo file."""
+    if published.legacy:
+        return "is written in legacy SQL"
+    same = same_text(file.sql, published.sql) and same_text(file.description, published.description)
+    if not same:
+        return "is published different from its file"
+    state = _views.marker_state(published)
+    if state == "unmarked":
+        return "was not published by pynteracta-dtm"
+    if state == "edited":
+        return "was changed by hand after it was published"
+    return None
+
+
+def _source_problem(
+    client: Any, target: _tables.TableTarget, source: str, objects: _views.Objects
+) -> tuple[str | None, str | None]:
+    """Perché la vista d'origine non si copia e, se si copia, il suo contrassegno."""
+    found = objects.get(source)
+    if found is None or found.kind != _views.VIEW:
+        problem: str | None = "is not published"
+        published = None
+    else:
+        published = _views.read_published(client, target.views, source, objects)
+        file = read_view_file(_views.view_paths(target.views)[source])
+        problem = _source_state(published, file)
+    if problem is not None or published is None:
+        return f"the source view '{source}' {problem}: {_SOURCE_HINT}", None
+    return None, published.marker
+
+
+def _table_problem(found: _views.Object | None, table: Any) -> str | None:
+    """Perché la tabella con il nome dichiarato non si scrive; ``None`` se è libera o gestita."""
+    if found is None:
+        return None
+    if found.kind != "TABLE":
+        return (
+            f"conflict: an object of type {found.kind} has this name, and pynteracta-dtm "
+            "writes only the tables it created"
+        )
+    marker = (table.labels or {}).get(_views.MARKER_LABEL)
+    if _tables.marker_parts(marker) is None:
+        return (
+            "conflict: a table that pynteracta-dtm did not create has this name, and it is "
+            "never replaced"
+        )
+    return None
+
+
+class _Planner:
+    """Il piano di una tabella dopo l'altra, con il client e gli oggetti del dataset."""
+
+    def __init__(
+        self, client: Any, target: _tables.TableTarget, objects: _views.Objects, now: datetime
+    ) -> None:
+        self.client = client
+        self.target = target
+        self.objects = objects
+        self.now = now
+        self.contents: dict[str, _Content] = {}
+
+    def plan(self, declaration: TableDeclaration) -> TableMaterialize:
+        base = TableMaterialize(declaration.name, declaration.source, declaration.mode, "create")
+        tried = _tables.try_copy(self.client, self.target, declaration, self.objects)
+        warnings = list(tried.warnings)
+        dry = tried.dry_run
+        refusal, source_marker = _source_problem(
+            self.client, self.target, declaration.source, self.objects
+        )
+        found = self.objects.get(declaration.name)
+        table = None
+        if found is not None and found.kind == "TABLE":
+            table = _tables.read_table(self.client, self.target, found.raw_name)
+        refusal = refusal or _table_problem(found, table)
+        common = {
+            "estimated_bytes": dry.estimated_bytes,
+            "limit": tried.limit,
+        }
+        if tried.reason is not None:
+            if refusal:
+                warnings.append(refusal)
+            return _with(base, "invalid", tried.reason, warnings, **common)
+        if refusal:
+            return _with(base, "refused", refusal, warnings, **common)
+        if dry.over_limit:
+            return _with(
+                base,
+                "over_limit",
+                f"the estimate is over the limit of {tried.limit} bytes",
+                warnings,
+                **common,
+            )
+        action = "create" if table is None else "update"
+        self.contents[declaration.name] = _Content(
+            declaration,
+            tuple(_tables.copy_schema(declaration, dry.schema)),
+            _tables.source_raw_name(self.objects, declaration.source),
+            source_marker,
+            table,
+        )
+        return _with(base, action, None, warnings, **common)
+
+
+def _with(
+    base: TableMaterialize,
+    action: MaterializeAction,
+    reason: str | None,
+    warnings: list[str],
+    **values: Any,
+) -> TableMaterialize:
+    return TableMaterialize(
+        base.name,
+        base.source,
+        base.mode,
+        action,
+        reason=reason,
+        warnings=tuple(warnings),
+        **values,
+    )
+
+
+def _log_tables(event: str, dataset: str, tables: Sequence[TableMaterialize], key: str) -> None:
+    counts = Counter(str(getattr(table, key)) for table in tables)
+    _log.info(event, dataset=dataset, count=len(tables), **counts)
+
+
+def plan_tables(
+    resolved: ResolvedProfile, names: Sequence[str] = (), *, now: datetime | None = None
+) -> MaterializePlan:
+    """Il piano della materializzazione delle tabelle dichiarate, senza scrivere nulla.
+
+    Ogni dichiarazione passa dagli stessi controlli di :func:`pynteracta_dtm.tables.check_tables`.
+    Poi il piano guarda la vista d'origine, che deve essere pubblicata uguale al suo file e con il
+    contrassegno dello strumento, e la tabella con il nome dichiarato, che deve mancare o essere
+    stata creata dallo strumento.
+
+    Args:
+        resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
+        names: le tabelle da considerare; nessun nome le considera tutte.
+        now: l'istante da cui si calcola il giorno dello storico; di norma adesso.
+
+    Returns:
+        Il piano, con una voce per tabella in ordine di nome.
+
+    Raises:
+        ConfigurationError: campo mancante o cartella del repository assente.
+        UnknownTableError: un nome non ha una dichiarazione, prima di ogni richiesta di rete.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: errore di BigQuery o della rete diverso dal rifiuto della prova a secco.
+    """
+    target = _tables.table_target(resolved)
+    declarations, unreadable = _tables.load_declarations(selected(target, names))
+    planned = {
+        name: TableMaterialize(name, None, None, "invalid", reason=reason)
+        for name, reason in unreadable.items()
+    }
+    to_plan: list[TableDeclaration] = []
+    for name, declaration in declarations.items():
+        if reason := _tables.local_problem(target, declaration):
+            planned[name] = TableMaterialize(
+                name, declaration.source, declaration.mode, "invalid", reason=reason
+            )
+        else:
+            to_plan.append(declaration)
+    contents: dict[str, _Content] = {}
+    if to_plan:
+        client = auth.bigquery_client(resolved)
+        try:
+            objects = _views.list_objects(client, target.views)
+            planner = _Planner(client, target, objects, now or _now())
+            for declaration in to_plan:
+                planned[declaration.name] = planner.plan(declaration)
+            contents = planner.contents
+        finally:
+            client.close()
+    tables = tuple(planned[name] for name in sorted(planned))
+    _log_tables("tables.planned", target.dataset, tables, "action")
+    return MaterializePlan(target.project, target.dataset, tables, _contents=contents)

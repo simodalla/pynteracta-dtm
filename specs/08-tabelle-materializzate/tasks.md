@@ -83,7 +83,7 @@ Nota sui controlli:
   2. Aggiungere a `_tables.py` la prova a secco della copia.
   3. Scrivere `TableCheck` e `check_tables` in `tables.py`, con il log `tables.checked`.
 
-### [ ] T06 – Piano: origine, conflitti e tutto o niente
+### [x] T06 – Piano: origine, conflitti e tutto o niente
 
 - Criteri: 08-C08, 08-C10, 08-C12
 - Dipende da: T05

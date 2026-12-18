@@ -7,6 +7,7 @@ scrive. Nessuna funzione qui scrive su BigQuery.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import tomllib
 import unicodedata
@@ -361,3 +362,52 @@ def log_outcomes(event: str, target: TableTarget, results: Sequence[Any]) -> Non
         _log.debug(f"{event}.table", table=result.name, outcome=result.outcome)
     counts = Counter(str(result.outcome) for result in results)
     _log.info(event, dataset=target.dataset, count=len(results), **counts)
+
+
+# --- Contrassegno ----------------------------------------------------------------------------
+
+
+_MARKER_VERSION = "t1"
+_HASH_LENGTH = 8
+_NO_ZONE = "0"
+
+
+@dataclass(frozen=True, slots=True)
+class MarkerParts:
+    """Il contenuto del contrassegno di una tabella: modo, impronta di origine e di fuso."""
+
+    mode: TableMode
+    source: str
+    zone: str
+
+
+def _short_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:_HASH_LENGTH]
+
+
+def marker_of(declaration: TableDeclaration) -> MarkerParts:
+    """Il contrassegno che la tabella di una dichiarazione deve portare."""
+    zone = declaration.zone
+    return MarkerParts(
+        declaration.mode,
+        _short_hash(declaration.source),
+        _NO_ZONE if zone is None else _short_hash(zone),
+    )
+
+
+def table_marker(declaration: TableDeclaration) -> str:
+    """Il valore dell'etichetta dello strumento per la tabella di una dichiarazione."""
+    parts = marker_of(declaration)
+    return f"{_MARKER_VERSION}-{parts.mode}-{parts.source}-{parts.zone}"
+
+
+_MARKER = re.compile(r"t1-(replace|history)-([0-9a-f]{8})-([0-9a-f]{8}|0)")
+
+
+def marker_parts(value: str | None) -> MarkerParts | None:
+    """Il contenuto di un contrassegno di tabella; ``None`` se manca o non si riconosce."""
+    match = _MARKER.fullmatch(value or "")
+    if match is None:
+        return None
+    mode: TableMode = "replace" if match[1] == "replace" else "history"
+    return MarkerParts(mode, match[2], match[3])
