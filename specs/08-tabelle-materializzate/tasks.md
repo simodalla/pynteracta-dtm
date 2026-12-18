@@ -245,7 +245,7 @@ Nota sui controlli:
   Se `WRITE_TRUNCATE` non conserva i metadati della tabella, fermarsi: spec e piano vanno corretti prima di T20. Per gli altri esiti, correggere il piano e il codice in un task aggiunto.
 - Esito: _da compilare_
 
-### [ ] T20 – Chiusura: PRD e documenti
+### [x] T20 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T14, T16, T17, T18; se T19 è stato fatto, dal suo esito
