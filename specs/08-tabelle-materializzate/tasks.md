@@ -176,7 +176,7 @@ Nota sui controlli:
   2. Scrivere la presentazione del piano e del resoconto e la domanda.
   3. Scrivere `_materialize_code` e il comando `materialize` con `--dry-run` e `--yes`.
 
-### [ ] T14 – Scritture ammesse, segreti e isolamento
+### [x] T14 – Scritture ammesse, segreti e isolamento
 
 - Criteri: 08-C17, 08-C18, 08-C24
 - Dipende da: T13

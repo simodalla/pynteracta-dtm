@@ -16,6 +16,7 @@ from tables_helpers import (
     REPLACE,
     SOURCE,
     SOURCE_SQL,
+    managed_table,
     program_source,
     publish_source,
 )
@@ -74,18 +75,17 @@ def _without(repo, field):
 def test_a_yes_writes_after_one_question(repo, tables_bigquery):
     repo.write_table("example_a", REPLACE)
     repo.write_table("example_b", REPLACE)
-    tables_bigquery.add(CUSTOM_DATASET, "example_b", FakeObject("TABLE"))
-    repo.write_table("example_b", REPLACE)
-    tables_bigquery.datasets[CUSTOM_DATASET].pop("example_b")
+    managed_table(tables_bigquery, "example_b", REPLACE)
 
     result = repo.run(*RUN, terminal=True, answer="y\n")
 
     assert result.exit_code == EXIT_SUCCESS, result.stderr
-    assert result.stderr.count("Materialize 2 tables in dataset 'example_custom' (2 new)?") == 1
+    question = "Materialize 2 tables in dataset 'example_custom' (1 new, 1 updated)?"
+    assert result.stderr.count(question) == 1
     assert len(jobs(tables_bigquery)) == 2  # noqa: PLR2004
     rows = [row for row in table_rows(result.stdout) if row[0]]
-    assert [rows[0][0], rows[0][1], rows[0][4]] == ["1", "example_a", "create"]
-    assert any(row[2] == "created" for row in rows)
+    assert [row[4] for row in rows[:2]] == ["create", "update"]
+    assert [row[2] for row in rows[-2:]] == ["created", "updated"]
 
 
 @pytest.mark.criterio("08-C13")

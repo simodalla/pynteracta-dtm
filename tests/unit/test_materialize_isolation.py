@@ -7,6 +7,10 @@ strumento può fare.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
+import google_fakes as gf
 import pytest
 from bigquery_fakes import (
     CUSTOM_DATASET,
@@ -28,6 +32,20 @@ from google.cloud.bigquery import (
     TableReference,
     TimePartitioning,
 )
+from tables_helpers import (
+    HISTORY,
+    REPLACE,
+    SOURCE_SQL,
+    managed_table,
+    program_source,
+    publish_source,
+)
+from tables_helpers import SOURCE as SOURCE_NAME
+
+from pynteracta_dtm import _session_store
+from pynteracta_dtm.cli._common import EXIT_BIGQUERY
+
+ROOT = Path(__file__).resolve().parents[2]
 
 DATASET = DatasetReference(PROJECT, CUSTOM_DATASET)
 SOURCE = "SELECT * FROM `example-project`.`example_custom`.`example_source`"
@@ -182,3 +200,151 @@ def test_fake_records_the_retries_of_the_copy(source):
     sent, waited = [c for c in source.calls if c.method in {"query", "result"}]
     assert (sent.job_id, sent.retry, sent.job_retry) == ("example-job", None, None)
     assert (waited.retry, waited.job_retry) == (None, None)
+
+
+# --- Scritture del comando -------------------------------------------------------------------
+
+
+COPY = "SELECT * FROM `example-project`.`example_custom`.`example_source`"
+DAY_COPY = (
+    "SELECT DATE '2026-12-18' AS `snapshot_date`, * "
+    "FROM `example-project`.`example_custom`.`example_source`"
+)
+DECLARED = {"example_new", "example_replace", "example_history"}
+SCENARIOS = {
+    "ok": None,
+    "failed": JobPlan(failure=api_exceptions.BadRequest("x", errors=[{"reason": "invalid"}])),
+    "uncertain": JobPlan(wait_error=ConnectionError("down"), applied=True),
+    "interrupted": JobPlan(wait_error=KeyboardInterrupt()),
+}
+
+
+@pytest.fixture
+def scene(content_repo, tables_bigquery, clock):
+    """Tabelle dichiarate da creare e da aggiornare, più oggetti che nessuno deve toccare."""
+    content_repo.write(SOURCE_NAME, SOURCE_SQL)
+    publish_source(tables_bigquery)
+    program_source(tables_bigquery)
+    content_repo.write_table("example_new", REPLACE)
+    content_repo.write_table("example_replace", REPLACE + 'description = "Example"\n')
+    content_repo.write_table("example_history", HISTORY + "retention_days = 7\n")
+    managed_table(tables_bigquery, "example_replace", REPLACE)
+    managed_table(tables_bigquery, "example_history", HISTORY)
+    # Una tabella dello strumento la cui dichiarazione è stata tolta: resta e non si tocca.
+    managed_table(tables_bigquery, "example_undeclared", REPLACE, rows=[{"example_id": 9}])
+    tables_bigquery.add(CUSTOM_DATASET, "example_other", FakeObject("TABLE"))
+    tables_bigquery.add(READ_DATASET, "example_read_t", FakeObject("TABLE"))
+    return content_repo
+
+
+def assert_only_allowed_writes(client, before):
+    assert client.forbidden == []
+    assert {w.name for w in client.writes} <= DECLARED
+    assert {w.method for w in client.writes} <= {"create_table", "update_table"}
+    for write in client.writes:
+        assert write.retry is None
+        allowed = {"tableReference", "schema", "timePartitioning", "description", "labels"}
+        assert set(write.resource) <= allowed | {"etag", "type", "numRows"}
+        assert "view" not in write.resource
+    assert set(client.methods()) <= {
+        "list_tables",
+        "get_table",
+        "dry_run",
+        "create_table",
+        "update_table",
+        "query",
+        "result",
+        "get_job",
+        "close",
+    }
+    for call in (c for c in client.calls if c.method == "query"):
+        destination = call.config.destination
+        assert destination.dataset_id == CUSTOM_DATASET
+        assert destination.table_id.split("$")[0] in DECLARED
+        assert call.config.maximum_bytes_billed is not None
+        assert call.target in {COPY, DAY_COPY}
+        assert (call.retry, call.job_retry) == (None, None)
+    for call in (c for c in client.calls if c.method == "dry_run"):
+        assert call.config.maximum_bytes_billed is not None
+    assert client.datasets[CUSTOM_DATASET]["example_undeclared"].rows == [{"example_id": 9}]
+    assert client.datasets[READ_DATASET] == before
+
+
+@pytest.mark.criterio("08-C17")
+@pytest.mark.parametrize("plan", SCENARIOS.values(), ids=SCENARIOS)
+@pytest.mark.parametrize("output", ["table", "json"])
+def test_only_declared_tables_are_written(scene, tables_bigquery, plan, output):
+    if plan is not None:
+        tables_bigquery.job_plans["example_new"] = plan
+    before = dict(tables_bigquery.datasets[READ_DATASET])
+
+    result = scene.run("tables", "materialize", "--yes", output=output)
+
+    assert result.exit_code in {0, 1, 5, 10}, result.stderr
+    assert_only_allowed_writes(tables_bigquery, before)
+    if plan is None:
+        assert {w.name for w in tables_bigquery.writes} == DECLARED
+
+
+@pytest.mark.criterio("08-C17")
+def test_a_refused_plan_writes_nothing(scene, tables_bigquery):
+    scene.write_table("example_other", REPLACE)
+
+    result = scene.run("tables", "materialize", "--yes")
+
+    assert result.exit_code == 9  # noqa: PLR2004
+    assert tables_bigquery.writes == []
+    assert not [c for c in tables_bigquery.calls if c.method == "query"]
+
+
+@pytest.mark.criterio("08-C17")
+@pytest.mark.parametrize("command", [["check"], ["materialize", "--dry-run"]], ids=" ".join)
+def test_check_and_dry_run_write_nothing(scene, tables_bigquery, command):
+    result = scene.run("tables", *command)
+
+    assert result.exit_code == 0, result.stderr
+    assert (tables_bigquery.writes, tables_bigquery.forbidden) == ([], [])
+    assert set(tables_bigquery.methods()) <= {"list_tables", "get_table", "dry_run", "close"}
+
+
+# --- Rete e valori finti ---------------------------------------------------------------------
+
+
+@pytest.mark.criterio("08-C24")
+@pytest.mark.usefixtures("memory_keychain", "google")
+def test_the_command_without_the_fake_is_stopped_by_the_network_guard(content_repo):
+    content_repo.write(SOURCE_NAME, SOURCE_SQL)
+    content_repo.write_table("example_t", REPLACE)
+    _session_store.open_store(content_repo.profile()).save(
+        _session_store.StoredSession(refresh_token=gf.REFRESH_TOKEN, email=gf.EMAIL, login_at="t"),
+        gf.CLIENT_ID,
+        gf.CLIENT_SECRET,
+    )
+
+    result = content_repo.run("tables", "materialize", "--yes")
+
+    assert result.exit_code == EXIT_BIGQUERY, result.stderr
+    assert "NetworkAccessBlocked" in result.stderr
+
+
+QUOTED_PROJECT = re.compile(r"`([a-z][a-z0-9-]{4,28}[a-z0-9])`?\.`?\w")
+DOMAIN = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
+PLACE = re.compile(r"\b(?:FROM|JOIN)\s+`?(?:[\w-]+\.)?(\w+)\.\w+")
+SPEC_FILES = [
+    *sorted((ROOT / "tests" / "unit").glob("test_materialize_*.py")),
+    *sorted((ROOT / "tests" / "unit").glob("test_tables_*.py")),
+    ROOT / "tests" / "unit" / "tables_helpers.py",
+    ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
+]
+
+
+@pytest.mark.criterio("08-C24")
+@pytest.mark.parametrize("path", SPEC_FILES, ids=lambda p: str(p.relative_to(ROOT)))
+def test_spec_files_use_only_fake_values(path):
+    text = path.read_text(encoding="utf-8")
+
+    placeholders = {"dataset", "project"}
+    quoted = set(QUOTED_PROJECT.findall(text)) - placeholders
+    assert quoted <= {"example-project", "other-project"}
+    assert set(DOMAIN.findall(text)) <= {"example.com"}
+    assert set(PLACE.findall(text)) <= {"example_read", "example_custom"}
