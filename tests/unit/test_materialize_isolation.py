@@ -253,6 +253,7 @@ def assert_only_allowed_writes(client, before):
     assert set(client.methods()) <= {
         "list_tables",
         "get_table",
+        "get_dataset",
         "dry_run",
         "create_table",
         "update_table",
@@ -308,7 +309,13 @@ def test_check_and_dry_run_write_nothing(scene, tables_bigquery, command):
 
     assert result.exit_code == 0, result.stderr
     assert (tables_bigquery.writes, tables_bigquery.forbidden) == ([], [])
-    assert set(tables_bigquery.methods()) <= {"list_tables", "get_table", "dry_run", "close"}
+    assert set(tables_bigquery.methods()) <= {
+        "list_tables",
+        "get_table",
+        "get_dataset",
+        "dry_run",
+        "close",
+    }
 
 
 # --- Rete e valori finti ---------------------------------------------------------------------

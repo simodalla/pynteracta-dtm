@@ -165,3 +165,29 @@ def test_the_retention_is_set_changed_and_removed(repo, tables_bigquery):
     assert table(tables_bigquery).time_partitioning.get("expirationMs") is None
     assert table(tables_bigquery).time_partitioning["field"] == "snapshot_date"
     assert not [c for c in tables_bigquery.calls if "delete" in c.method]
+
+
+@pytest.mark.criterio("08-C06")
+def test_the_default_partition_expiration_of_the_dataset_is_kept(repo, tables_bigquery):
+    tables_bigquery.partition_defaults[CUSTOM_DATASET] = RETENTION * DAY_MS
+    repo.write_table("example_h", HISTORY)
+
+    run(repo)
+
+    assert table(tables_bigquery).time_partitioning["expirationMs"] == str(RETENTION * DAY_MS)
+    plan = materialize.plan_tables(repo.profile())
+    assert plan.tables[0].changes == ()
+    materialize.materialize_tables(repo.profile(), plan)
+    assert writes(tables_bigquery, "update_table") == []
+
+    repo.write_table("example_h", HISTORY + f"retention_days = {LONGER}\n")
+    run(repo)
+    assert table(tables_bigquery).time_partitioning["expirationMs"] == str(LONGER * DAY_MS)
+
+    repo.write_table("example_h", HISTORY)
+    plan = materialize.plan_tables(repo.profile())
+    assert plan.tables[0].changes == ("retention_days",)
+    materialize.materialize_tables(repo.profile(), plan)
+    removed = writes(tables_bigquery, "update_table")[-1].resource["timePartitioning"]
+    assert removed["expirationMs"] == str(RETENTION * DAY_MS)
+    assert [c.method for c in tables_bigquery.calls].count("get_dataset") >= 1

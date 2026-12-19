@@ -61,8 +61,11 @@ With `retention_days`, BigQuery deletes the days older than that; changing the v
 expiration of the partitions, and removing it keeps every day from then on. Without it every day is
 kept.
 
-If the custom dataset has a **default expiration** for its tables or partitions, BigQuery applies
-it to the tables the tool creates, whatever the declaration says. Ask whoever manages the dataset.
+If the custom dataset has a **default expiration** for its partitions, BigQuery applies it to
+history tables without `retention_days`, and the tool keeps it: removing `retention_days` goes back
+to that default instead of keeping every day. A default expiration of the dataset for its tables
+applies to the tables the tool creates, whatever the declaration says. Ask whoever manages the
+dataset.
 
 ## Check the declarations
 

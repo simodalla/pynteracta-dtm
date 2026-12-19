@@ -25,7 +25,7 @@ from tables_helpers import (
     publish_source,
 )
 
-from pynteracta_dtm import _views, auth, materialize
+from pynteracta_dtm import _tables, auth, materialize
 from pynteracta_dtm.exceptions import (
     AuthenticationError,
     BigQueryError,
@@ -175,7 +175,7 @@ def test_a_source_that_cannot_be_read_again(monkeypatch, tables_bigquery, repo, 
     def broken(*_, **__):
         raise error
 
-    monkeypatch.setattr(_views, "read_published", broken)
+    monkeypatch.setattr(_tables, "read_table", broken)
     with pytest.raises(MaterializeStoppedError) as raised:
         materialize.materialize_tables(repo.profile(), plan)
 
@@ -276,7 +276,7 @@ def test_uncertain_metadata_write_is_unknown(tables_bigquery, repo, stop, applie
 @pytest.mark.criterio("08-C15")
 def test_interruption_between_tables(monkeypatch, tables_bigquery, repo):
     plan = materialize.plan_tables(repo.profile())
-    original = _views.read_published
+    original = _tables.read_table
     seen = []
 
     def interrupted(*args, **kwargs):
@@ -285,7 +285,7 @@ def test_interruption_between_tables(monkeypatch, tables_bigquery, repo):
             raise KeyboardInterrupt
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(_views, "read_published", interrupted)
+    monkeypatch.setattr(_tables, "read_table", interrupted)
     with pytest.raises(MaterializeStoppedError) as raised:
         materialize.materialize_tables(repo.profile(), plan)
 
@@ -349,6 +349,18 @@ def test_a_source_view_changed_after_the_plan_stops(tables_bigquery, stop):
 
     assert (report.stopped, report.tables[0].outcome) == ("refused", "refused")
     assert f"the source view '{SOURCE}' changed after the plan" in report.tables[0].reason
+    assert tables_bigquery.writes == []
+
+
+@pytest.mark.criterio("08-C16")
+def test_a_source_view_deleted_after_the_plan_stops(tables_bigquery, stop):
+    def edit():
+        tables_bigquery.datasets[CUSTOM_DATASET].pop(SOURCE)
+
+    report = stop(edit).report
+
+    assert (report.stopped, report.tables[0].outcome) == ("refused", "refused")
+    assert f"the source view '{SOURCE}' was deleted after the plan" in report.tables[0].reason
     assert tables_bigquery.writes == []
 
 

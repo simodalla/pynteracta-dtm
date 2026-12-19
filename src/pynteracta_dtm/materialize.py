@@ -44,6 +44,7 @@ from pynteracta_dtm._bigquery import (
     READ_RETRY,
     READ_TIMEOUT,
     WRITE_TIMEOUT,
+    bigquery_errors,
     write_failure,
 )
 from pynteracta_dtm._tables import TableDeclaration, TableMode
@@ -150,6 +151,7 @@ class _Content:
     source_raw_name: str
     source_marker: str | None
     table: Any = None
+    default_expiration: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,17 +266,31 @@ def _mode_problem(declaration: TableDeclaration, table: Any) -> str | None:
     return None
 
 
-def _changes(declaration: TableDeclaration, table: Any) -> tuple[str, ...]:
-    """Che cosa della dichiarazione cambia rispetto alla tabella gestita."""
+def _expiration(declaration: TableDeclaration, default: int | None) -> int | None:
+    """La scadenza delle partizioni voluta: quella dichiarata o, senza, quella del dataset."""
+    days = declaration.retention_days
+    return days * _DAY_MS if days else default
+
+
+def _changes(
+    declaration: TableDeclaration, table: Any, default: int | None = None
+) -> tuple[str, ...]:
+    """Che cosa della dichiarazione cambia rispetto alla tabella gestita.
+
+    ``default`` è la scadenza predefinita delle partizioni del dataset: BigQuery la applica a uno
+    storico senza ``retention_days``, e allora non è un cambiamento.
+    """
     parts = _tables.marker_parts((table.labels or {}).get(_views.MARKER_LABEL))
     wanted = _tables.marker_of(declaration)
     retention = getattr(table.time_partitioning, "expiration_ms", None)
-    days = declaration.retention_days
     changed = {
         "source": parts is not None and parts.source != wanted.source,
         "timezone": parts is not None and parts.zone != wanted.zone,
         "description": not same_text(table.description, declaration.description),
-        "retention_days": (retention or None) != (days * _DAY_MS if days else None),
+        "retention_days": (
+            declaration.mode == "history"
+            and (retention or None) != (_expiration(declaration, default) or None)
+        ),
     }
     return tuple(key for key, holds in changed.items() if holds)
 
@@ -307,6 +323,19 @@ class _Planner:
         self.objects = objects
         self.now = now
         self.contents: dict[str, _Content] = {}
+        self._defaults: list[int | None] = []
+
+    def default_expiration(self) -> int | None:
+        """La scadenza predefinita delle partizioni del dataset, letta una volta sola."""
+        if not self._defaults:
+            target = self.target
+            with bigquery_errors(target.place):
+                dataset = self.client.get_dataset(
+                    target.views.reference, retry=READ_RETRY, timeout=READ_TIMEOUT
+                )
+            default = dataset.default_partition_expiration_ms
+            self._defaults.append(int(default) if default else None)
+        return self._defaults[0]
 
     def plan(self, declaration: TableDeclaration) -> TableMaterialize:
         base = TableMaterialize(declaration.name, declaration.source, declaration.mode, "create")
@@ -322,10 +351,12 @@ class _Planner:
             table = _tables.read_table(self.client, self.target, found.raw_name)
         refusal = refusal or _table_problem(found, table)
         schema = _tables.copy_schema(declaration, dry.schema)
-        columns, changes = None, ()
+        columns, changes, default = None, (), None
         if table is not None and refusal is None:
             refusal = _mode_problem(declaration, table)
-            changes = _changes(declaration, table)
+            if refusal is None and declaration.mode == "history":
+                default = self.default_expiration()
+            changes = _changes(declaration, table, default)
             if refusal is None and tried.reason is None:
                 columns, refusal = _columns(declaration, table, schema)
         if columns is not None and refusal is None:
@@ -360,6 +391,7 @@ class _Planner:
             _tables.source_raw_name(self.objects, declaration.source),
             source_marker,
             table,
+            default,
         )
         return _with(base, action, None, warnings, **common)
 
@@ -474,20 +506,19 @@ def _marked(labels: Mapping[str, str] | None, declaration: TableDeclaration) -> 
 
 
 def _partitioning(
-    declaration: TableDeclaration, *, updating: bool = False
+    declaration: TableDeclaration, *, updating: bool = False, default: int | None = None
 ) -> TimePartitioning | None:
     """La partizione per giorno dello storico, con la scadenza dichiarata.
 
-    In un aggiornamento la scadenza tolta si invia nulla: senza la chiave BigQuery terrebbe
-    quella di prima.
+    In un aggiornamento la scadenza tolta torna quella predefinita del dataset, ``default``, o si
+    invia nulla: senza la chiave BigQuery terrebbe quella di prima.
     """
     column = declaration.day_column
     if column is None:
         return None
     partitioning = TimePartitioning(type_=TimePartitioningType.DAY, field=column)
-    days = declaration.retention_days
-    if days or updating:
-        partitioning.expiration_ms = days * _DAY_MS if days else None
+    if declaration.retention_days or updating:
+        partitioning.expiration_ms = _expiration(declaration, default)
     return partitioning
 
 
@@ -512,7 +543,7 @@ def _metadata_fields(content: _Content) -> list[str]:
     fields: list[str] = []
     if not same_text(table.description, declaration.description):
         fields.append("description")
-    if "retention_days" in _changes(declaration, table):
+    if "retention_days" in _changes(declaration, table, content.default_expiration):
         fields.append("time_partitioning")
     if (table.labels or {}).get(_views.MARKER_LABEL) != _tables.table_marker(declaration):
         fields.append("labels")
@@ -530,7 +561,9 @@ def _update(client: Any, content: _Content, fields: list[str]) -> None:
     table.description = declaration.description
     table.labels = _marked(table.labels, declaration)
     if "time_partitioning" in fields:
-        table.time_partitioning = _partitioning(declaration, updating=True)
+        table.time_partitioning = _partitioning(
+            declaration, updating=True, default=content.default_expiration
+        )
     client.update_table(table, fields, retry=None, timeout=WRITE_TIMEOUT)
 
 
@@ -648,8 +681,12 @@ class _Writer:
     def _source_changed(self, content: _Content) -> str | None:
         """Perché la vista d'origine non è più quella del piano; ``None`` se lo è."""
         source = content.declaration.source
-        objects = {source: _views.Object(content.source_raw_name, _views.VIEW)}
-        found = _views.read_published(self.client, self.target.views, source, objects)
+        table = _tables.read_table(
+            self.client, self.target, content.source_raw_name, missing_ok=True
+        )
+        if table is None:
+            return f"the source view '{source}' was deleted after the plan"
+        found = _views.published_of(table)
         same = found.marker == content.source_marker and _views.marker_state(found) == "managed"
         return None if same else f"the source view '{source}' changed after the plan"
 

@@ -215,13 +215,18 @@ def read_published(client: Any, target: Target, name: str, objects: Objects) -> 
             retry=READ_RETRY,
             timeout=READ_TIMEOUT,
         )
-        return Published(
-            sql=published_sql(str(table.view_query or "")),
-            description=table.description or None,
-            legacy=bool(table.view_use_legacy_sql),
-            marker=(table.labels or {}).get(MARKER_LABEL),
-            table=table,
-        )
+        return published_of(table)
+
+
+def published_of(table: Any) -> Published:
+    """La vista pubblicata di una risorsa letta con ``get_table``."""
+    return Published(
+        sql=published_sql(str(table.view_query or "")),
+        description=table.description or None,
+        legacy=bool(table.view_use_legacy_sql),
+        marker=(table.labels or {}).get(MARKER_LABEL),
+        table=table,
+    )
 
 
 def published_reader(client: Any, target: Target, objects: Objects) -> Callable[[str], Published]:

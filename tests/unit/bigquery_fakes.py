@@ -32,7 +32,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from google.api_core import exceptions as api_exceptions
-from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
+from google.cloud.bigquery import (
+    Dataset,
+    DatasetReference,
+    QueryJobConfig,
+    SchemaField,
+    TableReference,
+)
 from google.cloud.bigquery.table import Row, Table, TableListItem
 
 PROJECT = "example-project"
@@ -42,7 +48,7 @@ COMMUNITY_ID = 1234
 COMMUNITY_VIEW = f"DATAMART_COMM{COMMUNITY_ID}_POST_M"
 CREATED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
-METADATA_METHODS = frozenset({"list_tables", "get_table", "close"})
+METADATA_METHODS = frozenset({"list_tables", "get_table", "get_dataset", "close"})
 READ_METHODS = frozenset({"query", "list_rows"})
 FORBIDDEN_METHODS = frozenset(
     {
@@ -382,6 +388,8 @@ class FakeBigQueryClient:
         self.query_result = FakeQuery()
         self.jobs: list[tuple[str, QueryJobConfig]] = []
         self.datasets: dict[str, dict[str, FakeObject]] = {}
+        # Nome del dataset → scadenza predefinita delle partizioni, in millisecondi.
+        self.partition_defaults: dict[str, int] = {}
         self.errors: dict[str, BaseException] = {}
         self.calls: list[Call] = []
         self.forbidden: list[str] = []
@@ -435,6 +443,19 @@ class FakeBigQueryClient:
 
             raise NotFound(f"Not found: Table {target}")
         return Table.from_api_repr(obj.resource(table.project, table.dataset_id, table.table_id))
+
+    def get_dataset(
+        self, dataset: DatasetReference, *, retry: Any = None, timeout: Any = None
+    ) -> Dataset:
+        self.calls.append(Call("get_dataset", dataset.dataset_id, retry, timeout))
+        if dataset.dataset_id in self.errors:
+            raise self.errors[dataset.dataset_id]
+        resource: dict[str, Any] = {
+            "datasetReference": {"projectId": dataset.project, "datasetId": dataset.dataset_id}
+        }
+        if (default := self.partition_defaults.get(dataset.dataset_id)) is not None:
+            resource["defaultPartitionExpirationMs"] = str(default)
+        return Dataset.from_api_repr(resource)
 
     def close(self) -> None:
         self.calls.append(Call("close"))
@@ -522,7 +543,12 @@ class FakeBigQueryClient:
             if "schema" in resource and method == "create_table":
                 obj.columns = list(resource["schema"].get("fields", []))
             if "timePartitioning" in resource:
-                obj.time_partitioning = resource["timePartitioning"]
+                partitioning = resource["timePartitioning"]
+                obj.time_partitioning = partitioning and dict(partitioning)
+                default = self.partition_defaults.get(CUSTOM_DATASET)
+                if method == "create_table" and default and "expirationMs" not in partitioning:
+                    # Come BigQuery: la scadenza predefinita del dataset vale alla creazione.
+                    obj.time_partitioning["expirationMs"] = str(default)
             if "view" in resource:
                 obj.view_query = resource["view"]["query"]
                 obj.columns = self._programmed(obj.view_query or "").columns
