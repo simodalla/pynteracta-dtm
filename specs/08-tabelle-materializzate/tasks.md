@@ -230,7 +230,7 @@ Nota sui controlli:
   3. Scrivere la pulizia: solo ciò che l'esecuzione ha creato, anche in caso di errore, con il conteggio di ciò che è rimasto.
   4. Descrivere il test in `CONTRIBUTING.md`.
 
-### [ ] T19 – Prova di materializzazione sul datamart reale (manuale, facoltativa)
+### [x] T19 – Prova di materializzazione sul datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T14, T18
@@ -243,7 +243,16 @@ Nota sui controlli:
   - se il numero di righe riportato nello storico è quello della copia.
 
   Se `WRITE_TRUNCATE` non conserva i metadati della tabella, fermarsi: spec e piano vanno corretti prima di T20. Per gli altri esiti, correggere il piano e il codice in un task aggiunto.
-- Esito: _da compilare_
+- Esito: fatto il 2026-12-19 dal maintainer, 4 test passati, nessun oggetto di prova rimasto.
+  - `replace`: descrizione ed etichette altrui conservate dopo `WRITE_TRUNCATE`; i permessi della
+    tabella non sono stati controllati (il test non li guarda).
+  - Rilancio nello stesso giorno: le righe dello storico restano quelle di una sola copia (2 su 2).
+  - Scadenza delle partizioni: impostata con `retention_days` e tolta togliendolo.
+  - Scadenza predefinita del dataset: non osservabile, il dataset usato non ne ha; la tabella
+    creata non scade.
+  - Righe riportate nello storico: uguali a quelle copiate (2 su 2).
+
+  Nessuna correzione a spec, piano o codice.
 
 ### [x] T20 – Chiusura: PRD e documenti
 
