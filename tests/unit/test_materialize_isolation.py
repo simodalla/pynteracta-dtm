@@ -18,6 +18,7 @@ import google_fakes as gf
 import pytest
 from bigquery_fakes import (
     CUSTOM_DATASET,
+    CUSTOM_LOCATION,
     PROJECT,
     READ_DATASET,
     FakeObject,
@@ -180,19 +181,21 @@ def test_fake_job_errors_are_programmable_and_read_back(source):
     with pytest.raises(ConnectionError):
         run(source, copy(here), "lost")
     assert source.datasets[CUSTOM_DATASET]["example_t"].rows == ROWS
-    assert source.get_job("lost").state == "DONE"
+    assert source.get_job("lost", location=CUSTOM_LOCATION).state == "DONE"
+    with pytest.raises(api_exceptions.NotFound):
+        source.get_job("lost")
 
     source.job_plans["example_t"] = JobPlan(wait_error=TimeoutError("x"))
     job = run(source, copy(here), "slow")
     with pytest.raises(TimeoutError):
         job.result()
-    assert source.get_job("slow").state == "RUNNING"
+    assert source.get_job("slow", location=CUSTOM_LOCATION).state == "RUNNING"
     with pytest.raises(api_exceptions.NotFound):
-        source.get_job("unknown")
+        source.get_job("unknown", location=CUSTOM_LOCATION)
 
     source.job_plans["example_t"] = JobPlan(read_error=ConnectionError("x"))
     with pytest.raises(ConnectionError):
-        source.get_job("slow")
+        source.get_job("slow", location=CUSTOM_LOCATION)
 
 
 @pytest.mark.criterio("08-C17")
