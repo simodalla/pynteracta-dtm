@@ -221,7 +221,7 @@ Nota sui controlli:
   3. Aggiornare `docs/configuration.md` con `export_dir`.
   4. Aggiornare `docs/index.md`, `docs/views.md`, `docs/tables.md` e `README.md` dove elencano comandi, cartelle e timer.
 
-### [ ] T15 – Test di integrazione delle esportazioni
+### [x] T15 – Test di integrazione delle esportazioni
 
 - Criteri: 09-C25 (test dal vivo escluso e saltato), verifica manuale della spec
 - Dipende da: T11

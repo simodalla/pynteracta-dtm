@@ -8,12 +8,16 @@ fotografa prima e dopo.
 from __future__ import annotations
 
 import errno
+import importlib.util
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import google_fakes as gf
 import pytest
-from bigquery_fakes import CUSTOM_DATASET, READ_DATASET, FakeObject
+from bigquery_fakes import CUSTOM_DATASET, PROJECT, READ_DATASET, FakeObject
 from exports_helpers import (
     READ,
     TABLE,
@@ -306,6 +310,7 @@ PLACE = re.compile(r"\b(?:FROM|JOIN)\s+`?(?:[\w-]+\.)?(\w+)\.\w+")
 SPEC_FILES = [
     *sorted((ROOT / "tests" / "unit").glob("test_exports_*.py")),
     ROOT / "tests" / "unit" / "exports_helpers.py",
+    ROOT / "tests" / "integration" / "test_exports_live.py",
     ROOT / "docs" / "exports.md",
     ROOT / "docs" / "api" / "exports.md",
     ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
@@ -324,3 +329,79 @@ def test_spec_files_use_only_fake_values(path):
     assert quoted <= {"example-project", "other-project"}
     assert set(DOMAIN.findall(text)) <= {"example.com"}
     assert set(PLACE.findall(text)) <= {"example_read", "example_custom"}
+
+
+# --- Test di integrazione che scrive ---------------------------------------------------------
+
+
+LIVE = ROOT / "tests" / "integration" / "test_exports_live.py"
+LIVE_ENV = {
+    "DTM_IT_PROFILE": "example",
+    "DTM_IT_PROJECT": PROJECT,
+    "DTM_IT_READ_DATASET": READ_DATASET,
+    "DTM_IT_CUSTOM_DATASET": CUSTOM_DATASET,
+    "DTM_IT_CLIENT_ID": "000000000000-example.apps.googleusercontent.com",
+}
+
+
+def run_live(marker, **values):
+    """Lancia il solo file dal vivo in un altro processo, con le sole variabili indicate."""
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("DTM_IT_")}
+    command = [sys.executable, "-m", "pytest", "-m", marker, str(LIVE)]
+    return subprocess.run(
+        [*command, "-rs", "--no-cov", "-p", "no:cacheprovider"],
+        cwd=ROOT,
+        env={**inherited, **LIVE_ENV, **values},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.criterio("09-C25")
+@pytest.mark.parametrize("values", [{}, {"DTM_IT_ALLOW_WRITES": "0"}], ids=["missing", "not-1"])
+def test_live_test_is_skipped_without_its_variable(values):
+    result = run_live("integration", **values)
+
+    assert result.returncode == 0, result.stdout
+    assert "DTM_IT_ALLOW_WRITES=1" in result.stdout
+    assert "skipped" in result.stdout
+    assert not re.search(r"\d+ (?:passed|failed|error)", result.stdout)
+
+
+@pytest.mark.criterio("09-C25")
+def test_live_test_is_not_in_the_normal_run():
+    result = run_live("not integration", DTM_IT_ALLOW_WRITES="1")
+
+    assert result.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, result.stdout
+
+
+class Leftovers:
+    """Il poco di un client che serve alla pulizia: alcuni oggetti ci sono, uno non si elimina."""
+
+    project = PROJECT
+
+    def __init__(self, names, stuck=()):
+        self.names, self.stuck, self.deleted = set(names), stuck, []
+
+    def delete_table(self, table, **_):
+        self.deleted.append(table.table_id)
+        if table.table_id in self.stuck:
+            raise api_exceptions.Forbidden("no")
+        self.names.discard(table.table_id)
+
+
+@pytest.mark.criterio("09-C25")
+def test_cleanup_of_the_live_test_deletes_only_its_objects():
+    spec = importlib.util.spec_from_file_location("exports_live", LIVE)
+    assert spec is not None
+    assert spec.loader is not None
+    live = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(live)
+    client = Leftovers({"example_other", "example_t", "example_src", "example_ord"}, {"example_t"})
+
+    left = live.clean(client, CUSTOM_DATASET, ["example_t", "example_src"])
+
+    assert left == 1
+    assert client.deleted == ["example_t", "example_src"]
+    assert client.names == {"example_other", "example_t", "example_ord"}
