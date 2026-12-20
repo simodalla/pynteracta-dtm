@@ -248,7 +248,7 @@ Nota sui controlli:
 - Esito: fatto il 2026-12-20 da Claude su richiesta del maintainer, 4 test passati, nessun oggetto di prova rimasto.
   - File: per la vista e per la tabella i quattro formati hanno le due colonne e le due righe attese; l'esportazione con `dated` ha il giorno nel nome.
   - Ordine: le righe di una vista con `ORDER BY` si ritrovano nel file nello stesso ordine (3 righe su 3). È un'osservazione su un esempio piccolo: la documentazione continua a non garantirlo.
-  - Byte fatturati: il resoconto riporta 0, come il job riletto a parte. Il test stesso non è riuscito a rileggere il job (`NotFound`): `get_job` non passa la località, e il dataset di prova non sta nella località predefinita. È un difetto del solo test, non dello strumento.
+  - Byte fatturati: il resoconto riporta 0, come il job riletto a parte. Il test stesso non è riuscito a rileggere il job (`NotFound`): `get_job` non passa la località, e il dataset di prova non sta nella località predefinita. È un difetto del solo test, non dello strumento: corretto passando la località del dataset; rilanciato, il test rilegge il job e trova 0 byte fatturati, come il resoconto.
   - I job delle esportazioni non hanno una destinazione propria (solo quella anonima dei risultati) e portano il tetto del profilo.
 
   Nessuna correzione a spec, piano o codice.

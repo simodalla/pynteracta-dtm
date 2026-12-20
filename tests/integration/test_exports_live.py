@@ -184,8 +184,12 @@ def test_what_bigquery_does_not_document(live, capsys):
     live.declare("example_ordered", live.ordered, "csv")
     (item,) = live.exported().exports
     found = [row["example_id"] for row in read_rows(live.out / item.file, "csv")]
+    settings = live.profile.settings
+    reference = DatasetReference(settings.project, settings.custom_dataset)
     try:
-        billed = live.client.get_job(item.job_id).total_bytes_billed
+        # Un job si ritrova solo nella sua località, che è quella del dataset letto.
+        dataset = live.client.get_dataset(reference)
+        billed = live.client.get_job(item.job_id, location=dataset.location).total_bytes_billed
     except Exception as exc:
         billed = f"not read ({type(exc).__name__})"
     kept = found == ORDERED_IDS
