@@ -55,7 +55,7 @@ Nota sui controlli:
   2. Aggiungere `EXPORTS_DIR` a `content.py` e far creare `exports/` a `init_content`.
   3. Aggiungere a `resources/content_agents.md` la sezione sulle esportazioni: che cosa si scrive su file, chi usa i file, per quanto si tengono, quale timer lancia il comando.
 
-### [ ] T04 – Dichiarazioni e controllo locale
+### [x] T04 – Dichiarazioni e controllo locale
 
 - Criteri: 09-C05 (casi locali), 09-C06
 - Dipende da: T01

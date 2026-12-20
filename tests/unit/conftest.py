@@ -357,6 +357,17 @@ class ContentRepo:
         path.write_bytes(text.encode())
         return path
 
+    @property
+    def exports(self) -> Path:
+        return self.path / "exports"
+
+    def write_export(self, name: str, text: str) -> Path:
+        """Scrive ``exports/<name>.toml`` con ``text``, byte per byte."""
+        self.exports.mkdir(exist_ok=True)
+        path = self.exports / f"{name}.toml"
+        path.write_bytes(text.encode())
+        return path
+
     def files(self) -> list[str]:
         return sorted(path.name for path in self.views.iterdir()) if self.views.exists() else []
 
