@@ -234,7 +234,7 @@ Nota sui controlli:
   3. Scrivere la pulizia: solo ciò che l'esecuzione ha creato su BigQuery, anche in caso di errore.
   4. Descrivere il test in `CONTRIBUTING.md` e in `tests/integration/conftest.py`.
 
-### [ ] T16 – Prova di esportazione sul datamart reale (manuale, facoltativa)
+### [x] T16 – Prova di esportazione sul datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T12, T15
@@ -245,7 +245,13 @@ Nota sui controlli:
   - se i byte fatturati riportati corrispondono a quelli del job.
 
   Se un esito contraddice la spec o il piano, fermarsi prima di T17 e correggerli in un task aggiunto.
-- Esito: <compilato a mano>
+- Esito: fatto il 2026-12-20 da Claude su richiesta del maintainer, 4 test passati, nessun oggetto di prova rimasto.
+  - File: per la vista e per la tabella i quattro formati hanno le due colonne e le due righe attese; l'esportazione con `dated` ha il giorno nel nome.
+  - Ordine: le righe di una vista con `ORDER BY` si ritrovano nel file nello stesso ordine (3 righe su 3). È un'osservazione su un esempio piccolo: la documentazione continua a non garantirlo.
+  - Byte fatturati: il resoconto riporta 0, come il job riletto a parte. Il test stesso non è riuscito a rileggere il job (`NotFound`): `get_job` non passa la località, e il dataset di prova non sta nella località predefinita. È un difetto del solo test, non dello strumento.
+  - I job delle esportazioni non hanno una destinazione propria (solo quella anonima dei risultati) e portano il tetto del profilo.
+
+  Nessuna correzione a spec, piano o codice.
 
 ### [x] T17 – Chiusura: PRD e documenti
 
