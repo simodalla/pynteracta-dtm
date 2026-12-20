@@ -117,7 +117,7 @@ RICH_ROWS = [
 
 
 def as_result(columns, rows):
-    """Lo stesso risultato come lo darebbe ``query``, da scrivere con ``export.export_result``."""
+    """Lo stesso risultato come lo darebbe ``query``, da scrivere con ``export_result``."""
     schema = tuple(schema_fields(columns))
     return ReadResult(
         columns=(),

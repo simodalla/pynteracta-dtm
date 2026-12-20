@@ -180,7 +180,7 @@ Nota sui controlli:
   2. Scrivere il comando `run`: piano, uscita per il piano non eseguibile, `--dry-run`, nessuna dichiarazione.
   3. Scrivere il resoconto e `_run_code`, con i messaggi finali.
 
-### [ ] T12 – Sole letture, disco, segreti e isolamento
+### [x] T12 – Sole letture, disco, segreti e isolamento
 
 - Criteri: 09-C13, 09-C17, 09-C18, 09-C22, 09-C25 (test normali)
 - Dipende da: T11
