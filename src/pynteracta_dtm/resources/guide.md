@@ -198,7 +198,8 @@ max_bytes_billed = 1000000000   # optional; can only lower the limit of the prof
 - With `mode = "replace"` every run replaces the whole table with the rows of the view.
 - With `mode = "history"` the table is partitioned by day on `date_column`, and every run replaces
   only the day of today in `timezone`, so the table keeps one copy of the view per day. With
-  `retention_days` BigQuery deletes the days older than that; without it every day is kept.
+  `retention_days` BigQuery deletes the days older than that; without it every day is kept, unless
+  the custom dataset has a default expiration for its partitions, which then applies.
 - The mode and the date column of an existing table cannot change. A history only accepts new
   columns: if the view drops or changes a column, the table is refused.
 

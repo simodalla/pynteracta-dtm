@@ -1,6 +1,6 @@
 # 08 – Tabelle materializzate: `tables check` e `tables materialize`
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_08_tabelle_materializzate`
 Requisiti del PRD: RF-021; toccati RF-013 (output), RF-014 (libreria), RF-015 (repository dei
 contenuti e `content init`), RF-023 (codici di uscita), RF-024 (guida), RNF-001, RNF-003, RNF-004,
@@ -118,8 +118,11 @@ distingue le maiuscole, ignora l'ordine.
 **Conservazione.** Con `retention_days` BigQuery elimina da sé le partizioni più vecchie di quel
 numero di giorni, secondo la propria regola di scadenza delle partizioni. È la regola di
 conservazione che l'ente dichiara (PRD §6); lo strumento la imposta sulla tabella e non elimina mai
-nulla di sua iniziativa. Senza `retention_days` lo storico non scade. Se la chiave cambia o sparisce,
-la scadenza della tabella si aggiorna o si toglie, e il piano lo mostra.
+nulla di sua iniziativa. Senza `retention_days` lo storico non scade, a meno che il dataset
+personalizzato abbia una scadenza predefinita delle partizioni: BigQuery la applica alla creazione e
+lo strumento la tiene, leggendola dal dataset, senza segnalarla nel piano come cambiamento. Se la
+chiave cambia o sparisce, la scadenza della tabella si aggiorna, o torna quella predefinita del
+dataset o, se non c'è, si toglie, e il piano lo mostra. (Precisato dopo la review del codice.)
 
 ### Il contrassegno e le tabelle gestite
 
@@ -367,8 +370,9 @@ Questa è la prima funzione che copia **righe** su BigQuery. Le tabelle material
 colonne che la vista d'origine restituisce, compresi eventuali dati personali; nel modo `history` le
 conservano nel tempo. Quali dati copiare lo decide il SQL della vista, sotto revisione nel
 repository; per quanto tenerli lo decide la dichiarazione con `retention_days` (PRD §6). Senza
-`retention_days` lo storico non scade: la documentazione e la traccia `AGENTS.md` lo dicono, e
-invitano a dichiarare una conservazione quando la vista contiene dati personali.
+`retention_days` lo storico non scade, salvo la scadenza predefinita delle partizioni del dataset,
+che è una regola dell'ente: la documentazione e la traccia `AGENTS.md` lo dicono, e invitano a
+dichiarare una conservazione quando la vista contiene dati personali.
 
 Le righe non passano dalla macchina che lancia il comando: la copia avviene dentro BigQuery. Lo
 strumento non mostra righe nel piano, nel resoconto, nel JSON o nei log; mostra conteggi, byte e
