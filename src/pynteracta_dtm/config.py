@@ -2,11 +2,11 @@
 """Profili e configurazione di ``pynteracta-dtm``.
 
 Un profilo dice a quale progetto BigQuery e a quali dataset collegarsi, con quale client OAuth
-dell'ente, dove sta la sessione Google, con quale tetto ai byte fatturabili e dove sta il
-repository dei contenuti. I profili stanno in un file ``config.toml`` proprio dello strumento;
-ogni campo si può sovrascrivere con una variabile d'ambiente ``PYNTERACTA_DTM_<CAMPO>`` o con
-un override (le opzioni globali della CLI), con la precedenza
-predefiniti < file < variabili d'ambiente < override.
+dell'ente, dove sta la sessione Google, con quale tetto ai byte fatturabili, dove sta il
+repository dei contenuti e dove si scrivono i file esportati. I profili stanno in un file
+``config.toml`` proprio dello strumento; ogni campo si può sovrascrivere con una variabile
+d'ambiente ``PYNTERACTA_DTM_<CAMPO>`` o con un override (le opzioni globali della CLI), con la
+precedenza predefiniti < file < variabili d'ambiente < override.
 """
 
 from __future__ import annotations
@@ -91,6 +91,7 @@ class Profile(BaseModel):
             ignorata con ``keychain``.
         max_bytes_billed: tetto ai byte fatturabili per query, maggiore di zero.
         content_dir: cartella del repository dei contenuti.
+        export_dir: cartella in cui ``export run`` scrive i file delle esportazioni dichiarate.
         pynteracta_profile: profilo di ``pynteracta`` da usare per le etichette dei campi.
         max_rows: tetto alle righe mostrate a video da ``query`` e ``preview``, maggiore di
             zero.
@@ -109,6 +110,7 @@ class Profile(BaseModel):
     session_dir: Path | None = None
     max_bytes_billed: int = Field(default=DEFAULT_MAX_BYTES_BILLED, gt=0)
     content_dir: Path | None = None
+    export_dir: Path | None = None
     pynteracta_profile: NonEmptyText | None = None
     max_rows: int = Field(default=DEFAULT_MAX_ROWS, gt=0)
     hidden_columns: tuple[str, ...] = ()
@@ -147,7 +149,7 @@ class Profile(BaseModel):
                 names.append(name)
         return tuple(names)
 
-    @field_validator("session_dir", "content_dir", mode="before")
+    @field_validator("session_dir", "content_dir", "export_dir", mode="before")
     @classmethod
     def _expand_user(cls, value: object) -> object:
         if isinstance(value, str | Path):
@@ -492,7 +494,7 @@ def resolve_profile(
 # legge non viene mai riscritto. Le modifiche passano da tomlkit, che conserva commenti e
 # formattazione, e arrivano sul disco con una scrittura atomica.
 
-_PATH_FIELDS = frozenset({"session_dir", "content_dir"})
+_PATH_FIELDS = frozenset({"session_dir", "content_dir", "export_dir"})
 
 
 def _load_document(path: Path) -> Any:

@@ -201,7 +201,7 @@ def test_failure_halfway_keeps_the_previous_file(tmp_path, fmt):
     schema = bf.schema_fields(COLUMNS)
 
     with pytest.raises(RuntimeError):
-        export._write_atomic(path, fmt, schema, _failing_pages())
+        export.write_pages(path, fmt, schema, _failing_pages())
 
     assert path.read_bytes() == b"previous content"
     assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]
@@ -327,7 +327,7 @@ def test_parquet_failure_halfway_keeps_the_previous_file(tmp_path):
     path.write_bytes(b"previous content")
 
     with pytest.raises(RuntimeError):
-        export._write_atomic(path, "parquet", bf.schema_fields(COLUMNS), _failing_pages())
+        export.write_pages(path, "parquet", bf.schema_fields(COLUMNS), _failing_pages())
 
     assert path.read_bytes() == b"previous content"
     assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]

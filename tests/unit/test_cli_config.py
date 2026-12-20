@@ -54,6 +54,7 @@ def test_show_without_file_reports_the_defaults(config_path):
         "pynteracta_profile",
         "max_rows",
         "hidden_columns",
+        "export_dir",
     }
 
 
@@ -434,6 +435,7 @@ def test_session_dir_then_file_store_and_expanded_paths(config_path, tmp_path):
         ("session_dir", "~/example-sessions"),
         ("session_store", "file"),
         ("content_dir", "~/example-content"),
+        ("export_dir", "~/example-exports"),
     ]
     for key, value in steps:
         assert _run(config_path, "config", "set", key, value).exit_code == 0
@@ -443,6 +445,7 @@ def test_session_dir_then_file_store_and_expanded_paths(config_path, tmp_path):
     assert fields["session_store"]["value"] == "file"
     assert "~" not in home
     assert fields["content_dir"]["value"] == f"{home}/example-content"
+    assert fields["export_dir"]["value"] == f"{home}/example-exports"
 
 
 @pytest.mark.criterio("02-C12")
@@ -513,6 +516,7 @@ session_store = "keychain"
 max_bytes_billed = 2048
 content_dir = "/example/content"
 pynteracta_profile = "example-interacta"
+export_dir = "/example/exports"
 """
 
 FULL_VALUES = {
@@ -525,6 +529,7 @@ FULL_VALUES = {
     "max_bytes_billed": (2048, "file"),
     "content_dir": ("/example/content", "file"),
     "pynteracta_profile": ("example-interacta", "file"),
+    "export_dir": ("/example/exports", "file"),
 }
 
 
@@ -572,3 +577,41 @@ def test_get_prints_every_field_of_a_full_profile(full, name):
 
     assert text.stdout == f"{value}\n"
     assert json.loads(as_json.stdout) == {"profile": "example", "key": name, "value": value}
+
+
+# --- Cartella dei file esportati (spec 09) ----------------------------------------------------
+
+
+@pytest.mark.criterio("09-C12")
+def test_export_dir_from_file_variable_and_option(config_path):
+    config_path.write_text(
+        '[profiles.default]\nexport_dir = "/example/from-file"\n', encoding="utf-8"
+    )
+    env = {"PYNTERACTA_DTM_EXPORT_DIR": "/example/from-env"}
+
+    cli = _show(config_path, "--export-dir", "/example/from-cli", env=env)["fields"]["export_dir"]
+    from_env = _show(config_path, env=env)["fields"]["export_dir"]
+    from_file = _show(config_path)["fields"]["export_dir"]
+
+    assert cli == {"value": "/example/from-cli", "source": "cli"}
+    assert from_env == {"value": "/example/from-env", "source": "env"}
+    assert from_file == {"value": "/example/from-file", "source": "file"}
+
+
+@pytest.mark.criterio("09-C12")
+def test_export_dir_without_a_value_has_no_source(config_path):
+    assert _show(config_path)["fields"]["export_dir"] == {"value": None, "source": None}
+
+
+@pytest.mark.criterio("09-C12")
+def test_export_dir_with_config_set_get_and_show(config_path):
+    assert _run(config_path, "config", "set", "export_dir", "~/example-exports").exit_code == 0
+
+    assert _toml(config_path)["profiles"]["default"]["export_dir"] == "~/example-exports"
+    assert _run(config_path, "config", "get", "export_dir").stdout == "~/example-exports\n"
+    shown = _show(config_path)["fields"]["export_dir"]
+    assert shown["source"] == "file"
+    assert shown["value"].endswith("/example-exports")
+    assert "~" not in shown["value"]
+    table = _run(config_path, "config", "show")
+    assert "export_dir" in table.stdout

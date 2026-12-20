@@ -145,7 +145,7 @@ def test_session_dir_is_allowed_with_the_keychain_and_used_with_file():
 
 
 @pytest.mark.criterio("02-C08")
-@pytest.mark.parametrize("field", ["session_dir", "content_dir"])
+@pytest.mark.parametrize("field", ["session_dir", "content_dir", "export_dir"])
 def test_paths_expand_the_user_directory(field):
     profile = Profile.model_validate({field: "~/example-dir"})
 
@@ -177,3 +177,24 @@ def test_config_defaults():
 
     assert config.current_profile == "default"
     assert config.profiles == {}
+
+
+# --- Cartella dei file esportati (spec 09) ----------------------------------------------------
+
+
+@pytest.mark.criterio("09-C12")
+def test_export_dir_has_no_default_and_expands_the_user_directory():
+    assert Profile().export_dir is None
+    assert Profile(export_dir=Path("/srv/example-exports")).export_dir == Path(
+        "/srv/example-exports"
+    )
+    expanded = Profile.model_validate({"export_dir": "~/example-exports"}).export_dir
+    assert expanded == Path.home() / "example-exports"
+
+
+@pytest.mark.criterio("09-C12")
+def test_a_config_file_without_export_dir_stays_valid():
+    config = Config.model_validate({"profiles": {"example": {"content_dir": "/example/content"}}})
+
+    assert config.profiles["example"].export_dir is None
+    assert "export_dir" not in config.profiles["example"].model_fields_set

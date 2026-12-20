@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from pynteracta_dtm import content, deploy, materialize, tables, views
+from pynteracta_dtm import content, deploy, export_run, exports, materialize, tables, views
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MKDOCS_CONFIG = REPO_ROOT / "mkdocs.yml"
@@ -603,3 +603,143 @@ def test_configuration_page_says_that_tables_use_content_dir():
     ]
 
     assert "`tables`" in row
+
+
+# --- Esportazioni dichiarate (spec 09) -------------------------------------------------------
+
+
+EXPORTS_PAGE = REPO_ROOT / "docs" / "exports.md"
+EXPORTS_EXAMPLE_NAMES = [
+    *EXAMPLE_VALUES,
+    re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
+    re.compile(r"export (?:check|run)[ ]+(?:--[\w-]+[ ]+)*([A-Za-z][\w.-]*)"),
+    re.compile(r'(?m)^source\s*=\s*"([^"]+)"'),
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r"(?:--export-dir|export_dir)\s+(\S+)"),
+    re.compile(r'resolve_profile\("([^"]+)"\)'),
+    re.compile(r'"(?:name|source|file|directory)":\s*"([^"]+)"'),
+    re.compile(r"exports/([\w.-]+)\.toml"),
+]
+
+
+@pytest.mark.criterio("09-C24")
+@pytest.mark.parametrize("page", ["exports/index.html", "api/exports/index.html"])
+def test_site_has_exports_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("09-C24")
+def test_exports_pages_are_in_the_navigation():
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    pages = yaml.safe_dump(config["nav"])
+
+    assert "- Exports: exports.md" in pages
+    assert "api/exports.md" in pages
+
+
+@pytest.mark.criterio("09-C24")
+def test_api_page_documents_exports_and_export_run(site):
+    html = (site / "api" / "exports" / "index.html").read_text(encoding="utf-8")
+
+    for module in (exports, export_run):
+        for name in module.__all__:
+            assert f'id="{module.__name__}.{name}"' in html, name
+    for name in ("check_exports", "plan_exports", "run_exports", "ExportPlanError"):
+        assert name in html
+
+
+@pytest.mark.criterio("09-C24")
+def test_exports_page_covers_declarations_commands_and_exit_codes():
+    text = EXPORTS_PAGE.read_text(encoding="utf-8")
+
+    for item in (
+        "content init",
+        "exports/<export name>.toml",
+        "export check",
+        "export run",
+        "--dry-run",
+        "`source`",
+        "`format`",
+        "`dated`",
+        "`timezone`",
+        "`max_bytes_billed`",
+        '"csv"',
+        '"json"',
+        '"yaml"',
+        '"parquet"',
+        "<name>.<extension>",
+        "<name>_<YYYY-MM-DD>.<extension>",
+        "`export_dir`",
+        "PYNTERACTA_DTM_EXPORT_DIR",
+        "--export-dir",
+        "views diff",
+        "systemd",
+        "tables materialize",
+        "bigquery.jobs.create",
+        "over_limit",
+        "not_attempted",
+        "| 1 |",
+        "| 2 |",
+        "| 3 |",
+        "| 4 |",
+        "| 5 |",
+        "| 6 |",
+        "| 7 |",
+    ):
+        assert item in text, item
+
+
+@pytest.mark.criterio("09-C24")
+def test_exports_page_speaks_of_personal_data_and_retention():
+    text = " ".join(EXPORTS_PAGE.read_text(encoding="utf-8").split())
+
+    assert "## Personal data in the files" in EXPORTS_PAGE.read_text(encoding="utf-8")
+    assert "can contain personal data" in text
+    assert "never deletes a file" in text
+    assert "your organisation decides how long the files are kept" in text
+    assert "`hidden_columns` and `max_rows` do not apply" in text
+    assert "umask" in text
+
+
+@pytest.mark.criterio("09-C25")
+def test_exports_examples_use_only_fake_values():
+    blocks = FENCE.findall(EXPORTS_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in EXPORTS_EXAMPLE_NAMES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    assert [value for value in values if "example" not in value.lower()] == []
+
+
+@pytest.mark.criterio("09-C24")
+def test_configuration_page_describes_export_dir():
+    text = CONFIGURATION_PAGE.read_text(encoding="utf-8")
+    (row,) = [line for line in text.splitlines() if line.startswith("| `export_dir`")]
+
+    assert "`export run`" in row
+    assert "exports.md" in row
+    for item in ("PYNTERACTA_DTM_EXPORT_DIR", "--export-dir", 'export_dir = "~/example-exports"'):
+        assert item in text, item
+    (content_row,) = [line for line in text.splitlines() if line.startswith("| `content_dir`")]
+    assert "`export`" in content_row
+
+
+@pytest.mark.criterio("09-C24")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_the_exports(page):
+    text = (REPO_ROOT / page).read_text(encoding="utf-8")
+
+    assert "`export check`" in text
+    assert "`export run`" in text
+
+
+@pytest.mark.criterio("09-C24")
+def test_views_and_tables_pages_point_to_the_exports():
+    assert "`exports/`" in VIEWS_PAGE.read_text(encoding="utf-8")
+    assert "exports.md" in VIEWS_PAGE.read_text(encoding="utf-8")
+    assert "exports.md" in TABLES_PAGE.read_text(encoding="utf-8")
+    assert "export run" in TABLES_PAGE.read_text(encoding="utf-8")

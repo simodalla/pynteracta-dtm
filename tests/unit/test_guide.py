@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""La guida per gli agenti: ``guide`` (spec 06, 07 e 08)."""
+"""La guida per gli agenti: ``guide`` (spec 06, 07, 08 e 09)."""
 
 from __future__ import annotations
 
@@ -11,13 +11,15 @@ import pytest
 from typer.main import get_command
 from typer.testing import CliRunner
 
-from pynteracta_dtm import __version__, _tables, content
+from pynteracta_dtm import __version__, _exports, _tables, content
 from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli._common import EXIT_SUCCESS
 
 # I comandi citati stanno in codice: "`views check …`" o "pynteracta-dtm views check …".
-GROUPS = {"auth", "catalog", "config", "content", "tables", "views"}
-CITED = re.compile(r"(?:pynteracta-dtm |`)((?:auth|catalog|config|content|tables|views) [a-z]+)\b")
+GROUPS = {"auth", "catalog", "config", "content", "export", "tables", "views"}
+CITED = re.compile(
+    r"(?:pynteracta-dtm |`)((?:auth|catalog|config|content|export|tables|views) [a-z]+)\b"
+)
 CITED_ROOT = re.compile(r"pynteracta-dtm (?:--output json )?([a-z]+)\b")
 
 runner = CliRunner()
@@ -207,9 +209,16 @@ def test_the_guide_explains_the_exit_codes_of_materialize():
     assert "`tables materialize`" in codes
 
 
+def toml_example(title):
+    """L'esempio di dichiarazione di una sezione della guida, così com'è scritto."""
+    (found,) = re.findall(rf"(?ms)^## {title}\n(.*?)(?=^## |\Z)", content.guide_text())
+    (example,) = re.findall(r"(?s)```toml\n(.*?)```", found)
+    return example
+
+
 @pytest.mark.criterio("08-C23")
 def test_the_example_declaration_in_the_guide_is_valid(tmp_path):
-    (example,) = re.findall(r"(?s)```toml\n(.*?)```", content.guide_text())
+    example = toml_example("Materialized tables")
     path = tmp_path / "example_open_tasks_history.toml"
     path.write_text(example, encoding="utf-8")
 
@@ -220,3 +229,87 @@ def test_the_example_declaration_in_the_guide_is_valid(tmp_path):
         "Europe/Rome",
         400,
     )
+
+
+# --- Esportazioni dichiarate (spec 09) -------------------------------------------------------
+
+
+@pytest.mark.criterio("09-C24")
+def test_the_guide_cites_the_export_commands():
+    cited = set(CITED.findall(content.guide_text()))
+
+    assert {"export check", "export run"} <= cited
+    assert cited <= known_commands()
+
+
+@pytest.mark.criterio("09-C24")
+@pytest.mark.parametrize(
+    "item",
+    [
+        "exports/<name>.toml",
+        "`source`",
+        "`format`",
+        '"csv"',
+        '"json"',
+        '"yaml"',
+        '"parquet"',
+        "`dated`",
+        "`timezone`",
+        "`max_bytes_billed`",
+        "<name>.<extension>",
+        "<name>_<YYYY-MM-DD>.<extension>",
+        "`export_dir`",
+        "`export check`",
+        "`export run`",
+        "`--dry-run`",
+        "`written`",
+        "`failed`",
+        "`not_attempted`",
+    ],
+)
+def test_the_exports_section_covers(item):
+    assert item in section("Exports")
+
+
+@pytest.mark.criterio("09-C24")
+def test_what_you_work_with_names_the_exports():
+    text = section("What you work with")
+
+    assert "`exports/`" in text
+    assert "`export_dir`" in text
+    assert "`export run`" in text
+
+
+@pytest.mark.criterio("09-C24")
+def test_the_guide_says_when_an_agent_can_export():
+    text = section("Exports")
+
+    assert "Run `export run` without `--dry-run` only when the person asks for it" in text
+    assert "Do not read the exported files on your own initiative" in text
+    assert "You can always use `export check` and `export run --dry-run`" in text
+    assert "`--yes`" not in text
+
+
+@pytest.mark.criterio("09-C24")
+def test_the_guide_explains_the_exit_codes_of_the_exports():
+    text = section("Exports")
+
+    for code in ("4", "6", "7"):
+        assert f"exits with {code}" in text
+    assert "the first export that failed, in name order" in text
+    rows = dict(re.findall(r"(?m)^\| (\d+) \| (.*) \|$", content.guide_text()))
+    assert "`export run`" in rows["6"]
+    assert "`export check`" in rows["7"]
+    assert "`export run`" in rows["7"]
+
+
+@pytest.mark.criterio("09-C24")
+def test_the_example_export_in_the_guide_is_valid(tmp_path):
+    path = tmp_path / "example_open_tasks_export.toml"
+    path.write_text(toml_example("Exports"), encoding="utf-8")
+
+    declaration = _exports.read_declaration(path)
+
+    assert (declaration.source, declaration.format) == ("example_open_tasks", "csv")
+    assert (declaration.dated, declaration.timezone) == (True, "Europe/Rome")
+    assert str(declaration.zone) == "Europe/Rome"

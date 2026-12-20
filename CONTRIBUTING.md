@@ -104,7 +104,7 @@ missing:
 | `DTM_IT_PREVIEW_TABLE` | optional: a table of the read dataset, for the preview test |
 | `DTM_IT_PREVIEW_VIEW` | optional: a view of the read dataset, for the preview test |
 | `DTM_IT_CUSTOM_DATASET` | optional: custom dataset of that profile, for the views test, which only reads it, and the tests that write |
-| `DTM_IT_ALLOW_WRITES` | optional: `1` allows the deploy and materialization tests to write to the custom dataset; see below |
+| `DTM_IT_ALLOW_WRITES` | optional: `1` allows the deploy, materialization and export tests to write to the custom dataset; see below |
 
 Open the session first, then run the tests:
 
@@ -126,9 +126,11 @@ and recognisable as such.
 
 #### The tests that write
 
-`tests/integration/test_deploy_live.py` publishes views to the real custom dataset, and
-`tests/integration/test_materialize_live.py` materializes tables there. They are skipped unless
-`DTM_IT_ALLOW_WRITES=1`. Set it only for these tests, together with the other variables:
+`tests/integration/test_deploy_live.py` publishes views to the real custom dataset,
+`tests/integration/test_materialize_live.py` materializes tables there, and
+`tests/integration/test_exports_live.py` creates two views and a table there to export them to a
+temporary folder. They are skipped unless `DTM_IT_ALLOW_WRITES=1`. Set it only for these tests,
+together with the other variables:
 
 ```bash
 DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration tests/integration/test_deploy_live.py
@@ -136,6 +138,10 @@ DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration tests/integration/test_deploy
 
 ```bash
 DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration -s tests/integration/test_materialize_live.py
+```
+
+```bash
+DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration -s tests/integration/test_exports_live.py
 ```
 
 - They create views and tables named `zz_pynteracta_dtm_test_<random>_…`, which read no data of the
@@ -151,6 +157,10 @@ DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration -s tests/integration/test_mat
   the partitions is set and removed. With `-s` it also prints what BigQuery does not document: the
   rows reported for a history, and whether the dataset has a default expiration that applies to
   the tables it creates.
+- The export test writes a view and a table of fake rows to CSV, JSON, YAML and Parquet files and
+  checks their rows and columns; the exports themselves only read from BigQuery. With `-s` it also
+  prints whether the rows of a view with `ORDER BY` keep their order in the file, and the bytes
+  billed that the report gives next to those of the job. It needs the `export` extra.
 
 ## Building the package
 

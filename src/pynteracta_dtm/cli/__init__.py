@@ -18,6 +18,7 @@ from pynteracta_dtm.cli import auth as _auth_cli
 from pynteracta_dtm.cli import catalog as _catalog_cli
 from pynteracta_dtm.cli import config as _config_cli
 from pynteracta_dtm.cli import content as _content_cli
+from pynteracta_dtm.cli import export as _export_cli
 from pynteracta_dtm.cli import reading as _reading_cli
 from pynteracta_dtm.cli import tables as _tables_cli
 from pynteracta_dtm.cli import views as _views_cli
@@ -50,6 +51,7 @@ app.add_typer(_auth_cli.app, name="auth")
 app.add_typer(_catalog_cli.app, name="catalog")
 app.add_typer(_config_cli.app, name="config")
 app.add_typer(_content_cli.app, name="content")
+app.add_typer(_export_cli.app, name="export")
 app.add_typer(_tables_cli.app, name="tables")
 app.add_typer(_views_cli.app, name="views")
 _reading_cli.register(app)
@@ -167,6 +169,14 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             rich_help_panel=_PROFILE_PANEL,
         ),
     ] = None,
+    export_dir: Annotated[
+        str | None,
+        typer.Option(
+            "--export-dir",
+            help="Directory where export run writes the declared exports.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
     pynteracta_profile: Annotated[
         str | None,
         typer.Option(
@@ -212,6 +222,7 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             "session_dir": session_dir,
             "max_bytes_billed": max_bytes_billed,
             "content_dir": content_dir,
+            "export_dir": export_dir,
             "pynteracta_profile": pynteracta_profile,
             "max_rows": max_rows,
             "hidden_columns": hidden_columns,

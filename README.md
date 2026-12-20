@@ -26,13 +26,17 @@ Parquet (extra `[parquet]`, or `[export]` for both). Custom views can be kept as
 checks at no cost that they work, `views diff` compares the files with what is published,
 `views deploy` publishes them after showing a plan and asking for confirmation, and `guide` prints a guide for coding agents.
 A view can be copied into a table of the custom dataset, replaced at every run or kept as a daily
-history: `tables check` checks the declarations and `tables materialize` writes the tables. The same features are available from Python. See the
+history: `tables check` checks the declarations and `tables materialize` writes the tables.
+Views and tables can be written to CSV, JSON, YAML or Parquet files for the programs that do not
+read BigQuery, also with the day in the name of the file: `export check` checks the declarations
+and `export run` writes the files. The same features are available from Python. See the
 [configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/), the
 [authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/), the
 [catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/), the
 [reading guide](https://simodalla.github.io/pynteracta-dtm/reading/), the
-[views guide](https://simodalla.github.io/pynteracta-dtm/views/) and the
-[tables guide](https://simodalla.github.io/pynteracta-dtm/tables/). The planned features arrive one
+[views guide](https://simodalla.github.io/pynteracta-dtm/views/), the
+[tables guide](https://simodalla.github.io/pynteracta-dtm/tables/) and the
+[exports guide](https://simodalla.github.io/pynteracta-dtm/exports/). The planned features arrive one
 at a time.
 
 ## Documentation

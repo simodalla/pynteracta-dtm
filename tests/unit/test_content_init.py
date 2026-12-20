@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Preparazione di un repository dei contenuti: ``content init`` (spec 06 e 08)."""
+"""Preparazione di un repository dei contenuti: ``content init`` (spec 06, 08 e 09)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pynteracta_dtm.cli._common import EXIT_CONFIG, EXIT_GENERIC, EXIT_SUCCESS
 from pynteracta_dtm.config import resolve_profile
 from pynteracta_dtm.logging import configure_logging
 
-ALL = ["views/", "tables/", "AGENTS.md", "CLAUDE.md"]
+ALL = ["views/", "tables/", "exports/", "AGENTS.md", "CLAUDE.md"]
 
 runner = CliRunner()
 
@@ -163,7 +163,7 @@ def test_creates_tables_in_a_repository_prepared_before(init, tmp_path):
     assert result.exit_code == EXIT_SUCCESS, result.stderr
     shown = json.loads(result.stdout)
     assert (shown["created"], shown["skipped"]) == (
-        ["tables/"],
+        ["tables/", "exports/"],
         ["views/", "AGENTS.md", "CLAUDE.md"],
     )
     assert (tmp_path / "tables").is_dir()
@@ -206,3 +206,82 @@ def test_the_agents_template_has_a_section_on_tables(init, tmp_path):
     assert "tables/" in text
     assert "tables materialize --dry-run" in text
     assert "retention_days" in text
+
+
+# --- Esportazioni dichiarate (spec 09) --------------------------------------------------------
+
+
+@pytest.mark.criterio("09-C23")
+def test_creates_exports_in_a_new_directory(init, tmp_path):
+    repo = tmp_path / "new" / "content"
+
+    result = init(repo, "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert "exports/" in json.loads(result.stdout)["created"]
+    assert (repo / "exports").is_dir()
+    assert list((repo / "exports").iterdir()) == []
+
+
+@pytest.mark.criterio("09-C23")
+def test_creates_exports_in_a_repository_prepared_before(init, tmp_path):
+    for folder in ("views", "tables"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "views" / "example_view.sql").write_text("SELECT 1", encoding="utf-8")
+    (tmp_path / "tables" / "example_t.toml").write_text('source = "x"\n', encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Ours\n", encoding="utf-8")
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+
+    result = init(tmp_path, "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    shown = json.loads(result.stdout)
+    assert (shown["created"], shown["skipped"]) == (
+        ["exports/"],
+        ["views/", "tables/", "AGENTS.md", "CLAUDE.md"],
+    )
+    assert (tmp_path / "exports").is_dir()
+    assert (tmp_path / "views" / "example_view.sql").read_text(encoding="utf-8") == "SELECT 1"
+    assert (tmp_path / "tables" / "example_t.toml").read_text(encoding="utf-8") == 'source = "x"\n'
+    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == "# Ours\n"
+
+
+@pytest.mark.criterio("09-C23")
+def test_existing_exports_is_skipped_and_kept(init, tmp_path):
+    (tmp_path / "exports").mkdir()
+    declaration = tmp_path / "exports" / "example_e.toml"
+    declaration.write_text('source = "x"\n', encoding="utf-8")
+
+    result = init(tmp_path)
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert "Skipped exports/ (already exists)" in result.stdout
+    assert declaration.read_text(encoding="utf-8") == 'source = "x"\n'
+    assert [path.name for path in (tmp_path / "exports").iterdir()] == ["example_e.toml"]
+
+
+@pytest.mark.criterio("09-C23")
+def test_exports_that_is_a_file_is_a_configuration_error(init, tmp_path):
+    (tmp_path / "exports").write_text("ours", encoding="utf-8")
+
+    result = init(tmp_path)
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "exports" in result.stderr
+    assert "not a directory" in result.stderr
+    assert (tmp_path / "exports").read_text(encoding="utf-8") == "ours"
+    assert not (tmp_path / "AGENTS.md").exists()
+    assert not (tmp_path / "views").exists()
+
+
+@pytest.mark.criterio("09-C23")
+def test_the_agents_template_has_a_section_on_exports(init, tmp_path):
+    init(tmp_path)
+
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    section = text.split("## Exports", 1)[1]
+
+    assert "exports/" in section
+    assert "export run --dry-run" in section
+    for topic in ("written to files", "uses the files", "how long", "timer"):
+        assert topic in section, topic

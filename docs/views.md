@@ -26,6 +26,7 @@ pynteracta-dtm content init
 
 - `views/`, where the view files go;
 - `tables/`, where the declarations of the [materialized tables](tables.md) go;
+- `exports/`, where the declarations of the [exports to files](exports.md) go;
 - `AGENTS.md`, a template for the conventions of your organisation: view names, objects to use,
   columns not to expose;
 - `CLAUDE.md`, which points to `AGENTS.md`.

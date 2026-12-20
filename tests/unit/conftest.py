@@ -308,9 +308,28 @@ def tables_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQu
     return client
 
 
+@pytest.fixture
+def exports_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto delle esportazioni (spec 09): metadati, prove a secco e letture.
+
+    Ogni scrittura è vietata. Il dataset personalizzato esiste ed è vuoto.
+    """
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(reads=True)
+    client.datasets[bigquery_fakes.CUSTOM_DATASET] = {}
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
 @dataclass
 class Clock:
-    """L'istante che la materializzazione vede come adesso (spec 08)."""
+    """L'istante che la materializzazione e le esportazioni vedono come adesso (spec 08 e 09)."""
 
     now: datetime
 
@@ -318,10 +337,11 @@ class Clock:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     """Un orologio fermo al 18 dicembre 2026 alle 10 UTC, che i test possono spostare."""
-    from pynteracta_dtm import materialize  # noqa: PLC0415
+    from pynteracta_dtm import _exports, materialize  # noqa: PLC0415
 
     found = Clock(datetime(2026, 12, 18, 10, tzinfo=UTC))
     monkeypatch.setattr(materialize, "_now", lambda: found.now)
+    monkeypatch.setattr(_exports, "now", lambda: found.now)
     return found
 
 
@@ -354,6 +374,17 @@ class ContentRepo:
         """Scrive ``tables/<name>.toml`` con ``text``, byte per byte."""
         self.tables.mkdir(exist_ok=True)
         path = self.tables / f"{name}.toml"
+        path.write_bytes(text.encode())
+        return path
+
+    @property
+    def exports(self) -> Path:
+        return self.path / "exports"
+
+    def write_export(self, name: str, text: str) -> Path:
+        """Scrive ``exports/<name>.toml`` con ``text``, byte per byte."""
+        self.exports.mkdir(exist_ok=True)
+        path = self.exports / f"{name}.toml"
         path.write_bytes(text.encode())
         return path
 

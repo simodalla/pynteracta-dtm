@@ -35,6 +35,7 @@ from pynteracta_dtm.exceptions import (
     ExportFormatError,
     PreviewError,
     QueryRejectedError,
+    UnknownExportError,
     UnknownTableError,
     UnknownViewError,
 )
@@ -46,7 +47,8 @@ EXIT_CONFIG = 3
 EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
 EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
 EXIT_COST = 6  # query rifiutata per costo: stima o job oltre il tetto ai byte
-EXIT_INVALID_VIEWS = 7  # `views` e `tables`: almeno una vista o tabella non è valida
+# `views`, `tables` ed `export`: almeno una vista, tabella o esportazione non è valida
+EXIT_INVALID_VIEWS = 7
 EXIT_DIFFERENCES = 8  # `views diff --exit-code`: almeno una vista non è uguale
 EXIT_REFUSED = 9  # `views deploy`, `tables materialize`: rifiutata per proteggere ciò che c'è
 EXIT_UNCERTAIN = 10  # `views deploy`, `tables materialize`: non si sa se una scrittura è avvenuta
@@ -196,6 +198,24 @@ def table_errors(state: CliState) -> Generator[None]:
     except OSError as exc:
         name = exc.filename or "the content repository"
         raise fail(f"cannot read '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
+
+
+@contextmanager
+def export_errors(state: CliState, *, action: str = "read") -> Generator[None]:
+    """Come :func:`auth_errors`, più i nomi senza dichiarazione (2) e gli errori sui file (1).
+
+    ``action`` dice nel messaggio che cosa fa il comando con i file: ``read`` per le dichiarazioni,
+    ``write`` per la cartella dei file esportati.
+    """
+    try:
+        with auth_errors(state):
+            yield
+    except UnknownExportError as exc:
+        raise fail(str(exc), EXIT_USAGE) from None
+    except OSError as exc:
+        fallback = "the content repository" if action == "read" else "the export directory"
+        name = exc.filename or fallback
+        raise fail(f"cannot {action} '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
 def print_json(data: Any) -> None:

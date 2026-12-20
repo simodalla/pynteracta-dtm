@@ -255,6 +255,24 @@ def marker_state(view: Published) -> MarkerState:
     return "managed" if view.marker == fingerprint(view.sql, view.description) else "edited"
 
 
+def source_state(published: Published, file: ViewFile) -> str | None:
+    """Che cosa non va in una vista pubblicata usata come origine, rispetto al suo file.
+
+    ``None`` se è in SQL standard, uguale al file e con il contrassegno di ciò che è pubblicato.
+    """
+    if published.legacy:
+        return "is written in legacy SQL"
+    same = same_text(file.sql, published.sql) and same_text(file.description, published.description)
+    if not same:
+        return "is published different from its file"
+    state = marker_state(published)
+    if state == "unmarked":
+        return "was not published by pynteracta-dtm"
+    if state == "edited":
+        return "was changed by hand after it was published"
+    return None
+
+
 # --- Prova a secco ---------------------------------------------------------------------------
 
 

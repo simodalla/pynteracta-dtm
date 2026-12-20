@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
+    "EXPORTS_DIR",
     "TABLES_DIR",
     "VIEWS_DIR",
     "InitResult",
@@ -49,6 +50,9 @@ VIEWS_DIR = "views"
 TABLES_DIR = "tables"
 """La cartella delle dichiarazioni delle tabelle materializzate (spec 08)."""
 
+EXPORTS_DIR = "exports"
+"""La cartella delle dichiarazioni delle esportazioni su file (spec 09)."""
+
 VIEW_SUFFIX = ".sql"
 """L'estensione dei file di vista."""
 
@@ -61,6 +65,7 @@ _NAME_MAX_BYTES = 1024
 # I file che `content init` crea, con la risorsa del pacchetto da cui vengono. Nel pacchetto hanno
 # un altro nome: un CLAUDE.md sotto `src/` varrebbe come istruzioni di questo repository.
 _INIT_FILES = {"AGENTS.md": "content_agents.md", "CLAUDE.md": "content_claude.md"}
+_INIT_FOLDERS = (VIEWS_DIR, TABLES_DIR, EXPORTS_DIR)
 
 _log = structlog.get_logger("pynteracta_dtm.content")
 
@@ -106,28 +111,29 @@ def guide_text() -> str:
 def init_content(resolved: ResolvedProfile) -> InitResult:
     """Prepara la cartella ``content_dir`` del profilo come repository dei contenuti.
 
-    Crea, se mancano, la cartella, ``views/``, ``tables/``, ``AGENTS.md`` (la traccia delle
-    convenzioni dell'ente) e ``CLAUDE.md`` (che lo richiama). Ciò che esiste già resta com'è.
+    Crea, se mancano, la cartella, ``views/``, ``tables/``, ``exports/``, ``AGENTS.md`` (la
+    traccia delle convenzioni dell'ente) e ``CLAUDE.md`` (che lo richiama). Ciò che esiste già
+    resta com'è.
 
     Args:
         resolved: il profilo risolto; serve solo ``content_dir``.
 
     Raises:
-        ConfigurationError: manca ``content_dir``, o quella, ``views`` o ``tables`` non è una
-            cartella.
+        ConfigurationError: manca ``content_dir``, o quella, ``views``, ``tables`` o ``exports``
+            non è una cartella.
         OSError: una cartella o un file non si può creare.
     """
     directory: Path = resolved.require("content_dir")
     if directory.exists() and not directory.is_dir():
         raise ConfigurationError(f"content_dir '{directory}' is not a directory")
-    for folder in (VIEWS_DIR, TABLES_DIR):
+    for folder in _INIT_FOLDERS:
         path = directory / folder
         if (path.exists() or path.is_symlink()) and not path.is_dir():
             raise ConfigurationError(f"'{path}' in content_dir is not a directory")
     directory.mkdir(parents=True, exist_ok=True)
     created: list[str] = []
     skipped: list[str] = []
-    for folder in (VIEWS_DIR, TABLES_DIR):
+    for folder in _INIT_FOLDERS:
         try:
             (directory / folder).mkdir()
             created.append(f"{folder}/")

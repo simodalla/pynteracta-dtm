@@ -193,21 +193,6 @@ def _now() -> datetime:
 _SOURCE_HINT = "compare it with 'views diff' and publish it with 'views deploy'"
 
 
-def _source_state(published: _views.Published, file: Any) -> str | None:
-    """Che cosa non va nella vista d'origine pubblicata, rispetto al suo file."""
-    if published.legacy:
-        return "is written in legacy SQL"
-    same = same_text(file.sql, published.sql) and same_text(file.description, published.description)
-    if not same:
-        return "is published different from its file"
-    state = _views.marker_state(published)
-    if state == "unmarked":
-        return "was not published by pynteracta-dtm"
-    if state == "edited":
-        return "was changed by hand after it was published"
-    return None
-
-
 def _source_problem(
     client: Any, target: _tables.TableTarget, source: str, objects: _views.Objects
 ) -> tuple[str | None, str | None]:
@@ -219,7 +204,7 @@ def _source_problem(
     else:
         published = _views.read_published(client, target.views, source, objects)
         file = read_view_file(_views.view_paths(target.views)[source])
-        problem = _source_state(published, file)
+        problem = _views.source_state(published, file)
     if problem is not None or published is None:
         return f"the source view '{source}' {problem}: {_SOURCE_HINT}", None
     return None, published.marker

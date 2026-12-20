@@ -254,37 +254,45 @@ def load_declarations(
     return declarations, unreadable
 
 
+def source_file_problem(target: TableTarget, source: str) -> str | None:
+    """Perché il file della vista d'origine non va, senza rete; ``None`` se va."""
+    path = _views.view_paths(target.views).get(source)
+    if path is None:
+        return f"the source view '{source}' has no file in views/"
+    try:
+        _sql.check_read_only(read_view_file(path).sql)
+    except ViewFileError as exc:
+        return f"the file of the source view '{source}' is not valid: {exc.reason}"
+    except QueryRejectedError as exc:
+        return f"the file of the source view '{source}' is not valid: {exc.reason}"
+    return None
+
+
 def local_problem(target: TableTarget, declaration: TableDeclaration) -> str | None:
     """Perché la dichiarazione non va rispetto ai file delle viste, senza rete; ``None`` se va."""
-    views = _views.view_paths(target.views)
-    if declaration.name in views:
+    if declaration.name in _views.view_paths(target.views):
         return (
             "a view file has the same name: in the custom dataset a table and a view "
             "cannot have the same name"
         )
-    path = views.get(declaration.source)
-    if path is None:
-        return f"the source view '{declaration.source}' has no file in views/"
-    try:
-        _sql.check_read_only(read_view_file(path).sql)
-    except ViewFileError as exc:
-        return f"the file of the source view '{declaration.source}' is not valid: {exc.reason}"
-    except QueryRejectedError as exc:
-        return f"the file of the source view '{declaration.source}' is not valid: {exc.reason}"
-    return None
+    return source_file_problem(target, declaration.source)
+
+
+def lower_limit(limit: int, asked: int | None) -> tuple[int, str | None]:
+    """Il minore tra il tetto del profilo e quello chiesto e, se è chiesto più alto, un avviso."""
+    if asked is None or asked == limit:
+        return limit, None
+    if asked < limit:
+        return asked, None
+    return limit, (
+        f"'max_bytes_billed' of the declaration ({asked}) is higher than the limit of the "
+        f"profile ({limit}): the limit of the profile applies"
+    )
 
 
 def effective_limit(target: TableTarget, declaration: TableDeclaration) -> tuple[int, str | None]:
     """Il tetto ai byte della tabella e, se la dichiarazione ne chiede uno più alto, un avviso."""
-    asked = declaration.max_bytes_billed
-    if asked is None or asked == target.limit:
-        return target.limit, None
-    if asked < target.limit:
-        return asked, None
-    return target.limit, (
-        f"'max_bytes_billed' of the declaration ({asked}) is higher than the limit of the "
-        f"profile ({target.limit}): the limit of the profile applies"
-    )
+    return lower_limit(target.limit, declaration.max_bytes_billed)
 
 
 def limited(target: TableTarget, limit: int) -> _views.Target:

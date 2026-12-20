@@ -291,10 +291,13 @@ _WRITERS: dict[str, Writer] = {
 }
 
 
-def _write_atomic(
+def write_pages(
     path: Path, fmt: ExportFormat, schema: Sequence[SchemaField], pages: Iterable[Page]
 ) -> int:
-    """Scrive le pagine in ``path`` attraverso un file temporaneo (vedi :func:`atomic`)."""
+    """Scrive le pagine in ``path`` attraverso un file temporaneo (vedi :func:`atomic`).
+
+    La usano anche gli altri moduli del pacchetto, che hanno già controllato formato e libreria.
+    """
     with atomic(path) as temporary:
         count = _WRITERS[fmt](temporary, schema, pages)
     _log.info("export.written", format=fmt, rows=count)
@@ -321,7 +324,7 @@ def export_result(result: ReadResult, path: Path, fmt: str | None = None) -> int
     """
     chosen = export_format(path, fmt)
     require_format_library(chosen)
-    return _write_atomic(path, chosen, result.schema, [result.rows])
+    return write_pages(path, chosen, result.schema, [result.rows])
 
 
 def export_query(resolved: ResolvedProfile, sql: str, path: Path, fmt: str | None = None) -> int:

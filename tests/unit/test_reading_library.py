@@ -8,9 +8,12 @@ import io
 
 import bigquery_fakes as bf
 import pytest
+from google.api_core import exceptions as api_exceptions
+from structlog.testing import capture_logs
 
 from pynteracta_dtm import exceptions, export, reading
 from pynteracta_dtm.exceptions import (
+    BigQueryError,
     CostLimitError,
     DtmError,
     ExportFormatError,
@@ -146,3 +149,50 @@ def test_iter_query_closes_the_client_when_the_query_is_refused(reading_bigquery
         reading.iter_query(catalog_profile(), "SELECT 1")
 
     assert reading_bigquery.methods()[-1] == "close"
+
+
+# --- Pagine senza un client da chiudere (spec 09) ---------------------------------------------
+
+PAGE = 100
+
+
+@pytest.mark.criterio("09-C01")
+@pytest.mark.parametrize("closed", [False, True], ids=["read-to-the-end", "closed-after"])
+def test_query_pages_without_a_client_reads_every_page_and_closes_nothing(reading_bigquery, closed):
+    """Chi tiene un client per più letture lo passa come ``None`` e lo chiude da sé."""
+    rows = [{"example_id": i} for i in range(MANY)]
+    reading_bigquery.query_result = bf.FakeQuery(rows=rows, page_size=PAGE)
+    job = reading_bigquery.query("SELECT 1")
+    iterator = job.result()
+
+    with capture_logs() as events:
+        pages = reading.QueryPages(None, job, iterator, 1_000)
+        found = list(pages)
+        if closed:
+            pages.close()
+            pages.close()
+
+    assert [len(page) for page in found] == [PAGE, PAGE, MANY - 2 * PAGE]
+    assert [row for page in found for row in page] == rows
+    assert "close" not in reading_bigquery.methods()
+    done = [event for event in events if event["event"] == "reading.query_done"]
+    assert len(done) == 1
+    assert done[0]["job_id"] == job.job_id
+    assert done[0]["rows"] == MANY
+    assert done[0]["bytes_billed"] == job.total_bytes_billed
+
+
+@pytest.mark.criterio("09-C10")
+def test_query_pages_without_a_client_translates_a_failing_page(reading_bigquery):
+    reading_bigquery.query_result = bf.FakeQuery(
+        rows=[{"example_id": i} for i in range(MANY)],
+        page_size=PAGE,
+        page_error=(1, api_exceptions.ServiceUnavailable("unavailable")),
+    )
+    job = reading_bigquery.query("SELECT 1")
+    pages = reading.QueryPages(None, job, job.result(), 1_000)
+
+    with pytest.raises(BigQueryError):
+        list(pages)
+
+    assert "close" not in reading_bigquery.methods()
