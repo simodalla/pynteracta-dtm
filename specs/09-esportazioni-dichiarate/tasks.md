@@ -41,7 +41,7 @@ Nota sui controlli:
   2. Aggiungere il campo a `config.Profile`, al validatore dei percorsi e a `_PATH_FIELDS`.
   3. Aggiungere l'opzione globale `--export-dir` in `cli/__init__.py`.
 
-### [ ] T03 – `content init` e traccia di `AGENTS.md`
+### [x] T03 – `content init` e traccia di `AGENTS.md`
 
 - Criteri: 09-C23
 - Dipende da: nessuno
