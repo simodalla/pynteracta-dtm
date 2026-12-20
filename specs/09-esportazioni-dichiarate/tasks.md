@@ -13,7 +13,7 @@ Nota sui controlli:
 
 ## Elenco
 
-### [ ] T01 – Parti da riusare, senza cambiare comportamento
+### [x] T01 – Parti da riusare, senza cambiare comportamento
 
 - Criteri: caratterizzazione prevista dal piano, prima di 09-C01, 09-C07, 09-C08 e 09-C10
 - Dipende da: nessuno
