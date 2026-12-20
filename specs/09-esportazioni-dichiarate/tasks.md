@@ -165,7 +165,7 @@ Nota sui controlli:
   2. Aggiungere `export_errors()` a `cli/_common.py` e aggiornare il commento del codice 7.
   3. Scrivere `cli/export.py` con il gruppo `export` e il comando `check`; registrarlo in `cli/__init__.py`.
 
-### [ ] T11 – Comando `export run`
+### [x] T11 – Comando `export run`
 
 - Criteri: 09-C09 (CLI), 09-C10 (codici), 09-C11 (codice 4), 09-C12 (codici 3 e 1), 09-C15, 09-C16, 09-C19 (`run`), 09-C21
 - Dipende da: T09, T10
