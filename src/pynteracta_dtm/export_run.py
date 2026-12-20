@@ -19,6 +19,7 @@ delle righe, i percorsi dei file o i motivi di BigQuery.
 
 from __future__ import annotations
 
+import errno
 import os
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -312,7 +313,7 @@ def _prepare(directory: Path) -> None:
     """Crea la cartella dei file esportati, se manca, e controlla che ci si possa scrivere."""
     directory.mkdir(parents=True, exist_ok=True)
     if not os.access(directory, os.W_OK | os.X_OK):
-        raise PermissionError(f"the export directory '{directory}' is not writable")
+        raise PermissionError(errno.EACCES, "the export directory is not writable", str(directory))
 
 
 @dataclass(slots=True)

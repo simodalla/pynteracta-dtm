@@ -150,7 +150,7 @@ Nota sui controlli:
   2. Scrivere `export_run.to_json` e completare `__all__` e docstring dei due moduli pubblici.
   3. Rifiutare in `run_exports` il piano non eseguibile o di un altro profilo.
 
-### [ ] T10 – Comando `export check`
+### [x] T10 – Comando `export check`
 
 - Criteri: 09-C05 (CLI), 09-C06 (CLI), 09-C08 (`check`), 09-C19 (`check`), 09-C21
 - Dipende da: T05
