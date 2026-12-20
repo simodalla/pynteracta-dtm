@@ -103,8 +103,8 @@ missing:
 | `DTM_IT_COMMUNITY_VIEW` | optional: a per-community view of the read dataset, for the catalog field map |
 | `DTM_IT_PREVIEW_TABLE` | optional: a table of the read dataset, for the preview test |
 | `DTM_IT_PREVIEW_VIEW` | optional: a view of the read dataset, for the preview test |
-| `DTM_IT_CUSTOM_DATASET` | optional: custom dataset of that profile, for the views test, which only reads it, and the deploy test |
-| `DTM_IT_ALLOW_WRITES` | optional: `1` allows the deploy test to write to the custom dataset; see below |
+| `DTM_IT_CUSTOM_DATASET` | optional: custom dataset of that profile, for the views test, which only reads it, and the tests that write |
+| `DTM_IT_ALLOW_WRITES` | optional: `1` allows the deploy and materialization tests to write to the custom dataset; see below |
 
 Open the session first, then run the tests:
 
@@ -124,22 +124,33 @@ The export and views tests write only to a temporary folder. Never commit identi
 or data of a real organisation, in tests, examples or documentation. Example values must be fake
 and recognisable as such.
 
-#### The test that writes
+#### The tests that write
 
-`tests/integration/test_deploy_live.py` publishes views to the real custom dataset. It is skipped
-unless `DTM_IT_ALLOW_WRITES=1`. Set it only for this test, together with the other variables:
+`tests/integration/test_deploy_live.py` publishes views to the real custom dataset, and
+`tests/integration/test_materialize_live.py` materializes tables there. They are skipped unless
+`DTM_IT_ALLOW_WRITES=1`. Set it only for these tests, together with the other variables:
 
 ```bash
 DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration tests/integration/test_deploy_live.py
 ```
 
-- It creates views named `zz_pynteracta_dtm_test_<random>_…`, which read no data of the datamart. If
-  a view with one of those names exists already, it stops before writing.
-- At the end, also after an error, it deletes the views with the names of that run, and no other. If
-  some are left, it fails and says how many: delete them by hand, looking for the prefix. If the
+```bash
+DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration -s tests/integration/test_materialize_live.py
+```
+
+- They create views and tables named `zz_pynteracta_dtm_test_<random>_…`, which read no data of the
+  datamart: the rows of the materialization test are fake and come from `UNNEST`. If an object with
+  one of those names exists already, they stop before writing.
+- At the end, also after an error, they delete the objects with the names of that run, and no other.
+  If some are left, they fail and say how many: delete them by hand, looking for the prefix. If the
   process is killed, the cleanup does not run: look for the prefix then too.
-- The account needs the permission to delete in the custom dataset, which `views deploy` itself does
-  not need.
+- The account needs the permission to delete in the custom dataset, which `views deploy` and
+  `tables materialize` themselves do not need.
+- The materialization test checks that a replaced table keeps its description and labels, that a
+  second run on the same day does not duplicate the rows of a history, and that the expiration of
+  the partitions is set and removed. With `-s` it also prints what BigQuery does not document: the
+  rows reported for a history, and whether the dataset has a default expiration that applies to
+  the tables it creates.
 
 ## Building the package
 

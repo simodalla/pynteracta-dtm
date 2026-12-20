@@ -215,13 +215,18 @@ def read_published(client: Any, target: Target, name: str, objects: Objects) -> 
             retry=READ_RETRY,
             timeout=READ_TIMEOUT,
         )
-        return Published(
-            sql=published_sql(str(table.view_query or "")),
-            description=table.description or None,
-            legacy=bool(table.view_use_legacy_sql),
-            marker=(table.labels or {}).get(MARKER_LABEL),
-            table=table,
-        )
+        return published_of(table)
+
+
+def published_of(table: Any) -> Published:
+    """La vista pubblicata di una risorsa letta con ``get_table``."""
+    return Published(
+        sql=published_sql(str(table.view_query or "")),
+        description=table.description or None,
+        legacy=bool(table.view_use_legacy_sql),
+        marker=(table.labels or {}).get(MARKER_LABEL),
+        table=table,
+    )
 
 
 def published_reader(client: Any, target: Target, objects: Objects) -> Callable[[str], Published]:
@@ -397,6 +402,34 @@ class Column:
     def same_type(self, other: Column) -> bool:
         kinds = {_SYNONYMS.get(column.kind, column.kind) for column in (self, other)}
         return len(kinds) == 1 and self.repeated == other.repeated
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnChanges:
+    """Le colonne che cambiano rispetto all'oggetto pubblicato; quelle annidate con il percorso.
+
+    Attributes:
+        removed: le colonne che non ci sono più.
+        added: le colonne nuove.
+        retyped: per ogni colonna con il tipo cambiato, nome, tipo pubblicato e tipo nuovo.
+    """
+
+    removed: tuple[str, ...] = ()
+    added: tuple[str, ...] = ()
+    retyped: tuple[tuple[str, str, str], ...] = ()
+
+
+def columns_json(changes: ColumnChanges | None) -> dict[str, Any] | None:
+    """Le colonne che cambiano come dizionario adatto a ``json.dumps``."""
+    if changes is None:
+        return None
+    return {
+        "removed": list(changes.removed),
+        "added": list(changes.added),
+        "retyped": [
+            {"name": name, "published": old, "file": new} for name, old, new in changes.retyped
+        ],
+    }
 
 
 type ColumnDiff = tuple[tuple[str, ...], tuple[str, ...], tuple[tuple[str, str, str], ...]]

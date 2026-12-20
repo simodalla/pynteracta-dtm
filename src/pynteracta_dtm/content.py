@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
+    "TABLES_DIR",
     "VIEWS_DIR",
     "InitResult",
     "ViewFile",
@@ -44,6 +45,9 @@ __all__ = [
 
 VIEWS_DIR = "views"
 """La cartella delle viste nel repository dei contenuti."""
+
+TABLES_DIR = "tables"
+"""La cartella delle dichiarazioni delle tabelle materializzate (spec 08)."""
 
 VIEW_SUFFIX = ".sql"
 """L'estensione dei file di vista."""
@@ -102,31 +106,37 @@ def guide_text() -> str:
 def init_content(resolved: ResolvedProfile) -> InitResult:
     """Prepara la cartella ``content_dir`` del profilo come repository dei contenuti.
 
-    Crea, se mancano, la cartella, ``views/``, ``AGENTS.md`` (la traccia delle convenzioni
-    dell'ente) e ``CLAUDE.md`` (che lo richiama). Ciò che esiste già resta com'è.
+    Crea, se mancano, la cartella, ``views/``, ``tables/``, ``AGENTS.md`` (la traccia delle
+    convenzioni dell'ente) e ``CLAUDE.md`` (che lo richiama). Ciò che esiste già resta com'è.
 
     Args:
         resolved: il profilo risolto; serve solo ``content_dir``.
 
     Raises:
-        ConfigurationError: manca ``content_dir``, o quella o ``views`` non è una cartella.
+        ConfigurationError: manca ``content_dir``, o quella, ``views`` o ``tables`` non è una
+            cartella.
         OSError: una cartella o un file non si può creare.
     """
     directory: Path = resolved.require("content_dir")
     if directory.exists() and not directory.is_dir():
         raise ConfigurationError(f"content_dir '{directory}' is not a directory")
+    for folder in (VIEWS_DIR, TABLES_DIR):
+        path = directory / folder
+        if (path.exists() or path.is_symlink()) and not path.is_dir():
+            raise ConfigurationError(f"'{path}' in content_dir is not a directory")
     directory.mkdir(parents=True, exist_ok=True)
     created: list[str] = []
     skipped: list[str] = []
-    try:
-        (directory / VIEWS_DIR).mkdir()
-        created.append(f"{VIEWS_DIR}/")
-    except FileExistsError:
-        if not (directory / VIEWS_DIR).is_dir():
-            raise ConfigurationError(
-                f"'{directory / VIEWS_DIR}' in content_dir is not a directory"
-            ) from None
-        skipped.append(f"{VIEWS_DIR}/")
+    for folder in (VIEWS_DIR, TABLES_DIR):
+        try:
+            (directory / folder).mkdir()
+            created.append(f"{folder}/")
+        except FileExistsError:
+            if not (directory / folder).is_dir():
+                raise ConfigurationError(
+                    f"'{directory / folder}' in content_dir is not a directory"
+                ) from None
+            skipped.append(f"{folder}/")
     for name, resource in _INIT_FILES.items():
         try:
             # "x" crea e basta: un file comparso nel frattempo o un collegamento non si tocca.

@@ -14,6 +14,7 @@ import sys
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -288,6 +289,42 @@ def deploy_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQu
     return client
 
 
+@pytest.fixture
+def tables_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client BigQuery finto della materializzazione (spec 08): scrive solo tabelle.
+
+    Il dataset personalizzato esiste ed è vuoto.
+    """
+    from pynteracta_dtm import auth  # noqa: PLC0415
+
+    client = bigquery_fakes.FakeBigQueryClient(table_writes=True)
+    client.datasets[bigquery_fakes.CUSTOM_DATASET] = {}
+
+    def bigquery_client(resolved: ResolvedProfile) -> bigquery_fakes.FakeBigQueryClient:
+        client.built += 1
+        return client
+
+    monkeypatch.setattr(auth, "bigquery_client", bigquery_client)
+    return client
+
+
+@dataclass
+class Clock:
+    """L'istante che la materializzazione vede come adesso (spec 08)."""
+
+    now: datetime
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    """Un orologio fermo al 18 dicembre 2026 alle 10 UTC, che i test possono spostare."""
+    from pynteracta_dtm import materialize  # noqa: PLC0415
+
+    found = Clock(datetime(2026, 12, 18, 10, tzinfo=UTC))
+    monkeypatch.setattr(materialize, "_now", lambda: found.now)
+    return found
+
+
 @dataclass
 class ContentRepo:
     """Un repository dei contenuti temporaneo, con il profilo che lo indica (spec 06)."""
@@ -309,6 +346,17 @@ class ContentRepo:
         path.write_bytes(text.encode())
         return path
 
+    @property
+    def tables(self) -> Path:
+        return self.path / "tables"
+
+    def write_table(self, name: str, text: str) -> Path:
+        """Scrive ``tables/<name>.toml`` con ``text``, byte per byte."""
+        self.tables.mkdir(exist_ok=True)
+        path = self.tables / f"{name}.toml"
+        path.write_bytes(text.encode())
+        return path
+
     def files(self) -> list[str]:
         return sorted(path.name for path in self.views.iterdir()) if self.views.exists() else []
 
@@ -319,12 +367,11 @@ class ContentRepo:
 
         ``terminal`` simula un terminale interattivo, e ``answer`` è ciò che la persona scrive.
         """
-        from pynteracta_dtm.cli import app  # noqa: PLC0415
-        from pynteracta_dtm.cli import views as views_cli  # noqa: PLC0415
+        from pynteracta_dtm.cli import _common, app  # noqa: PLC0415
 
         options = ["--config-file", str(self.config), "--output", output]
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(views_cli, "_interactive", lambda: terminal, raising=False)
+            patch.setattr(_common, "interactive", lambda: terminal)
             return CliRunner().invoke(app, [*options, *args], input=answer)
 
 

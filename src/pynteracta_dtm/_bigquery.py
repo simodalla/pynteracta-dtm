@@ -37,6 +37,9 @@ READ_RETRY = bigquery.DEFAULT_RETRY.with_timeout(READ_TIMEOUT)
 WRITE_TIMEOUT = 60.0
 """Secondi di attesa di una scrittura, che si invia una volta sola."""
 
+MATERIALIZE_TIMEOUT = 30 * 60.0
+"""Secondi di attesa della fine di un job di copia; oltre, l'esito è incerto."""
+
 
 BYTES_BILLED_LIMIT = "bytesBilledLimitExceeded"
 """Il motivo con cui BigQuery ferma un job che supera ``maximum_bytes_billed``."""
@@ -119,6 +122,9 @@ def _translate(
     return BigQueryError(f"BigQuery did not respond for the {where} ({type(exc).__name__})")
 
 
+type WrittenKind = Literal["view", "table"]
+"""Che cosa scrive la richiesta: una vista o una tabella."""
+
 type WriteFailureKind = Literal["refused", "failed", "session", "uncertain"]
 """Come è andata una scrittura in errore.
 
@@ -138,14 +144,26 @@ class WriteFailure:
 _ACCESS_DENIED = "accessDenied"
 
 
-def _changed_after_plan(exc: api_exceptions.GoogleAPICallError, *, creating: bool) -> str | None:
+_SUBJECTS: dict[WrittenKind, str] = {"view": "the published view", "table": "the table"}
+
+_PERMISSIONS: dict[WrittenKind, str] = {
+    "view": "the permission to create and update views in the custom dataset",
+    "table": (
+        "the permissions to create and update tables and run query jobs in the custom dataset"
+    ),
+}
+
+
+def _changed_after_plan(
+    exc: api_exceptions.GoogleAPICallError, *, creating: bool, kind: WrittenKind
+) -> str | None:
     """Che cosa è successo all'oggetto dopo il piano, se BigQuery ha rifiutato per questo."""
     if isinstance(exc, (api_exceptions.Conflict, api_exceptions.PreconditionFailed)):
         if creating:
             return "an object with this name appeared after the plan"
-        return "the published view changed after the plan"
+        return f"{_SUBJECTS[kind]} changed after the plan"
     if isinstance(exc, api_exceptions.NotFound) and not creating:
-        return "the published view was deleted after the plan"
+        return f"{_SUBJECTS[kind]} was deleted after the plan"
     return None
 
 
@@ -161,7 +179,9 @@ def _answered_no(exc: api_exceptions.GoogleAPICallError) -> bool:
     return refused and code != HTTPStatus.REQUEST_TIMEOUT
 
 
-def write_failure(exc: BaseException, where: str, *, creating: bool) -> WriteFailure:
+def write_failure(
+    exc: BaseException, where: str, *, creating: bool, kind: WrittenKind = "view"
+) -> WriteFailure:
     """Che cosa si sa di una scrittura finita con ``exc``.
 
     Solo una risposta di BigQuery che dice di no vale come scrittura non avvenuta: ogni altro
@@ -169,8 +189,9 @@ def write_failure(exc: BaseException, where: str, *, creating: bool) -> WriteFai
 
     Args:
         exc: l'errore della richiesta.
-        where: la vista, per esempio ``view 'v' in dataset 'd' of project 'p'``.
-        creating: se la scrittura crea la vista invece di aggiornarla.
+        where: l'oggetto, per esempio ``view 'v' in dataset 'd' of project 'p'``.
+        creating: se la scrittura crea l'oggetto invece di aggiornarlo.
+        kind: se l'oggetto è una vista o una tabella; cambia solo i testi.
     """
     if isinstance(exc, AuthenticationError):
         return WriteFailure("session", str(exc))
@@ -178,12 +199,11 @@ def write_failure(exc: BaseException, where: str, *, creating: bool) -> WriteFai
         # Viene dal rinnovo del token, che precede l'invio.
         return WriteFailure("failed", str(exc))
     if isinstance(exc, api_exceptions.GoogleAPICallError):
-        if changed := _changed_after_plan(exc, creating=creating):
+        if changed := _changed_after_plan(exc, creating=creating, kind=kind):
             return WriteFailure("refused", changed)
         if _answered_no(exc):
             denied = (
-                f"BigQuery denied the write of the {where}: the account needs the permission "
-                "to create and update views in the custom dataset"
+                f"BigQuery denied the write of the {where}: the account needs {_PERMISSIONS[kind]}"
             )
             return WriteFailure("failed", denied if _write_denied(exc) else refusal_reason(exc))
     return WriteFailure(

@@ -236,7 +236,8 @@ WRITING = {m for m in FORBIDDEN_METHODS if m.startswith(("create_", "update_", "
 
 
 @pytest.mark.criterio("07-C18")
-def test_the_code_names_the_writing_methods_only_in_two_functions_of_deploy():
+@pytest.mark.criterio("08-C17")
+def test_the_code_names_the_writing_methods_only_in_the_writing_functions():
     found = set()
     for path in sorted((ROOT / "src").rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -247,12 +248,15 @@ def test_the_code_names_the_writing_methods_only_in_two_functions_of_deploy():
                     for node in ast.walk(function)
                     if isinstance(node, ast.Attribute) and node.attr in WRITING
                 }
-        outside = path.read_text(encoding="utf-8") if path.name != "deploy.py" else ""
+        writers = {"deploy.py", "materialize.py"}
+        outside = path.read_text(encoding="utf-8") if path.name not in writers else ""
         assert not [m for m in WRITING if f"{m}(" in outside], path.name
 
     assert found == {
         ("deploy.py", "_create", "create_table"),
         ("deploy.py", "_update", "update_table"),
+        ("materialize.py", "_create", "create_table"),
+        ("materialize.py", "_update", "update_table"),
     }
 
 

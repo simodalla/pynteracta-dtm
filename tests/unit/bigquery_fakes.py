@@ -16,6 +16,12 @@ programmabili per testo con ``dry_runs``: una ``query`` vera è vietata come una
 
 Con ``view_writes=True`` (spec 07) permette in più di creare e aggiornare le viste del dataset
 personalizzato, e nient'altro: ogni scrittura finisce in ``writes`` e cambia l'``etag``.
+
+Con ``table_writes=True`` (spec 08) permette invece di creare tabelle del dataset personalizzato,
+di aggiornarne descrizione, etichette e partizione, e di lanciare job di copia verso una tabella che
+esiste, o verso una sua partizione, con ``WRITE_TRUNCATE`` e ``CREATE_NEVER``. Il contenuto copiato
+viene dalle query programmate. Gli esiti dei job si programmano per tabella con ``job_plans`` e si
+rileggono con ``get_job``.
 """
 
 from __future__ import annotations
@@ -26,7 +32,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from google.api_core import exceptions as api_exceptions
-from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
+from google.cloud.bigquery import (
+    Dataset,
+    DatasetReference,
+    QueryJobConfig,
+    SchemaField,
+    TableReference,
+)
 from google.cloud.bigquery.table import Row, Table, TableListItem
 
 PROJECT = "example-project"
@@ -36,7 +48,7 @@ COMMUNITY_ID = 1234
 COMMUNITY_VIEW = f"DATAMART_COMM{COMMUNITY_ID}_POST_M"
 CREATED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
-METADATA_METHODS = frozenset({"list_tables", "get_table", "close"})
+METADATA_METHODS = frozenset({"list_tables", "get_table", "get_dataset", "close"})
 READ_METHODS = frozenset({"query", "list_rows"})
 FORBIDDEN_METHODS = frozenset(
     {
@@ -100,6 +112,12 @@ class FakeObject:
     description: str | None = None
     labels: dict[str, str] = field(default_factory=dict)
     etag: str | None = None
+    time_partitioning: dict[str, Any] | None = None
+    partitions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+
+    @property
+    def num_rows(self) -> int:
+        return len(self.rows) + sum(len(rows) for rows in self.partitions.values())
 
     def resource(self, project: str, dataset: str, name: str) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -117,12 +135,16 @@ class FakeObject:
             data["labels"] = dict(self.labels)
         if self.etag is not None:
             data["etag"] = self.etag
+        if self.time_partitioning is not None:
+            data["timePartitioning"] = dict(self.time_partitioning)
+        if self.type == "TABLE":
+            data["numRows"] = str(self.num_rows)
         return data
 
     def list_resource(self, project: str, dataset: str, name: str) -> dict[str, Any]:
         """Come BigQuery nell'elenco: senza SQL, dialetto e descrizione."""
         data = self.resource(project, dataset, name)
-        hidden = {"view", "description", "schema", "etag"}
+        hidden = {"view", "description", "schema", "etag", "numRows"}
         return {key: data[key] for key in data if key not in hidden}
 
 
@@ -137,6 +159,8 @@ class Call:
     config: Any = None
     selected_fields: list[str] | None = None
     max_results: int | None = None
+    job_id: str | None = None
+    job_retry: Any = None
 
 
 @dataclass
@@ -248,6 +272,87 @@ class FakeJob:
         )
 
 
+@dataclass
+class JobPlan:
+    """L'esito programmato del job di copia verso una tabella (spec 08).
+
+    ``submit_error`` è sollevato all'invio, ``wait_error`` nell'attesa del risultato; con
+    ``applied`` i dati si scrivono lo stesso. ``failure`` fa finire il job con quell'errore, senza
+    scrivere. ``state`` è lo stato che ``get_job`` rilegge; ``read_error`` è sollevato da
+    ``get_job``.
+    """
+
+    submit_error: BaseException | None = None
+    wait_error: BaseException | None = None
+    applied: bool = False
+    failure: api_exceptions.GoogleAPICallError | None = None
+    state: str | None = None
+    read_error: BaseException | None = None
+
+
+class FakeTableJob:
+    """Al posto del ``QueryJob`` di una copia: id, stato, errore, byte e righe."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        client: FakeBigQueryClient,
+        job_id: str,
+        *,
+        rows: int,
+        bytes_billed: int,
+        failure: api_exceptions.GoogleAPICallError | None,
+        wait_error: BaseException | None,
+    ) -> None:
+        self._client = client
+        self.job_id = job_id
+        self._rows = rows
+        self._failure = failure
+        self._wait_error = wait_error
+        self.state = "DONE"
+        self.error_result: dict[str, Any] | None = None
+        if failure is not None:
+            errors = failure.errors or [{"reason": "invalid", "message": str(failure.message)}]
+            self.error_result = dict(errors[0])
+        self.total_bytes_billed = None if failure is not None else bytes_billed
+
+    def done(self, *_: Any, **__: Any) -> bool:
+        return self.state == "DONE"
+
+    def result(
+        self,
+        *,
+        max_results: int | None = None,
+        retry: Any = "default",
+        timeout: Any = None,
+        job_retry: Any = "default",
+    ) -> FakeRowIterator:
+        self._client.calls.append(
+            Call(
+                "result",
+                self.job_id,
+                retry,
+                timeout,
+                max_results=max_results,
+                job_id=self.job_id,
+                job_retry=job_retry,
+            )
+        )
+        if self._wait_error is not None:
+            raise self._wait_error
+        if self._failure is not None:
+            raise self._failure
+        return FakeRowIterator([], [], total_rows=self._rows)
+
+
+@dataclass
+class FakeJobState:
+    """Ciò che ``get_job`` rilegge di un job."""
+
+    job_id: str
+    state: str
+    error_result: dict[str, Any] | None
+
+
 class FakeBigQueryClient:
     """Al posto di ``bigquery.Client``: dataset finti, chiamate registrate, errori programmabili.
 
@@ -262,11 +367,17 @@ class FakeBigQueryClient:
         reads: bool = False,
         dry_runs_only: bool = False,
         view_writes: bool = False,
+        table_writes: bool = False,
     ) -> None:
         self.project = project
         self.reads = reads
-        self.dry_runs_only = dry_runs_only or view_writes
+        self.dry_runs_only = dry_runs_only or view_writes or table_writes
         self.view_writes = view_writes
+        self.table_writes = table_writes
+        # Nome della tabella → esito programmato del job di copia.
+        self.job_plans: dict[str, JobPlan] = {}
+        self.table_jobs: dict[str, FakeTableJob] = {}
+        self.job_tables: dict[str, str] = {}
         self.writes: list[Write] = []
         # Nome della vista → eccezione della scrittura, e se la scrittura avviene lo stesso.
         self.write_errors: dict[str, tuple[BaseException, bool]] = {}
@@ -277,6 +388,8 @@ class FakeBigQueryClient:
         self.query_result = FakeQuery()
         self.jobs: list[tuple[str, QueryJobConfig]] = []
         self.datasets: dict[str, dict[str, FakeObject]] = {}
+        # Nome del dataset → scadenza predefinita delle partizioni, in millisecondi.
+        self.partition_defaults: dict[str, int] = {}
         self.errors: dict[str, BaseException] = {}
         self.calls: list[Call] = []
         self.forbidden: list[str] = []
@@ -286,7 +399,7 @@ class FakeBigQueryClient:
         """Aggiunge (o sostituisce) un oggetto e lo restituisce."""
         obj = obj or FakeObject()
         self.datasets.setdefault(dataset, {})[name] = obj
-        if self.view_writes and obj.etag is None:
+        if (self.view_writes or self.table_writes) and obj.etag is None:
             self._touch(obj)
         return obj
 
@@ -331,6 +444,19 @@ class FakeBigQueryClient:
             raise NotFound(f"Not found: Table {target}")
         return Table.from_api_repr(obj.resource(table.project, table.dataset_id, table.table_id))
 
+    def get_dataset(
+        self, dataset: DatasetReference, *, retry: Any = None, timeout: Any = None
+    ) -> Dataset:
+        self.calls.append(Call("get_dataset", dataset.dataset_id, retry, timeout))
+        if dataset.dataset_id in self.errors:
+            raise self.errors[dataset.dataset_id]
+        resource: dict[str, Any] = {
+            "datasetReference": {"projectId": dataset.project, "datasetId": dataset.dataset_id}
+        }
+        if (default := self.partition_defaults.get(dataset.dataset_id)) is not None:
+            resource["defaultPartitionExpirationMs"] = str(default)
+        return Dataset.from_api_repr(resource)
+
     def close(self) -> None:
         self.calls.append(Call("close"))
 
@@ -339,16 +465,22 @@ class FakeBigQueryClient:
             return self._query
         return self._list_rows
 
-    def _query(
+    def _query(  # noqa: PLR0913
         self,
         sql: str,
         *,
         job_config: QueryJobConfig | None = None,
         retry: Any = None,
         timeout: Any = None,
-    ) -> FakeJob:
+        job_id: str | None = None,
+        job_retry: Any = "default",
+    ) -> Any:
         config = job_config or QueryJobConfig()
         dry_run = bool(config.dry_run)
+        if self.table_writes and not dry_run:
+            return self._table_job(
+                sql, config, retry=retry, timeout=timeout, job_id=job_id, job_retry=job_retry
+            )
         if self.dry_runs_only and not dry_run:
             self.forbidden.append("query")
             raise ForbiddenCall("only dry runs are allowed")
@@ -367,6 +499,21 @@ class FakeBigQueryClient:
         programmed = (value for text, value in self.dry_runs.items() if text in sql)
         return next(programmed, self.query_result)
 
+    def _allowed(self, method: str, table: Table, fields: Sequence[str], kinds: set[str]) -> bool:
+        if table.dataset_id != CUSTOM_DATASET:
+            return False
+        if self.table_writes:
+            return (
+                set(fields) <= {"description", "labels", "time_partitioning"}
+                and kinds <= {"TABLE"}
+                and table.view_query is None
+            )
+        return (
+            set(fields) <= {"view_query", "description", "labels"}
+            and kinds <= {"VIEW"}
+            and not (method == "create_table" and table.view_query is None)
+        )
+
     def _write(
         self, method: str, table: Table, fields: Sequence[str], retry: Any, timeout: Any
     ) -> Table:
@@ -374,12 +521,7 @@ class FakeBigQueryClient:
         name = table.table_id
         existing = self.datasets.get(CUSTOM_DATASET, {}).get(name)
         kinds = {obj.type for obj in (existing,) if obj is not None and method == "update_table"}
-        if (
-            table.dataset_id != CUSTOM_DATASET
-            or not set(fields) <= {"view_query", "description", "labels"}
-            or not kinds <= {"VIEW"}
-            or (method == "create_table" and table.view_query is None)
-        ):
+        if not self._allowed(method, table, fields, kinds):
             self.forbidden.append(method)
             raise ForbiddenCall(f"{method} on {table.reference} is not allowed")
         resource = (
@@ -395,18 +537,138 @@ class FakeBigQueryClient:
         if error is None and existing is not None and table.etag not in {None, existing.etag}:
             error, applied = api_exceptions.PreconditionFailed("Precondition check failed"), False
         if applied:
-            obj = existing or self.add(CUSTOM_DATASET, name)
+            obj = existing or self.add(
+                CUSTOM_DATASET, name, FakeObject("TABLE") if self.table_writes else None
+            )
+            if "schema" in resource and method == "create_table":
+                obj.columns = list(resource["schema"].get("fields", []))
+            if "timePartitioning" in resource:
+                partitioning = resource["timePartitioning"]
+                obj.time_partitioning = partitioning and dict(partitioning)
+                default = self.partition_defaults.get(CUSTOM_DATASET)
+                if method == "create_table" and default and "expirationMs" not in partitioning:
+                    # Come BigQuery: la scadenza predefinita del dataset vale alla creazione.
+                    obj.time_partitioning["expirationMs"] = str(default)
             if "view" in resource:
                 obj.view_query = resource["view"]["query"]
                 obj.columns = self._programmed(obj.view_query or "").columns
             if "description" in resource:
                 obj.description = resource["description"]
-            obj.labels = {**obj.labels, **resource.get("labels", {})}
+            obj.labels = {**obj.labels, **(resource.get("labels") or {})}
             self._touch(obj)
             self.dry_runs |= self.dry_runs_after.get(name, {})
         if error is not None:
             raise error
         return table
+
+    def _table_job(  # noqa: PLR0913
+        self,
+        sql: str,
+        config: QueryJobConfig,
+        *,
+        retry: Any,
+        timeout: Any,
+        job_id: str | None,
+        job_retry: Any,
+    ) -> FakeTableJob:
+        """Un job di copia: solo verso una tabella del dataset personalizzato, mai crearla."""
+        destination = config.destination
+        name, _, partition = (destination.table_id if destination else "").partition("$")
+        existing = self.datasets.get(CUSTOM_DATASET, {}).get(name)
+        if (
+            destination is None
+            or destination.dataset_id != CUSTOM_DATASET
+            or config.write_disposition != "WRITE_TRUNCATE"
+            or config.create_disposition != "CREATE_NEVER"
+            or not config.maximum_bytes_billed
+            or (existing is not None and existing.type != "TABLE")
+        ):
+            self.forbidden.append("query")
+            raise ForbiddenCall(f"a query job towards {destination} is not allowed")
+        job_id = job_id or f"example-job-{len(self.jobs)}"
+        self.calls.append(
+            Call("query", sql, retry, timeout, config, job_id=job_id, job_retry=job_retry)
+        )
+        self.jobs.append((sql, config))
+        plan = self.job_plans.get(name, JobPlan())
+        query = self._programmed(sql)
+        failure = plan.failure
+        if failure is None and existing is None:
+            failure = api_exceptions.NotFound(
+                f"Not found: Table {name}", errors=[{"reason": "notFound", "message": "x"}]
+            )
+        if failure is None and query.bytes_billed > int(config.maximum_bytes_billed):
+            failure = api_exceptions.BadRequest(
+                "Query exceeded limit for bytes billed",
+                errors=[{"reason": "bytesBilledLimitExceeded", "message": "limit"}],
+            )
+        if failure is None and existing is not None:
+            failure = self._schema_failure(existing, query, config, partition)
+        error = plan.submit_error or plan.wait_error
+        if failure is None and existing is not None and (error is None or plan.applied):
+            self._copy(existing, query, partition)
+        job = FakeTableJob(
+            self,
+            job_id,
+            rows=len(query.rows),
+            bytes_billed=query.bytes_billed,
+            failure=failure,
+            wait_error=plan.wait_error,
+        )
+        if plan.wait_error is not None and not plan.applied:
+            job.state = "RUNNING"
+        if plan.submit_error is None or plan.applied:
+            self.table_jobs[job_id] = job
+            self.job_tables[job_id] = name
+        if plan.submit_error is not None:
+            self.job_tables[job_id] = name
+            raise plan.submit_error
+        return job
+
+    @staticmethod
+    def _new_columns(obj: FakeObject, query: FakeQuery, partition: str) -> list[dict[str, Any]]:
+        if not partition:
+            return list(query.columns)
+        day = (obj.time_partitioning or {}).get("field", "snapshot_date")
+        return [column(day, "DATE"), *query.columns]
+
+    def _schema_failure(
+        self, obj: FakeObject, query: FakeQuery, config: QueryJobConfig, partition: str
+    ) -> api_exceptions.GoogleAPICallError | None:
+        """Lo schema di una partizione contiene quello della tabella; aggiunte solo se ammesse."""
+        if not partition:
+            return None
+        new = {c["name"].lower() for c in self._new_columns(obj, query, partition)}
+        old = {c["name"].lower() for c in obj.columns}
+        addition = "ALLOW_FIELD_ADDITION" in (config.schema_update_options or [])
+        if not old <= new or (new - old and not addition):
+            return api_exceptions.BadRequest(
+                "Provided Schema does not match Table",
+                errors=[{"reason": "invalid", "message": "schema"}],
+            )
+        return None
+
+    def _copy(self, obj: FakeObject, query: FakeQuery, partition: str) -> None:
+        new = self._new_columns(obj, query, partition)
+        if partition:
+            known = {c["name"].lower() for c in obj.columns}
+            obj.columns = [*obj.columns, *(c for c in new if c["name"].lower() not in known)]
+            obj.partitions[partition] = [dict(row) for row in query.rows]
+        else:
+            obj.columns = new
+            obj.rows = [dict(row) for row in query.rows]
+            obj.partitions = {}
+        self._touch(obj)
+
+    def _get_job(self, job_id: str, *, retry: Any = "default", timeout: Any = None) -> Any:
+        self.calls.append(Call("get_job", job_id, retry, timeout, job_id=job_id))
+        job = self.table_jobs.get(job_id)
+        plan = self.job_plans.get(self.job_tables.get(job_id, ""), JobPlan())
+        if plan.read_error is not None:
+            raise plan.read_error
+        if job is None:
+            raise api_exceptions.NotFound(f"Not found: Job {job_id}")
+        return FakeJobState(job_id, plan.state or job.state, job.error_result)
 
     def _create_table(
         self, table: Table, exists_ok: bool = False, retry: Any = "default", timeout: Any = None
@@ -449,8 +711,11 @@ class FakeBigQueryClient:
             return self._read(name)
         if name == "query" and self.__dict__.get("dry_runs_only"):
             return self._query
-        if name in {"create_table", "update_table"} and self.__dict__.get("view_writes"):
+        writes = self.__dict__.get("view_writes") or self.__dict__.get("table_writes")
+        if name in {"create_table", "update_table"} and writes:
             return self._create_table if name == "create_table" else self._update_table
+        if name == "get_job" and self.__dict__.get("table_writes"):
+            return self._get_job
         if name in FORBIDDEN_METHODS:
 
             def forbidden(*_: object, **__: object) -> None:

@@ -40,6 +40,7 @@ nav:
   - Catalog: catalog.md
   - Reading: reading.md
   - Views: views.md
+  - Tables: tables.md
   - API reference:
       - Configuration: api/config.md
       - Authentication: api/auth.md
@@ -47,3 +48,4 @@ nav:
       - Reading: api/reading.md
       - Export: api/export.md
       - Views: api/views.md
+      - Tables: api/tables.md

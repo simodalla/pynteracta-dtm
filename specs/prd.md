@@ -56,8 +56,8 @@ Da confermare.
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
 02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
 spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, RF-015…RF-018, RF-023d e
-RF-024, confermati con la spec 06, e RF-019, RF-020 e RF-023e, confermati con la spec 07. Uno per
-funzione; il dettaglio arriva con le spec che li toccano.
+RF-024, confermati con la spec 06, RF-019, RF-020 e RF-023e, confermati con la spec 07, e RF-021,
+confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -184,7 +184,8 @@ funzione; il dettaglio arriva con le spec che li toccano.
   testa e in coda; un'intestazione rimasta nel SQL pubblicato non conta come SQL. Il comando
   `content init` prepara una cartella nuova con `views/`, la traccia `AGENTS.md` per le convenzioni
   dell'ente (RF-024) e un `CLAUDE.md` che la richiama; non sovrascrive mai ciò che esiste (spec
-  06).
+  06). Le dichiarazioni delle tabelle stanno in `tables/`, che `content init` crea anche in una
+  cartella preparata prima (spec 08).
 - RF-016. `views pull`: importa nei file le viste che esistono già nel dataset personalizzato,
   tutte o quelle nominate. Solo viste standard in SQL standard: le materializzate e quelle in SQL
   legacy si saltano con un avviso. Un file diverso dal pubblicato non si tocca, salvo `--force`. Gli
@@ -232,7 +233,20 @@ funzione; il dettaglio arriva con le spec che li toccano.
 
 - RF-021. `tables materialize`: copia una vista in una tabella del dataset personalizzato
   dichiarata nel repository dei contenuti. Due modi: sostituzione completa, oppure storico per
-  data, in cui rilanciare nello stesso giorno riscrive la sola parte di quel giorno.
+  data, in cui rilanciare nello stesso giorno riscrive la sola parte di quel giorno. Una tabella è
+  dichiarata da `tables/<nome>.toml`, con `source` (una vista del repository), `mode` (`replace` o
+  `history`), `description` e `max_bytes_billed` (che può solo abbassare il tetto del profilo), e,
+  per lo storico, `date_column` (predefinita `snapshot_date`), `timezone` (predefinito UTC) e
+  `retention_days` (facoltativo, la scadenza delle partizioni). La vista d'origine dev'essere
+  pubblicata uguale al file e gestita (RNF-004). La sostituzione scrive tutta la tabella in
+  un'unica operazione e ne accetta il nuovo schema; lo storico è partizionato per giorno sulla
+  colonna data, scrive il giorno corrente nel fuso dichiarato, riscrive la sola partizione di quel
+  giorno e accetta solo colonne aggiunte. Modo e colonna data di una tabella esistente non
+  cambiano. Il comando mostra un piano, chiede una sola conferma (`--yes` la salta, `--dry-run`
+  mostra il piano e basta) e non scrive nulla se una tabella è non valida, rifiutata od oltre il
+  tetto; poi scrive una tabella alla volta e si ferma al primo errore, senza tornare indietro.
+  Dopo un esito incerto rilegge una volta lo stato del job. `tables check` controlla le
+  dichiarazioni con la prova a secco, senza scrivere (spec 08).
 - RF-022. `export run`: esegue le esportazioni dichiarate nel repository dei contenuti, scrivendo
   ogni risultato in un file della cartella indicata, nei formati di RF-013. Il file compare nella
   destinazione solo a scrittura completata.
@@ -246,13 +260,17 @@ funzione; il dettaglio arriva con le spec che li toccano.
   non riusano 0–5 (spec 03).
 - RF-023c. Codice di uscita 6, query rifiutata per costo: la stima della prova a secco supera il
   tetto ai byte, o BigQuery ferma il job per il tetto. I codici successivi di RF-023 non
-  riusano 0–6 (spec 05).
+  riusano 0–6 (spec 05). Vale anche per `tables materialize`: la stima di una copia oltre il tetto
+  prima di scrivere, o un job di copia fermato da BigQuery (spec 08).
 - RF-023d. Codici di uscita delle viste: 7 viste non valide (`views check`); 8 differenze trovate da
   `views diff --exit-code`. I codici successivi di RF-023 non riusano 0–8 (spec 06).
-  Il 7 vale anche per `views deploy` (spec 07).
+  Il 7 vale anche per `views deploy` (spec 07), per `tables check` e `tables materialize` (spec
+  08).
 - RF-023e. Codici di uscita di `views deploy`: 9 pubblicazione rifiutata per proteggere ciò che è
   pubblicato; 10 scrittura dall'esito incerto. I codici successivi di RF-023 non riusano 0–10
-  (spec 07).
+  (spec 07). Valgono anche per `tables materialize`: 9 tabella rifiutata per proteggere ciò che
+  c'è, 10 scrittura dall'esito incerto; dopo l'inizio delle scritture prevale il primo fra 10, 5,
+  6 e 9 (spec 08).
 - RF-025. Log della CLI sullo standard error, livello predefinito `WARNING`, con opzione globale
   `--log-level` e variabile `PYNTERACTA_DTM_LOG_LEVEL`; lo standard output resta per i dati
   (spec 03).
@@ -266,7 +284,8 @@ funzione; il dettaglio arriva con le spec che li toccano.
   versione installata; la parte dell'ente è l'`AGENTS.md` del repository (spec 06).
   La pubblicazione la approva una persona: l'agente le mostra il piano, usa `--yes`, `--adopt` e
   `--force` solo se lei lo chiede dopo averlo visto, e non rilancia da sé dopo un esito incerto
-  (spec 07).
+  (spec 07). La guida descrive anche le tabelle materializzate, con la stessa regola per il piano
+  di `tables materialize` e `--yes` (spec 08).
 
 ### Ordine di realizzazione previsto
 
@@ -281,7 +300,7 @@ funzione; il dettaglio arriva con le spec che li toccano.
 ## 4. Requisiti non funzionali
 
 Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal maintainer con la spec
-01, e RNF-006 e RNF-008, confermati con la spec 05.
+01, RNF-006 e RNF-008, confermati con la spec 05, e RNF-005, confermato con la spec 08.
 
 - RNF-001. Segreti mai nei log: refresh token, access token, codice di autorizzazione,
   verificatore PKCE e client secret non compaiono in log, messaggi di errore o uscite della CLI.
@@ -299,11 +318,16 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   vengono toccate. Una vista pubblicata è gestita se porta il contrassegno di RF-019 e l'impronta
   corrisponde a ciò che è pubblicato. Su una che non lo è si scrive solo se ha un file e, inoltre, è
   uguale al file, e allora si aggiunge il solo contrassegno, oppure una persona la indica per nome
-  con `--adopt` o `--force`. Una vista senza file non si tocca mai (spec 07).
+  con `--adopt` o `--force`. Una vista senza file non si tocca mai (spec 07). Una tabella è gestita
+  se porta il contrassegno dello strumento; un nome occupato da una vista o da una tabella senza
+  contrassegno non si scrive mai, e una tabella senza dichiarazione non si tocca. La copia è
+  generata dallo strumento dalla dichiarazione. La scadenza delle partizioni dichiarata con
+  `retention_days` è una regola dell'ente applicata da BigQuery, non un'eliminazione decisa dallo
+  strumento, che non elimina mai tabelle o partizioni (spec 08).
 - RNF-005. Nessuna scrittura ripetuta in automatico: una scrittura dall'esito incerto non si
   ritenta da sola; l'errore risale al chiamante. Le letture possono essere ritentate. La
   materializzazione è costruita per poter essere rilanciata da una persona senza duplicare dati
-  (RF-021).
+  (RF-021): la sostituzione riscrive la stessa tabella, lo storico lo stesso giorno (spec 08).
 - RNF-006. Tetto ai costi: ogni query parte con un tetto ai byte fatturabili, con un valore
   predefinito prudente e modificabile nel profilo.
 - RNF-007. Dati personali fuori dai log: contenuti delle righe, nomi ed email non compaiono nei
@@ -320,7 +344,8 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   con progetto e dataset presi da variabili d'ambiente non versionate. Leggono soltanto, tranne
   uno: con una variabile dedicata può creare nel dataset personalizzato viste di prova con un
   prefisso riservato, che non leggono dati del datamart, e alla fine elimina solo quelle create in
-  quella esecuzione (spec 07).
+  quella esecuzione (spec 07). Con la stessa variabile crea anche tabelle di prova, con lo stesso
+  prefisso e righe finte, ed elimina solo ciò che ha creato (spec 08).
 - RNF-010. Soglie che non scendono: copertura minima 85 %, lint e tipi senza errori; non si
   allentano senza un ADR.
 - RNF-011. Stesso stack e stesse convenzioni di `pynteracta`: Python ≥ 3.12, `uv`, `hatchling`,
@@ -356,7 +381,8 @@ Da confermare.
   dichiarazioni, non dati.
 - **Dati scritti su BigQuery**: le tabelle materializzate (RF-021) copiano nel dataset
   personalizzato i dati della vista di origine e, nel modo con storico, li conservano nel tempo.
-  Quali dati copiare e per quanto tenerli lo decide l'ente che le dichiara.
+  Quali dati copiare e per quanto tenerli lo decide l'ente che le dichiara, con `retention_days`.
+  Confermato con la spec 08: lo strumento non mostra righe nel piano, nel resoconto o nei log.
 - **Dati che arrivano a un modello**: quando lo strumento è usato da un agente, le righe di
   anteprime e query entrano nella conversazione con il modello. I limiti di RNF-008 riducono
   l'esposizione; la scelta delle colonne da escludere spetta all'ente.
@@ -446,3 +472,12 @@ Da chiudere prima o durante le prime spec.
   (la persona approva il piano) e RNF-004 (quando una vista è gestita e quando si può adottare), che
   non si allenta; aggiunto e confermato RF-023e (codici di uscita 9 e 10). Chiusa la questione
   "Scritture nei test di integrazione": uno solo può scrivere, con una variabile dedicata (RNF-009).
+- 2026-12-18: spec 08 (tabelle materializzate). Confermato RF-021 e precisato con le dichiarazioni
+  in `tables/`, i due modi, la conservazione con `retention_days`, il contrassegno senza adozione,
+  il piano con una sola conferma, il tutto o niente prima di scrivere, lo stop al primo errore, la
+  rilettura del job dopo un esito incerto e il comando `tables check`; precisati RF-015 (`tables/`
+  creata da `content init`), RF-024 (la guida descrive le tabelle), RF-023c, RF-023d e RF-023e (6,
+  7, 9 e 10 anche per le tabelle), RNF-004 (quando una tabella è gestita; la scadenza delle
+  partizioni non è un'eliminazione dello strumento), che non si allenta, e RNF-009 (il test che
+  scrive crea anche tabelle); confermati RNF-005 per la materializzazione e §6 per i dati scritti
+  su BigQuery. Nessun requisito nuovo. La prova sul datamart reale resta facoltativa.

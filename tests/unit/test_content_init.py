@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Preparazione di un repository dei contenuti: ``content init`` (spec 06)."""
+"""Preparazione di un repository dei contenuti: ``content init`` (spec 06 e 08)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pynteracta_dtm.cli._common import EXIT_CONFIG, EXIT_GENERIC, EXIT_SUCCESS
 from pynteracta_dtm.config import resolve_profile
 from pynteracta_dtm.logging import configure_logging
 
-ALL = ["views/", "AGENTS.md", "CLAUDE.md"]
+ALL = ["views/", "tables/", "AGENTS.md", "CLAUDE.md"]
 
 runner = CliRunner()
 
@@ -150,3 +150,59 @@ def test_views_that_is_a_file_is_a_configuration_error(init, tmp_path):
     assert "views" in result.stderr
     assert "not a directory" in result.stderr
     assert (tmp_path / "views").read_text(encoding="utf-8") == "ours"
+
+
+@pytest.mark.criterio("08-C22")
+def test_creates_tables_in_a_repository_prepared_before(init, tmp_path):
+    (tmp_path / "views").mkdir()
+    (tmp_path / "AGENTS.md").write_text("# Ours\n", encoding="utf-8")
+    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+
+    result = init(tmp_path, "--output", "json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    shown = json.loads(result.stdout)
+    assert (shown["created"], shown["skipped"]) == (
+        ["tables/"],
+        ["views/", "AGENTS.md", "CLAUDE.md"],
+    )
+    assert (tmp_path / "tables").is_dir()
+    assert list((tmp_path / "tables").iterdir()) == []
+    assert (tmp_path / "AGENTS.md").read_text(encoding="utf-8") == "# Ours\n"
+
+
+@pytest.mark.criterio("08-C22")
+def test_existing_tables_is_skipped_and_kept(init, tmp_path):
+    (tmp_path / "tables").mkdir()
+    (tmp_path / "tables" / "example_t.toml").write_text('source = "x"\n', encoding="utf-8")
+
+    result = init(tmp_path)
+
+    assert result.exit_code == EXIT_SUCCESS
+    assert "Skipped tables/ (already exists)" in result.stdout
+    assert (tmp_path / "tables" / "example_t.toml").read_text(encoding="utf-8") == 'source = "x"\n'
+
+
+@pytest.mark.criterio("08-C22")
+def test_tables_that_is_a_file_is_a_configuration_error(init, tmp_path):
+    (tmp_path / "tables").write_text("ours", encoding="utf-8")
+
+    result = init(tmp_path)
+
+    assert result.exit_code == EXIT_CONFIG
+    assert "tables" in result.stderr
+    assert "not a directory" in result.stderr
+    assert (tmp_path / "tables").read_text(encoding="utf-8") == "ours"
+    assert not (tmp_path / "AGENTS.md").exists()
+
+
+@pytest.mark.criterio("08-C22")
+def test_the_agents_template_has_a_section_on_tables(init, tmp_path):
+    init(tmp_path)
+
+    text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+
+    assert "## Materialized tables" in text
+    assert "tables/" in text
+    assert "tables materialize --dry-run" in text
+    assert "retention_days" in text

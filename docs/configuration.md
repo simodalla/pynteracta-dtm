@@ -52,7 +52,7 @@ If the file does not exist, the configuration is empty and the current profile i
 | `max_bytes_billed` | cap on the bytes billed by each query | `1073741824` (1 GiB) | integer greater than zero |
 | `max_rows` | most rows a query or a preview shows on the screen | `100` | integer greater than zero |
 | `hidden_columns` | columns that `preview` never shows nor exports | none | list of column names; in `config set`, in environment variables and options, names separated by commas |
-| `content_dir` | directory of the content repository, used by the `content` and [`views`](views.md) commands | none | path |
+| `content_dir` | directory of the content repository, used by the `content`, [`views`](views.md) and [`tables`](tables.md) commands | none | path |
 | `pynteracta_profile` | `pynteracta` profile used for field labels | none | not empty |
 
 In paths, `~` stands for your home directory. Only the form of the values is checked: the tool

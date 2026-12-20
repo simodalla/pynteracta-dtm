@@ -33,6 +33,7 @@ from google.cloud.bigquery import Table, TableReference
 
 from pynteracta_dtm import _views, auth
 from pynteracta_dtm._bigquery import WRITE_TIMEOUT, write_failure
+from pynteracta_dtm._views import ColumnChanges
 from pynteracta_dtm.content import same_text
 from pynteracta_dtm.exceptions import (
     AuthenticationError,
@@ -95,21 +96,6 @@ _BLOCKING = frozenset({"invalid", "refused"})
 _COLUMNS_LATER = "the columns that change will be known only when it is checked again"
 
 _log = structlog.get_logger("pynteracta_dtm.deploy")
-
-
-@dataclass(frozen=True, slots=True)
-class ColumnChanges:
-    """Le colonne che cambiano rispetto alla vista pubblicata; quelle annidate con il percorso.
-
-    Attributes:
-        removed: le colonne che non ci sono più.
-        added: le colonne nuove.
-        retyped: per ogni colonna con il tipo cambiato, nome, tipo pubblicato e tipo nuovo.
-    """
-
-    removed: tuple[str, ...] = ()
-    added: tuple[str, ...] = ()
-    retyped: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,15 +219,7 @@ class DeployReport:
 
 def _view_json(view: ViewDeploy) -> dict[str, Any]:
     values = dataclasses.asdict(view)
-    if view.columns is not None:
-        values["columns"] = {
-            "removed": list(view.columns.removed),
-            "added": list(view.columns.added),
-            "retyped": [
-                {"name": name, "published": old, "file": new}
-                for name, old, new in view.columns.retyped
-            ],
-        }
+    values["columns"] = _views.columns_json(view.columns)
     return {key: list(v) if isinstance(v, tuple) else v for key, v in values.items()}
 
 

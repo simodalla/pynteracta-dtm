@@ -13,9 +13,11 @@ when it is stricter than this guide, follow it.
 - The **read dataset** holds the datamart. It is read-only.
 - The **custom dataset** holds the views of your organisation.
 - The **content repository** is a directory, usually under version control, that keeps those views
-  as files in `views/`. The profile names it with `content_dir`.
+  as files in `views/`, and in `tables/` the declarations of the tables that copy some of them. The
+  profile names it with `content_dir`.
 
-Only `views deploy` writes to BigQuery, and only views of the custom dataset that have a file. The
+Only `views deploy` and `tables materialize` write to BigQuery: the first only views of the custom
+dataset that have a file, the second only tables of the custom dataset that have a declaration. The
 commands need a profile and an open Google session: if one exits with 3 or 4, ask the person you work with to fix the profile or to run
 `pynteracta-dtm auth login`. Do not try to log in yourself.
 
@@ -177,6 +179,64 @@ does not go back: the views already published stay, the others are `not_attempte
 - If it exits with 7 after publishing, a view in `downstream` does not work any more: report it at
   once.
 
+## Materialized tables
+
+A materialized table copies a view of the content repository into a table of the custom dataset, so
+that reports read the copy instead of running the view each time. Each table is declared by a file
+`tables/<name>.toml`, where `<name>` is the name of the table:
+
+```toml
+source = "example_open_tasks"   # a view in views/, published equal to its file
+mode = "history"                # "replace" or "history"
+description = "Open tasks, one copy per day"
+date_column = "snapshot_date"   # history only; default snapshot_date
+timezone = "Europe/Rome"        # history only; default UTC
+retention_days = 400            # history only; days of history to keep; default: all
+max_bytes_billed = 1000000000   # optional; can only lower the limit of the profile
+```
+
+- With `mode = "replace"` every run replaces the whole table with the rows of the view.
+- With `mode = "history"` the table is partitioned by day on `date_column`, and every run replaces
+  only the day of today in `timezone`, so the table keeps one copy of the view per day. With
+  `retention_days` BigQuery deletes the days older than that; without it every day is kept, unless
+  the custom dataset has a default expiration for its partitions, which then applies.
+- The mode and the date column of an existing table cannot change. A history only accepts new
+  columns: if the view drops or changes a column, the table is refused.
+
+```bash
+pynteracta-dtm --output json tables check
+pynteracta-dtm --output json tables materialize --dry-run
+pynteracta-dtm --output json tables materialize --yes example_open_tasks_history
+```
+
+`tables check` checks the declarations and runs a free dry run of the source views; it writes
+nothing. Publish the source view with `views deploy` first: `tables materialize` copies only a view
+that is published equal to its file.
+
+`tables materialize` makes a plan, asks for confirmation and writes. As with `views deploy`:
+
+- `--dry-run` shows the plan and writes nothing. You can always use it. Show the person the whole
+  plan: the action for each table, the day of a history, the estimate of bytes, the columns that
+  change, what changes in the declaration, and the warnings.
+- `--yes` writes without asking. Use it only after the person has seen the plan and said yes, and
+  for the same tables. A timer that runs every day also uses `--yes`, once the person has set it up.
+
+In the plan, `action` is `create`, `update`, `invalid`, `refused` or `over_limit`. If one table is
+not `create` or `update` nothing is written: the command exits with 7 if one is not valid,
+otherwise exits with 9 if one is refused (the name belongs to something this tool did not create,
+or the source view is not published equal to its file), otherwise exits with 6 if one would process
+more bytes than its limit. Fix it, or name the other tables.
+
+The tables are written one at a time, and the command stops at the first problem without going
+back. After an error, running it again does not duplicate rows: it replaces the same table, or the
+same day of a history.
+
+- If it exits with 5 or 6, the table was not written: BigQuery refused it, or stopped the copy at the
+  limit of bytes. Report `reason`.
+- If it exits with 9 after the plan, something changed in the meantime. Read `reason` and ask.
+- If it exits with 10, it is not known whether a write happened: do not run it again. Report
+  `reason`, `found` (what the copy job did) and `job_id`, and let the person look at the table.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -186,9 +246,9 @@ does not go back: the views already published stay, the others are `not_attempte
 | 2 | wrong usage: unknown option or view name, SQL that is not a single read |
 | 3 | profile not valid or incomplete, or content repository missing |
 | 4 | Google session missing, expired or revoked |
-| 5 | error from BigQuery or from the network; in a deploy, also a write that BigQuery refused |
-| 6 | query refused because of its cost |
-| 7 | `views check` or `views deploy` found at least one view that is not valid |
+| 5 | error from BigQuery or from the network; in a deploy or materialization, also a write that BigQuery refused |
+| 6 | query refused because of its cost; in `tables materialize`, also a copy over the limit |
+| 7 | `views check`, `views deploy`, `tables check` or `tables materialize` found at least one view or table that is not valid |
 | 8 | `views diff --exit-code` found at least one view that is not equal |
-| 9 | `views deploy` was refused, to protect what is published |
-| 10 | `views deploy`: it is not known whether a write happened |
+| 9 | `views deploy` or `tables materialize` was refused, to protect what is there |
+| 10 | `views deploy` or `tables materialize`: it is not known whether a write happened |
