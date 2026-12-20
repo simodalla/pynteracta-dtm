@@ -1,28 +1,40 @@
 # Verifica 09 – Esportazioni dichiarate: `export check` e `export run`
 
 Data: 2026-12-20
-Commit verificato: `c774a60` (branch `spec_09_esportazioni_dichiarate`)
-Esito: **nessun problema trovato; la spec resta `approvata`**. I controlli automatici sono verdi, ogni
-criterio ha i suoi test e i "Requisiti nuovi" sono nel PRD. Resta non fatto T16, la prova manuale e
-facoltativa sul datamart reale, che spetta al maintainer: `Stato: chiusa` si imposta dopo quella
-prova, o quando il maintainer decide di chiudere senza farla.
+Commit verificato: `f2cb6ae` (branch `spec_09_esportazioni_dichiarate`)
+Esito: **chiusa**. I controlli automatici sono verdi, tutti i task sono fatti, ogni criterio ha i suoi
+test, i "Requisiti nuovi" sono nel PRD e la prova sul datamart reale è riuscita. Il primo giro della
+verifica (stesso giorno, commit `c774a60`) non aveva trovato problemi ma aveva lasciato la spec
+`approvata`, perché T16 non era fatto.
 
 ## Task
 
 | Task | Stato |
 |---|---|
 | T01–T15, T17 | fatti, un commit ciascuno (`09-T01`…`09-T15`, `09-T17`) |
-| T16 – Prova di esportazione sul datamart reale (manuale, facoltativa) | **non fatta**, casella non spuntata ed esito non compilato; `tests/integration/test_exports_live.py` è scritto ma non è mai stato lanciato |
+| T16 – Prova di esportazione sul datamart reale (manuale, facoltativa) | fatta su richiesta del maintainer (`44d4e2f`), 4 test su 4, nessun oggetto di prova rimasto, esito in `tasks.md` |
+| Fuori task | `f2cb6ae`: correzione del solo test dal vivo, che rileggeva il job senza la località del dataset |
 
-T17 è stato fatto senza l'esito di T16: se la prova contraddicesse la spec o il piano, la correzione
-andrebbe in un task aggiunto, come dice T16.
+T16 è stato fatto dopo T17, che ne dipendeva "se fatto". L'esito non contraddice spec né piano e
+non ha chiesto correzioni a spec, piano, codice o PRD: l'ordine invertito non ha conseguenze.
+
+Che cosa ha dato la prova, come annotato in `tasks.md`:
+
+- per la vista e per la tabella i quattro formati hanno le colonne e le righe attese, e
+  l'esportazione con `dated` ha il giorno nel nome;
+- le righe di una vista con `ORDER BY` si ritrovano nel file nello stesso ordine: un'osservazione
+  su un esempio piccolo, che la documentazione di BigQuery non garantisce e che la spec non promette;
+- i byte fatturati del resoconto coincidono con quelli del job;
+- i job delle esportazioni non hanno una tabella di destinazione propria e portano il tetto.
+
+Questa verifica non ha rilanciato il test dal vivo: ne riporta l'esito registrato.
 
 ## Criteri → test
 
 La mappa è ricavata dai marker `@pytest.mark.criterio`: 211 riferimenti, nessuno cita un criterio
 inesistente, nessun criterio è senza test. I test stanno in `tests/unit/` e passano; quelli di
 `tests/integration/` sono esclusi dal giro normale. La spec non prevede verifiche manuali
-obbligatorie.
+obbligatorie; quella facoltativa è T16, con l'esito registrato.
 
 | Criterio | Test | Esito |
 |---|---|---|
@@ -121,7 +133,15 @@ scoperta anche prima. Nessuna è nel codice scritto per le esportazioni.
 
 ## Problemi
 
-Nessuno che blocchi la chiusura, oltre a T16 non fatto. Da sapere:
+Nessuno aperto. Trovato con T16 e risolto:
+
+- **Rilettura del job nel test dal vivo.** `test_what_bigquery_does_not_document` rileggeva il job
+  con `get_job` senza località e, su un dataset fuori dalla località predefinita, non lo trovava:
+  il test non falliva, ma non riportava i byte fatturati del job. Con `f2cb6ae` passa la località
+  del dataset. È un difetto del solo test: il codice delle esportazioni non rilegge i job. Dopo la
+  correzione i controlli sono stati rilanciati, tutti verdi.
+
+Da sapere, senza effetto sulla chiusura:
 
 1. **Test della spec 08 adattato.** `test_guide.py::test_the_example_declaration_in_the_guide_is_valid`
    (08-C23) prendeva l'unico blocco TOML della guida; ora che la guida ne ha due prende quello
@@ -134,3 +154,9 @@ Nessuno che blocchi la chiusura, oltre a T16 non fatto. Da sapere:
    `AGENTS.md` e `CLAUDE.md` ma non `tables/` né `exports/`; le eccezioni della spec 08
    (`DeclarationError`, `UnknownTableError`, quelle di `materialize`) non sono in
    `exceptions.__all__`, mentre quelle della spec 09 ci sono.
+4. **Fuori dalla spec, da valutare a parte.** `materialize._read_job` (spec 08) rilegge il job dopo
+   un esito incerto con la stessa chiamata `get_job` senza località che T16 ha visto non trovare il
+   job. Se vale anche lì, su un dataset fuori dalla località predefinita la rilettura dà sempre
+   "sconosciuto": l'esito resta incerto e il comando esce con 10, quindi nulla di sbagliato viene
+   scritto o dichiarato riuscito, ma la rilettura non serve allo scopo. Non è stato provato sul
+   datamart reale.

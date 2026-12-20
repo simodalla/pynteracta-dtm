@@ -1,6 +1,6 @@
 # 09 – Esportazioni dichiarate: `export check` ed `export run`
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_09_esportazioni_dichiarate`
 Requisiti del PRD: RF-022; toccati RF-001 (campo nuovo del profilo), RF-013 (formati e output),
 RF-014 (libreria), RF-015 (repository dei contenuti e `content init`), RF-023 (codici di uscita),
