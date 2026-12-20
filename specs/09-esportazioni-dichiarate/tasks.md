@@ -191,7 +191,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire dove il codice non li soddisfa ancora.
   2. Correggere log e messaggi che riportano ciò che non devono.
 
-### [ ] T13 – Guida per l'agente
+### [x] T13 – Guida per l'agente
 
 - Criteri: 09-C24 (guida)
 - Dipende da: T11

@@ -13,11 +13,15 @@ when it is stricter than this guide, follow it.
 - The **read dataset** holds the datamart. It is read-only.
 - The **custom dataset** holds the views of your organisation.
 - The **content repository** is a directory, usually under version control, that keeps those views
-  as files in `views/`, and in `tables/` the declarations of the tables that copy some of them. The
-  profile names it with `content_dir`.
+  as files in `views/`, in `tables/` the declarations of the tables that copy some of them, and in
+  `exports/` the declarations of the files written from views and tables. The profile names it with
+  `content_dir`.
+- The **export directory** is a directory on the computer that runs the command, where `export run`
+  writes those files. The profile names it with `export_dir`.
 
 Only `views deploy` and `tables materialize` write to BigQuery: the first only views of the custom
-dataset that have a file, the second only tables of the custom dataset that have a declaration. The
+dataset that have a file, the second only tables of the custom dataset that have a declaration.
+`export run` only reads from BigQuery and writes files in the export directory. The
 commands need a profile and an open Google session: if one exits with 3 or 4, ask the person you work with to fix the profile or to run
 `pynteracta-dtm auth login`. Do not try to log in yourself.
 
@@ -237,6 +241,64 @@ same day of a history.
 - If it exits with 10, it is not known whether a write happened: do not run it again. Report
   `reason`, `found` (what the copy job did) and `job_id`, and let the person look at the table.
 
+## Exports
+
+An export writes all the rows and columns of a view or of a materialized table to a file, for
+programs that do not read BigQuery. Each export is declared by a file `exports/<name>.toml`:
+
+```toml
+source = "example_open_tasks"   # a view in views/ or a table declared in tables/
+format = "csv"                  # "csv", "json", "yaml" or "parquet"
+dated = true                    # optional; puts the day of the run in the file name
+timezone = "Europe/Rome"        # optional, only with dated = true; default UTC
+max_bytes_billed = 1000000000   # optional; can only lower the limit of the profile
+```
+
+- `source` and `format` are required. `dated`, `timezone` and `max_bytes_billed` are optional, and
+  there are no other keys: a declaration cannot choose a directory or a path.
+- The file is `<name>.<extension>`, or `<name>_<YYYY-MM-DD>.<extension>` with `dated = true`, where
+  the day is today in `timezone`. It is written directly in the directory that the profile names
+  with `export_dir`, and it replaces the file of the same name. Files are never deleted: with
+  `dated = true` there is one file per day, and the old ones stay.
+- The export reads what is published in the custom dataset under the name of `source`. Publish a
+  view with `views deploy`, and write a table with `tables materialize`, before you export it.
+- `hidden_columns` and `max_rows` do not apply: the file holds every column and every row of the
+  source. What goes out is decided by the SQL of the view.
+
+```bash
+pynteracta-dtm --output json export check
+pynteracta-dtm --output json export run --dry-run
+pynteracta-dtm --output json export run example_open_tasks_export
+```
+
+`export check` checks the declarations and runs a free dry run of the read of each source; it
+writes nothing and exits with 7 if one declaration is not valid.
+
+`export run` makes a plan and writes the files, without asking: it has no confirmation, because it
+writes nothing to BigQuery. `export run --dry-run` shows the plan and writes nothing, not even the
+export directory.
+
+- You can always use `export check` and `export run --dry-run`.
+- Run `export run` without `--dry-run` only when the person asks for it: it writes files with rows
+  of the datamart on the computer, and each run is billed by BigQuery. A timer that runs every day
+  also uses it, once the person has set it up.
+- Do not read the exported files on your own initiative. They can contain personal data, and no
+  limit of the profile applies to them. If you need to see values, use `preview` or `query`.
+
+In the plan, `action` is `write`, `invalid` or `over_limit`. If one export is not `write` nothing
+is written: the command exits with 7 if one is not valid, otherwise exits with 6 if one would
+process more bytes than its limit. Fix it, or name the other exports. A warning tells you when the
+published source is not the one of the content repository, for example a view that differs from
+its file: the export still runs, so tell the person.
+
+After a run, `outcome` is `written`, `failed` or `not_attempted`, and `reason` says why. An export
+that fails does not stop the others, and its previous file stays as it was. The command exits with
+the code of the first export that failed, in name order: 5 for an error from BigQuery or from the
+network, 6 for a job that BigQuery stopped at the limit of bytes, 1 for a file that cannot be
+written, 2 for a value that does not fit a Parquet column. If the Google session is not valid any
+more, the command stops, the other exports are `not_attempted` and it exits with 4. Running it
+again writes the same files again.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -247,8 +309,8 @@ same day of a history.
 | 3 | profile not valid or incomplete, or content repository missing |
 | 4 | Google session missing, expired or revoked |
 | 5 | error from BigQuery or from the network; in a deploy or materialization, also a write that BigQuery refused |
-| 6 | query refused because of its cost; in `tables materialize`, also a copy over the limit |
-| 7 | `views check`, `views deploy`, `tables check` or `tables materialize` found at least one view or table that is not valid |
+| 6 | query refused because of its cost; in `tables materialize` and `export run`, also a copy or an export over the limit |
+| 7 | `views check`, `views deploy`, `tables check`, `tables materialize`, `export check` or `export run` found at least one view, table or export that is not valid |
 | 8 | `views diff --exit-code` found at least one view that is not equal |
 | 9 | `views deploy` or `tables materialize` was refused, to protect what is there |
 | 10 | `views deploy` or `tables materialize`: it is not known whether a write happened |
