@@ -209,6 +209,9 @@ Persistent=true
 WantedBy=timers.target
 ```
 
+To write a table to a file after it is materialized, declare an [export](exports.md) and add
+`export run` to the same unit, after `tables materialize`.
+
 On a server the session of the profile lives in a file; see [authentication](authentication.md).
 Standard output holds a single JSON object with `tables`, `warnings` and, after the writes,
 `stopped` (why the run stopped, or `null`). With `--dry-run`, or when nothing can be written, the

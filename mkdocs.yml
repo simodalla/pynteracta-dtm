@@ -41,6 +41,7 @@ nav:
   - Reading: reading.md
   - Views: views.md
   - Tables: tables.md
+  - Exports: exports.md
   - API reference:
       - Configuration: api/config.md
       - Authentication: api/auth.md
@@ -49,3 +50,4 @@ nav:
       - Export: api/export.md
       - Views: api/views.md
       - Tables: api/tables.md
+      - Exports: api/exports.md

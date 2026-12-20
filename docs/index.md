@@ -41,7 +41,9 @@ published, `views deploy` publishes them after showing a plan and asking for con
 `guide` prints a guide for coding agents; see [views](views.md). A view can be copied into a
 table of the custom dataset, replaced at every run or kept as a daily history: `tables check`
 checks the declarations and `tables materialize` writes the tables after showing a plan; see
-[tables](tables.md). From Python, the library gives an authenticated BigQuery client
+[tables](tables.md). Views and tables can be written to files for the programs that do not read
+BigQuery, in CSV, JSON, YAML or Parquet, also with the day in the name: `export check` checks the
+declarations and `export run` writes the files; see [exports](exports.md). From Python, the library gives an authenticated BigQuery client
 and the same catalog, query, export and view functions. The features
 listed above arrive one at a time; this page is updated as they land.
 
@@ -54,5 +56,6 @@ listed above arrive one at a time; this page is updated as they land.
 - [Reading](reading.md): query, preview and export the data.
 - [Views](views.md): keep the custom views as SQL files, check, compare and publish them.
 - [Tables](tables.md): copy views into tables, replaced at every run or kept as a daily history.
+- [Exports](exports.md): write views and tables to files, also one file a day.
 - [Source code](https://github.com/simodalla/pynteracta-dtm): issues and contributions are
   welcome; see `CONTRIBUTING.md` in the repository.

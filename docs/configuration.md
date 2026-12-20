@@ -34,6 +34,7 @@ max_bytes_billed = 1073741824
 max_rows = 100
 hidden_columns = ["example_email"]
 content_dir = "~/example-content"
+export_dir = "~/example-exports"
 pynteracta_profile = "example"
 ```
 
@@ -52,7 +53,8 @@ If the file does not exist, the configuration is empty and the current profile i
 | `max_bytes_billed` | cap on the bytes billed by each query | `1073741824` (1 GiB) | integer greater than zero |
 | `max_rows` | most rows a query or a preview shows on the screen | `100` | integer greater than zero |
 | `hidden_columns` | columns that `preview` never shows nor exports | none | list of column names; in `config set`, in environment variables and options, names separated by commas |
-| `content_dir` | directory of the content repository, used by the `content`, [`views`](views.md) and [`tables`](tables.md) commands | none | path |
+| `content_dir` | directory of the content repository, used by the `content`, [`views`](views.md), [`tables`](tables.md) and [`export`](exports.md) commands | none | path |
+| `export_dir` | directory where `export run` writes the [exported files](exports.md); it is created if missing | none | path |
 | `pynteracta_profile` | `pynteracta` profile used for field labels | none | not empty |
 
 In paths, `~` stands for your home directory. Only the form of the values is checked: the tool
@@ -114,7 +116,7 @@ configuration error that names the variable or the option.
 |---|---|
 | `PYNTERACTA_DTM_CONFIG_FILE` | path of the config file |
 | `PYNTERACTA_DTM_PROFILE` | profile to use |
-| `PYNTERACTA_DTM_PROJECT`, `PYNTERACTA_DTM_READ_DATASET`, `PYNTERACTA_DTM_CUSTOM_DATASET`, `PYNTERACTA_DTM_GOOGLE_CLIENT_ID`, `PYNTERACTA_DTM_SESSION_STORE`, `PYNTERACTA_DTM_SESSION_DIR`, `PYNTERACTA_DTM_MAX_BYTES_BILLED`, `PYNTERACTA_DTM_MAX_ROWS`, `PYNTERACTA_DTM_HIDDEN_COLUMNS`, `PYNTERACTA_DTM_CONTENT_DIR`, `PYNTERACTA_DTM_PYNTERACTA_PROFILE` | one per profile key |
+| `PYNTERACTA_DTM_PROJECT`, `PYNTERACTA_DTM_READ_DATASET`, `PYNTERACTA_DTM_CUSTOM_DATASET`, `PYNTERACTA_DTM_GOOGLE_CLIENT_ID`, `PYNTERACTA_DTM_SESSION_STORE`, `PYNTERACTA_DTM_SESSION_DIR`, `PYNTERACTA_DTM_MAX_BYTES_BILLED`, `PYNTERACTA_DTM_MAX_ROWS`, `PYNTERACTA_DTM_HIDDEN_COLUMNS`, `PYNTERACTA_DTM_CONTENT_DIR`, `PYNTERACTA_DTM_EXPORT_DIR`, `PYNTERACTA_DTM_PYNTERACTA_PROFILE` | one per profile key |
 
 ## Global options
 
@@ -132,7 +134,7 @@ pynteracta-dtm --profile example --output json config show
   (except for `--help`, which still works);
 - one option per profile key: `--project`, `--read-dataset`, `--custom-dataset`,
   `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
-  `--max-rows`, `--hidden-columns`, `--content-dir`, `--pynteracta-profile`.
+  `--max-rows`, `--hidden-columns`, `--content-dir`, `--export-dir`, `--pynteracta-profile`.
 
 `max_rows` and `hidden_columns` are used by the [reading](reading.md) commands. Their global
 options can only make them stricter, as explained under [precedence](#precedence); the

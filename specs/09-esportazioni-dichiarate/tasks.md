@@ -205,7 +205,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere a `resources/guide.md` la sezione sulle esportazioni e aggiornare "What you work with" e la tabella dei codici.
 
-### [ ] T14 – Documentazione pubblicata
+### [x] T14 – Documentazione pubblicata
 
 - Criteri: 09-C24 (sito), 09-C25 (valori finti negli esempi)
 - Dipende da: T09, T11

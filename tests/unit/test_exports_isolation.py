@@ -306,6 +306,8 @@ PLACE = re.compile(r"\b(?:FROM|JOIN)\s+`?(?:[\w-]+\.)?(\w+)\.\w+")
 SPEC_FILES = [
     *sorted((ROOT / "tests" / "unit").glob("test_exports_*.py")),
     ROOT / "tests" / "unit" / "exports_helpers.py",
+    ROOT / "docs" / "exports.md",
+    ROOT / "docs" / "api" / "exports.md",
     ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
     ROOT / "src" / "pynteracta_dtm" / "resources" / "content_agents.md",
 ]
