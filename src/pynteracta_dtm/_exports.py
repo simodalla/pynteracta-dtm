@@ -9,12 +9,15 @@ BigQuery o sul disco.
 from __future__ import annotations
 
 import tomllib
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import structlog
 
 from pynteracta_dtm import _tables, _views
 from pynteracta_dtm.content import EXPORTS_DIR, is_view_name
@@ -24,7 +27,7 @@ from pynteracta_dtm.exceptions import (
     ExportDeclarationError,
     UnknownExportError,
 )
-from pynteracta_dtm.export import EXPORT_FORMATS, ExportFormat
+from pynteracta_dtm.export import EXPORT_FORMATS, ExportFormat, require_format_library
 
 if TYPE_CHECKING:
     from pynteracta_dtm.config import ResolvedProfile
@@ -47,6 +50,8 @@ type SourceKind = Literal["view", "table"]
 """Che cosa il repository dei contenuti dichiara come origine: una vista o una tabella."""
 
 _KEYS = ("source", "format", "dated", "timezone", "max_bytes_billed")
+
+_log = structlog.get_logger("pynteracta_dtm.exports")
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,6 +318,7 @@ def local_checks(target: ExportTarget, names: Sequence[str], instant: datetime) 
 
     Raises:
         UnknownExportError: un nome non ha una dichiarazione.
+        ConfigurationError: manca la libreria facoltativa del formato di una dichiarazione.
     """
     found: dict[str, Local] = {}
     for name, path in selected(target, names).items():
@@ -321,6 +327,7 @@ def local_checks(target: ExportTarget, names: Sequence[str], instant: datetime) 
         except ExportDeclarationError as exc:
             found[name] = Local(name, reason=exc.reason)
             continue
+        require_format_library(declaration.format)
         kind, reason = _source(target, declaration.source)
         day = day_of(declaration, instant)
         found[name] = Local(name, declaration, kind, file_name(declaration, day), day, reason)
@@ -330,3 +337,35 @@ def local_checks(target: ExportTarget, names: Sequence[str], instant: datetime) 
             local = found[name]
             found[name] = Local(name, local.declaration, local.kind, local.file, local.day, reason)
     return [found[name] for name in sorted(found)]
+
+
+# --- Prova a secco della lettura -------------------------------------------------------------
+
+
+def try_read(
+    client: Any, target: ExportTarget, declaration: ExportDeclaration, objects: _views.Objects
+) -> tuple[_tables.Tried, str]:
+    """La prova a secco della lettura dell'origine pubblicata, con il tetto dell'esportazione.
+
+    Restituisce l'esito e il nome dell'origine come lo dà BigQuery. Il rifiuto di BigQuery, per
+    esempio perché l'origine non è pubblicata, è il motivo dell'esito; ogni altro errore sale al
+    chiamante.
+    """
+    limit, warning = _tables.lower_limit(target.limit, declaration.max_bytes_billed)
+    warnings = [warning] if warning else []
+    raw_name = _tables.source_raw_name(objects, declaration.source)
+    text = _views.read_text(target.views, raw_name)
+    limited = _tables.limited(target.tables, limit)
+    tried = _views.dry_run(client, limited, declaration.source, text)
+    if tried.reason is None and tried.over_limit:
+        estimate = "" if tried.estimated_bytes is None else f" ({tried.estimated_bytes} bytes)"
+        warnings.append(f"the estimate{estimate} is over the limit of {limit} bytes")
+    return _tables.Tried(tried, limit, tried.reason, tuple(warnings)), raw_name
+
+
+def log_outcomes(event: str, target: ExportTarget, results: Sequence[Any], key: str) -> None:
+    """Un evento per esportazione con il valore di ``key``, e uno con i conteggi; mai i motivi."""
+    for result in results:
+        _log.debug(f"{event}.export", export=result.name, **{key: getattr(result, key)})
+    counts = Counter(str(getattr(result, key)) for result in results)
+    _log.info(event, dataset=target.dataset, count=len(results), **counts)

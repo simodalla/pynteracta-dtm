@@ -71,7 +71,7 @@ Nota sui controlli:
   3. Scrivere `_exports.py`: cartelle e bersaglio, elenco e lettura delle dichiarazioni, tipo dell'origine, controllo locale, nome del file, doppioni, orologio.
   4. Scrivere `exports.py` con `ExportDeclaration` e il suo `__all__`.
 
-### [ ] T05 – `export check` nella libreria
+### [x] T05 – `export check` nella libreria
 
 - Criteri: 09-C05 (prova a secco), 09-C08 (`check`), 09-C21 (libreria del formato)
 - Dipende da: T04
