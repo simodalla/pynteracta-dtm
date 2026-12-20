@@ -27,7 +27,7 @@ Nota sui controlli:
   3. In `_tables.py`: aggiungere `lower_limit(limit, asked)`, a cui `effective_limit` delega, ed estrarre `source_file_problem(target, source)` da `local_problem`. Testi e firme esistenti restano uguali.
   4. Rinominare `export._write_atomic` in `write_pages`, fuori da `__all__`, e aggiornare le due chiamate nei test.
 
-### [ ] T02 – Campo `export_dir` del profilo
+### [x] T02 – Campo `export_dir` del profilo
 
 - Criteri: 09-C12 (profilo)
 - Dipende da: nessuno

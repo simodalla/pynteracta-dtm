@@ -167,6 +167,14 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             rich_help_panel=_PROFILE_PANEL,
         ),
     ] = None,
+    export_dir: Annotated[
+        str | None,
+        typer.Option(
+            "--export-dir",
+            help="Directory where export run writes the declared exports.",
+            rich_help_panel=_PROFILE_PANEL,
+        ),
+    ] = None,
     pynteracta_profile: Annotated[
         str | None,
         typer.Option(
@@ -212,6 +220,7 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
             "session_dir": session_dir,
             "max_bytes_billed": max_bytes_billed,
             "content_dir": content_dir,
+            "export_dir": export_dir,
             "pynteracta_profile": pynteracta_profile,
             "max_rows": max_rows,
             "hidden_columns": hidden_columns,

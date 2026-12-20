@@ -221,3 +221,14 @@ def test_use_profile_adds_current_profile_at_the_top_level(config_path):
     use_profile("b", config_file=config_path)
 
     assert _read(config_path) == {"current_profile": "b", "profiles": {"a": {}, "b": {}}}
+
+
+@pytest.mark.criterio("09-C12")
+def test_export_dir_is_written_as_given_and_resolved_expanded(config_path):
+    set_profile_value("export_dir", "~/example-exports", config_file=config_path)
+
+    assert _read(config_path)["profiles"]["default"]["export_dir"] == "~/example-exports"
+    resolved = resolve_profile(config_file=config_path)
+    assert str(resolved.settings.export_dir).endswith("example-exports")
+    assert "~" not in str(resolved.settings.export_dir)
+    assert resolved.sources["export_dir"] == "file"
