@@ -136,7 +136,7 @@ Nota sui controlli:
   3. Classificare gli errori di ogni esportazione in `run_exports` (`bigquery`, `cost`, `file`, `format`) e proseguire con la successiva.
   4. Fermare il giro per sessione e per interruzione, con le restanti non tentate e il resoconto nell'eccezione.
 
-### [ ] T09 – JSON e interfaccia della libreria
+### [x] T09 – JSON e interfaccia della libreria
 
 - Criteri: 09-C19 (libreria), 09-C20
 - Dipende da: T08

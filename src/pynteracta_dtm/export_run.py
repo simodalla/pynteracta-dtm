@@ -2,13 +2,16 @@
 """Esportazioni dichiarate: il piano e la scrittura dei file.
 
 :func:`plan_exports` legge le dichiarazioni di ``exports/``, le controlla e dice che cosa
-accadrebbe, con sole letture di metadati e prove a secco. Chi chiama decide se eseguirlo.
+accadrebbe, con sole letture di metadati e prove a secco. Chi chiama decide se eseguirlo, con
+:func:`run_exports`: un job di lettura e un file per esportazione, nella cartella dei file
+esportati del profilo (``export_dir``).
 
 Ogni esportazione legge l'oggetto pubblicato nel dataset personalizzato con il nome dell'origine,
 con tutte le sue colonne e tutte le sue righe: se non corrisponde al repository dei contenuti il
 piano lo dice con un avviso, e l'esportazione procede.
 
-Esportazioni non valide od oltre il tetto sono esiti del piano, non errori. Nessuna funzione chiede
+Esportazioni non valide od oltre il tetto sono esiti del piano, non errori, e un'esportazione che
+fallisce è un esito del resoconto: le altre si scrivono lo stesso. Nessuna funzione chiede
 conferme, scrive sullo standard output o legge lo standard input. I log riportano nomi delle
 esportazioni, formati, conteggi, byte, identificativi dei job ed esiti: mai il testo SQL, i valori
 delle righe, i percorsi dei file o i motivi di BigQuery.
@@ -37,6 +40,7 @@ from pynteracta_dtm.exceptions import (
     BigQueryError,
     CostLimitError,
     ExportFormatError,
+    ExportPlanError,
     ExportStoppedError,
 )
 from pynteracta_dtm.export import ExportFormat
@@ -54,6 +58,7 @@ __all__ = [
     "ExportStop",
     "plan_exports",
     "run_exports",
+    "to_json",
 ]
 
 _log = structlog.get_logger("pynteracta_dtm.exports")
@@ -477,12 +482,22 @@ def run_exports(resolved: ResolvedProfile, plan: ExportPlan) -> ExportReport:
         Il resoconto, con una voce per esportazione in ordine di nome.
 
     Raises:
+        ExportPlanError: il piano ha esportazioni non valide od oltre il tetto, o è di un altro
+            progetto, dataset o cartella dei file esportati; nessuna richiesta è partita.
         ConfigurationError: campo mancante o cartella del repository assente.
         OSError: la cartella dei file esportati non si crea o non è scrivibile; nessun job è
             partito.
         ExportStoppedError: le esportazioni si sono fermate prima della fine; porta il resoconto.
     """
     target = _exports.export_target(resolved)
+    directory: Path = resolved.require("export_dir")
+    if (plan.project, plan.dataset, plan.directory) != (target.project, target.dataset, directory):
+        raise ExportPlanError(
+            "the plan was made for another project, custom dataset or export directory: "
+            "make a new one"
+        )
+    if not plan.executable:
+        raise ExportPlanError("the plan has exports that are not valid or are over the limit")
     if plan.empty:
         return ExportReport(plan.directory, ())
     _prepare(plan.directory)
@@ -491,3 +506,42 @@ def run_exports(resolved: ResolvedProfile, plan: ExportPlan) -> ExportReport:
     if report.stopped is not None:
         raise ExportStoppedError(f"the exports stopped: {_STOPPED[report.stopped]}", report)
     return report
+
+
+# --- JSON ------------------------------------------------------------------------------------
+
+
+def _export_json(item: DeclaredExport) -> dict[str, Any]:
+    return {
+        "name": item.name,
+        "source": item.source,
+        "source_kind": item.source_kind,
+        "format": item.format,
+        "file": item.file,
+        "day": None if item.day is None else item.day.isoformat(),
+        "estimated_bytes": item.estimated_bytes,
+        "limit": item.limit,
+        "action": item.action,
+        "outcome": item.outcome,
+        "reason": item.reason,
+        "rows": item.rows,
+        "bytes_billed": item.bytes_billed,
+        "job_id": item.job_id,
+        "warnings": list(item.warnings),
+    }
+
+
+def to_json(result: ExportPlan | ExportReport) -> dict[str, Any]:
+    """Un piano o un resoconto come dizionario adatto a ``json.dumps``.
+
+    Le esportazioni hanno le stesse chiavi in tutti e due; in un piano gli esiti sono ``None``.
+    ``file`` è il nome del file dentro ``directory``; il giorno è in ISO 8601. Un resoconto ha in
+    più ``stopped``.
+    """
+    data: dict[str, Any] = {
+        "directory": str(result.directory),
+        "exports": [_export_json(item) for item in result.exports],
+    }
+    if isinstance(result, ExportReport):
+        data["stopped"] = result.stopped
+    return data
