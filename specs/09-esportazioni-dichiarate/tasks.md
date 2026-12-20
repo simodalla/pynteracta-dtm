@@ -89,7 +89,7 @@ Nota sui controlli:
   3. Aggiungere a `_exports.py` la prova a secco della lettura (`try_read`) e il log degli esiti.
   4. Scrivere `ExportCheck`, `check_exports` e `to_json` in `exports.py`, con l'evento `exports.checked`.
 
-### [ ] T06 – Piano: azioni, avvisi sull'origine e tetto
+### [x] T06 – Piano: azioni, avvisi sull'origine e tetto
 
 - Criteri: 09-C03 (piano), 09-C07 (avvisi), 09-C08 (piano), 09-C09, 09-C15 (sole letture)
 - Dipende da: T02, T05
