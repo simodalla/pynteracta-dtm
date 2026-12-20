@@ -105,7 +105,7 @@ Nota sui controlli:
   2. Scrivere in `export_run.py` i tipi `DeclaredExport` ed `ExportPlan`.
   3. Scrivere `plan_exports`: controlli di `check_exports`, avvisi sull'origine con `_views.source_state` e i contrassegni, azione, evento `exports.planned`.
 
-### [ ] T07 – Esecuzione: file, formati e nomi
+### [x] T07 – Esecuzione: file, formati e nomi
 
 - Criteri: 09-C01, 09-C02, 09-C03 (lettura), 09-C04, 09-C14 (sostituzione e permessi)
 - Dipende da: T06

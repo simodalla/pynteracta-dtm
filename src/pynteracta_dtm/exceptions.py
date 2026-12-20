@@ -25,6 +25,7 @@ __all__ = [
     "DtmError",
     "ExportDeclarationError",
     "ExportFormatError",
+    "ExportPlanError",
     "PreviewError",
     "QueryRejectedError",
     "UncertainWriteError",
@@ -291,3 +292,11 @@ class UnknownExportError(DtmError, ValueError):
         self.names = tuple(names)
         listed = ", ".join(repr(name) for name in self.names)
         super().__init__(f"no export declaration named {listed}")
+
+
+class ExportPlanError(DtmError, ValueError):
+    """Un piano di esportazioni non si può eseguire: ha esportazioni non valide od oltre il tetto,
+    o è di un altro progetto, dataset o cartella dei file esportati.
+
+    Nessuna richiesta è partita e nessun file è stato scritto.
+    """

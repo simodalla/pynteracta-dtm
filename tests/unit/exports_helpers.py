@@ -7,7 +7,10 @@ Sta sopra :mod:`tables_helpers`: l'origine di un'esportazione è una vista pubbl
 
 from __future__ import annotations
 
-from bigquery_fakes import FakeQuery
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from bigquery_fakes import FakeQuery, column, schema_fields
 from google.api_core import exceptions as api_exceptions
 from tables_helpers import (
     COLUMNS,
@@ -19,6 +22,9 @@ from tables_helpers import (
     managed_table,
     publish_source,
 )
+
+from pynteracta_dtm import export_run
+from pynteracta_dtm.reading import ReadResult
 
 TABLE = "example_table"
 CSV = f'source = "{SOURCE}"\nformat = "csv"\n'
@@ -69,3 +75,87 @@ def dry_runs(client):
 
 def by_name(results):
     return {result.name: result for result in results}
+
+
+# --- Risultati con ogni tipo di valore -------------------------------------------------------
+
+_STRUCT = column(
+    "example_struct", "RECORD", fields=[column("example_a", "INTEGER"), column("example_b")]
+)
+RICH_COLUMNS = [
+    _STRUCT,
+    {**_STRUCT, "name": "example_list", "mode": "REPEATED"},
+    column("example_null"),
+    column("example_ts", "TIMESTAMP"),
+    column("example_date", "DATE"),
+    column("example_num", "NUMERIC"),
+    column("example_bytes", "BYTES"),
+    column("example_bool", "BOOLEAN"),
+]
+RICH_ROWS = [
+    {
+        "example_struct": {"example_a": 1, "example_b": "Example Person"},
+        "example_list": [{"example_a": 2, "example_b": None}],
+        "example_null": None,
+        "example_ts": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+        "example_date": date(2026, 1, 2),
+        "example_num": Decimal("12.345678901"),
+        "example_bytes": b"\x00\x01example",
+        "example_bool": True,
+    },
+    {
+        "example_struct": None,
+        "example_list": [],
+        "example_null": "Example text",
+        "example_ts": None,
+        "example_date": None,
+        "example_num": None,
+        "example_bytes": None,
+        "example_bool": False,
+    },
+]
+
+
+def as_result(columns, rows):
+    """Lo stesso risultato come lo darebbe ``query``, da scrivere con ``export.export_result``."""
+    schema = tuple(schema_fields(columns))
+    return ReadResult(
+        columns=(),
+        rows=tuple(rows),
+        total_rows=len(rows),
+        truncated=False,
+        job_id=None,
+        bytes_processed=None,
+        bytes_billed=None,
+        source="query",
+        schema=schema,
+    )
+
+
+# --- Piano ed esecuzione ---------------------------------------------------------------------
+
+
+def profile_of(repo, out, **overrides):
+    """Il profilo del repository con la cartella dei file esportati."""
+    return repo.profile(export_dir=str(out), **overrides)
+
+
+def run_exports(repo, out, *names, **overrides):
+    """Fa il piano e lo esegue, come ``export run``."""
+    resolved = profile_of(repo, out, **overrides)
+    return export_run.run_exports(resolved, export_run.plan_exports(resolved, names))
+
+
+def jobs(client):
+    """Le chiamate che hanno lanciato un job di lettura."""
+    return [call for call in client.calls if call.method == "query"]
+
+
+def snapshot(folder):
+    """Ogni file sotto ``folder``, con il contenuto: per vedere che cosa cambia sul disco."""
+    if not folder.exists():
+        return {}
+    return {
+        str(path.relative_to(folder)): path.read_bytes() if path.is_file() else None
+        for path in sorted(folder.rglob("*"))
+    }

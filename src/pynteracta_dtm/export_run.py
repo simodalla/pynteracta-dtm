@@ -16,14 +16,21 @@ delle righe, i percorsi dei file o i motivi di BigQuery.
 
 from __future__ import annotations
 
+import os
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pynteracta_dtm import _exports, _tables, _views, auth
+import structlog
+from google.cloud.bigquery import QueryJobConfig
+
+from pynteracta_dtm import _exports, _tables, _views, auth, export, reading
+from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm._exports import ExportDeclaration, SourceKind
+from pynteracta_dtm._files import atomic
 from pynteracta_dtm.content import read_view_file
 from pynteracta_dtm.export import ExportFormat
 
@@ -36,8 +43,13 @@ __all__ = [
     "ExportFailure",
     "ExportOutcome",
     "ExportPlan",
+    "ExportReport",
+    "ExportStop",
     "plan_exports",
+    "run_exports",
 ]
+
+_log = structlog.get_logger("pynteracta_dtm.exports")
 
 type ExportAction = Literal["write", "invalid", "over_limit"]
 """Che cosa prevede il piano per un'esportazione."""
@@ -47,6 +59,9 @@ type ExportOutcome = Literal["written", "failed", "not_attempted"]
 
 type ExportFailure = Literal["bigquery", "cost", "file", "format", "interrupted"]
 """Perché un'esportazione è fallita."""
+
+type ExportStop = Literal["session", "interrupted"]
+"""Perché l'esecuzione si è fermata prima della fine."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +143,22 @@ class ExportPlan:
     def empty(self) -> bool:
         """Se non c'è nessuna esportazione dichiarata."""
         return not self.exports
+
+
+@dataclass(frozen=True, slots=True)
+class ExportReport:
+    """Che cosa è accaduto eseguendo un piano, esportazione per esportazione.
+
+    Attributes:
+        directory: la cartella in cui si sono scritti i file.
+        exports: le esportazioni del piano, in ordine di nome, ciascuna con il suo esito.
+        stopped: perché ci si è fermati prima della fine: ``session`` (sessione Google assente o
+            rifiutata) o ``interrupted``; ``None`` se ogni esportazione è stata tentata.
+    """
+
+    directory: Path
+    exports: tuple[DeclaredExport, ...]
+    stopped: ExportStop | None = None
 
 
 # --- Piano -----------------------------------------------------------------------------------
@@ -260,3 +291,107 @@ def plan_exports(
     exports = tuple(planned[name] for name in sorted(planned))
     _exports.log_outcomes("exports.planned", target, exports, "action")
     return ExportPlan(target.project, target.dataset, directory, exports, _contents=contents)
+
+
+# --- Esecuzione ------------------------------------------------------------------------------
+
+
+def _prepare(directory: Path) -> None:
+    """Crea la cartella dei file esportati, se manca, e controlla che ci si possa scrivere."""
+    directory.mkdir(parents=True, exist_ok=True)
+    if not os.access(directory, os.W_OK | os.X_OK):
+        raise PermissionError(f"the export directory '{directory}' is not writable")
+
+
+class _Runner:
+    """La scrittura di un'esportazione dopo l'altra, con il client del giro."""
+
+    def __init__(self, client: Any, target: _exports.ExportTarget, plan: ExportPlan) -> None:
+        self.client = client
+        self.target = target
+        self.plan = plan
+
+    def run(self, item: DeclaredExport) -> DeclaredExport:
+        done = self._write(item, self.plan._contents[item.name])
+        _log.info(
+            "exports.export",
+            export=done.name,
+            format=done.format,
+            outcome=done.outcome,
+            job_id=done.job_id,
+            rows=done.rows,
+            bytes_billed=done.bytes_billed,
+        )
+        return done
+
+    def _write(self, item: DeclaredExport, content: _Content) -> DeclaredExport:
+        """Legge l'origine pubblicata e ne scrive le righe nel file, che compare solo se completo.
+
+        Il file temporaneo si crea prima del job: una cartella in cui non si scrive non costa byte.
+        """
+        declaration = content.declaration
+        limit = item.limit if item.limit is not None else self.target.limit
+        destination = self.plan.directory / _exports.file_name(declaration, item.day)
+        text = _views.read_text(self.target.views, content.source_raw_name)
+        config = QueryJobConfig(maximum_bytes_billed=limit)
+        with atomic(destination) as temporary:
+            with bigquery_errors(self.target.place, limit=limit):
+                job = self.client.query(
+                    text, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT
+                )
+                iterator = job.result(retry=READ_RETRY)
+            pages = reading.QueryPages(None, job, iterator, limit)
+            rows = export.write_pages(temporary, declaration.format, tuple(iterator.schema), pages)
+        return replace(
+            item,
+            outcome="written",
+            rows=rows,
+            bytes_billed=job.total_bytes_billed,
+            job_id=job.job_id,
+        )
+
+
+def _log_done(target: _exports.ExportTarget, report: ExportReport) -> None:
+    counts = Counter(str(item.outcome) for item in report.exports)
+    _log.info(
+        "exports.done",
+        dataset=target.dataset,
+        count=len(report.exports),
+        stopped=report.stopped,
+        **counts,
+    )
+
+
+def run_exports(resolved: ResolvedProfile, plan: ExportPlan) -> ExportReport:
+    """Esegue un piano: un job di lettura e un file per esportazione, in ordine di nome.
+
+    Ogni file si scrive accanto alla sua destinazione e la sostituisce solo quando è completo: chi
+    legge la cartella non trova mai un file a metà, e se l'esportazione fallisce il file di prima
+    resta com'era. Un file sostituito tiene i suoi permessi; uno nuovo ha quelli predefiniti. Gli
+    altri file della cartella non si toccano, e nulla viene eliminato.
+
+    Args:
+        resolved: il profilo risolto, lo stesso con cui è stato fatto il piano.
+        plan: il piano di :func:`plan_exports`.
+
+    Returns:
+        Il resoconto, con una voce per esportazione in ordine di nome.
+
+    Raises:
+        ConfigurationError: campo mancante o cartella del repository assente.
+        OSError: la cartella dei file esportati non si crea o non è scrivibile; nessun job è
+            partito.
+    """
+    target = _exports.export_target(resolved)
+    if plan.empty:
+        return ExportReport(plan.directory, ())
+    _prepare(plan.directory)
+    client = auth.bigquery_client(resolved)
+    try:
+        runner = _Runner(client, target, plan)
+        done = tuple(runner.run(item) for item in plan.exports)
+    finally:
+        client.close()
+    report = ExportReport(plan.directory, done)
+    _log_done(target, report)
+    return report
