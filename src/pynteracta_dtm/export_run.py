@@ -32,6 +32,13 @@ from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm._exports import ExportDeclaration, SourceKind
 from pynteracta_dtm._files import atomic
 from pynteracta_dtm.content import read_view_file
+from pynteracta_dtm.exceptions import (
+    AuthenticationError,
+    BigQueryError,
+    CostLimitError,
+    ExportFormatError,
+    ExportStoppedError,
+)
 from pynteracta_dtm.export import ExportFormat
 
 if TYPE_CHECKING:
@@ -303,6 +310,31 @@ def _prepare(directory: Path) -> None:
         raise PermissionError(f"the export directory '{directory}' is not writable")
 
 
+@dataclass(slots=True)
+class _Step:
+    """A che punto è un'esportazione: il job, da quando è partito."""
+
+    job: Any = None
+
+
+_STOPPED: dict[ExportStop, str] = {
+    "session": "the Google session is not valid any more",
+    "interrupted": "interrupted",
+}
+
+
+def _log_export(done: DeclaredExport) -> None:
+    _log.info(
+        "exports.export",
+        export=done.name,
+        format=done.format,
+        outcome=done.outcome,
+        job_id=done.job_id,
+        rows=done.rows,
+        bytes_billed=done.bytes_billed,
+    )
+
+
 class _Runner:
     """La scrittura di un'esportazione dopo l'altra, con il client del giro."""
 
@@ -310,45 +342,108 @@ class _Runner:
         self.client = client
         self.target = target
         self.plan = plan
+        self.stopped: ExportStop | None = None
 
-    def run(self, item: DeclaredExport) -> DeclaredExport:
-        done = self._write(item, self.plan._contents[item.name])
-        _log.info(
-            "exports.export",
-            export=done.name,
-            format=done.format,
-            outcome=done.outcome,
-            job_id=done.job_id,
-            rows=done.rows,
-            bytes_billed=done.bytes_billed,
-        )
-        return done
+    def run(self) -> tuple[DeclaredExport, ...]:
+        """Scrive le esportazioni in ordine di nome; dopo uno stop le restanti non si tentano."""
+        done = []
+        for item in self.plan.exports:
+            if self.stopped is None:
+                done.append(self._export(item))
+            else:
+                done.append(replace(item, outcome="not_attempted"))
+            _log_export(done[-1])
+        return tuple(done)
 
-    def _write(self, item: DeclaredExport, content: _Content) -> DeclaredExport:
+    def _export(self, item: DeclaredExport) -> DeclaredExport:
+        """Scrive un'esportazione; un fallimento è il suo esito, e non ferma le altre."""
+        step = _Step()
+        limit = item.limit if item.limit is not None else self.target.limit
+        try:
+            return self._write(item, limit, step)
+        except AuthenticationError:
+            self.stopped = "session"
+            return replace(item, outcome="not_attempted", reason=_STOPPED["session"])
+        except KeyboardInterrupt:
+            self.stopped = "interrupted"
+            failure: ExportFailure = "interrupted"
+            reason = "interrupted while the file was being written"
+        except (CostLimitError, BigQueryError, ExportFormatError, OSError) as exc:
+            failure, reason = _why(exc, item, limit)
+        return _failed(item, failure, reason, step)
+
+    def _write(self, item: DeclaredExport, limit: int, step: _Step) -> DeclaredExport:
         """Legge l'origine pubblicata e ne scrive le righe nel file, che compare solo se completo.
 
         Il file temporaneo si crea prima del job: una cartella in cui non si scrive non costa byte.
         """
+        content = self.plan._contents[item.name]
         declaration = content.declaration
-        limit = item.limit if item.limit is not None else self.target.limit
         destination = self.plan.directory / _exports.file_name(declaration, item.day)
+        if destination.exists() and not destination.is_file():
+            return _failed(item, "file", f"cannot write '{item.file}' (not a file)", step)
         text = _views.read_text(self.target.views, content.source_raw_name)
         config = QueryJobConfig(maximum_bytes_billed=limit)
         with atomic(destination) as temporary:
             with bigquery_errors(self.target.place, limit=limit):
-                job = self.client.query(
+                step.job = self.client.query(
                     text, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT
                 )
-                iterator = job.result(retry=READ_RETRY)
-            pages = reading.QueryPages(None, job, iterator, limit)
+                iterator = step.job.result(retry=READ_RETRY)
+            pages = reading.QueryPages(None, step.job, iterator, limit)
             rows = export.write_pages(temporary, declaration.format, tuple(iterator.schema), pages)
         return replace(
             item,
             outcome="written",
             rows=rows,
-            bytes_billed=job.total_bytes_billed,
-            job_id=job.job_id,
+            bytes_billed=step.job.total_bytes_billed,
+            job_id=step.job.job_id,
         )
+
+
+def _why(exc: Exception, item: DeclaredExport, limit: int) -> tuple[ExportFailure, str]:
+    """Che cosa non è andato e il motivo da riportare, che non cita valori né percorsi."""
+    if isinstance(exc, CostLimitError):
+        return "cost", f"BigQuery stopped the job at the limit of {limit} bytes billed"
+    if isinstance(exc, BigQueryError):
+        return "bigquery", str(exc)
+    if isinstance(exc, ExportFormatError):
+        return "format", str(exc)
+    # Del file che non si scrive si dicono il nome e il tipo dell'errore, non il percorso.
+    return "file", f"cannot write '{item.file}' ({type(exc).__name__})"
+
+
+def _failed(
+    item: DeclaredExport, failure: ExportFailure, reason: str, step: _Step
+) -> DeclaredExport:
+    """L'esportazione fallita; se il job era partito restano il suo identificativo e i byte."""
+    job = step.job
+    return replace(
+        item,
+        outcome="failed",
+        failure=failure,
+        reason=reason,
+        job_id=None if job is None else job.job_id,
+        bytes_billed=None if job is None else job.total_bytes_billed,
+    )
+
+
+def _run(
+    resolved: ResolvedProfile, target: _exports.ExportTarget, plan: ExportPlan
+) -> ExportReport:
+    """Il giro con un solo client; senza sessione nessuna esportazione è tentata."""
+    try:
+        client = auth.bigquery_client(resolved)
+    except AuthenticationError:
+        skipped = tuple(replace(item, outcome="not_attempted") for item in plan.exports)
+        for item in skipped:
+            _log_export(item)
+        return ExportReport(plan.directory, skipped, "session")
+    try:
+        runner = _Runner(client, target, plan)
+        return ExportReport(plan.directory, runner.run(), runner.stopped)
+    finally:
+        client.close()
 
 
 def _log_done(target: _exports.ExportTarget, report: ExportReport) -> None:
@@ -364,6 +459,10 @@ def _log_done(target: _exports.ExportTarget, report: ExportReport) -> None:
 
 def run_exports(resolved: ResolvedProfile, plan: ExportPlan) -> ExportReport:
     """Esegue un piano: un job di lettura e un file per esportazione, in ordine di nome.
+
+    Un'esportazione che fallisce non ferma le altre: è un esito del resoconto, con il motivo. Ci
+    si ferma solo se la sessione Google non vale più o con un'interruzione da tastiera, e le
+    esportazioni restanti risultano non tentate.
 
     Ogni file si scrive accanto alla sua destinazione e la sostituisce solo quando è completo: chi
     legge la cartella non trova mai un file a metà, e se l'esportazione fallisce il file di prima
@@ -381,17 +480,14 @@ def run_exports(resolved: ResolvedProfile, plan: ExportPlan) -> ExportReport:
         ConfigurationError: campo mancante o cartella del repository assente.
         OSError: la cartella dei file esportati non si crea o non è scrivibile; nessun job è
             partito.
+        ExportStoppedError: le esportazioni si sono fermate prima della fine; porta il resoconto.
     """
     target = _exports.export_target(resolved)
     if plan.empty:
         return ExportReport(plan.directory, ())
     _prepare(plan.directory)
-    client = auth.bigquery_client(resolved)
-    try:
-        runner = _Runner(client, target, plan)
-        done = tuple(runner.run(item) for item in plan.exports)
-    finally:
-        client.close()
-    report = ExportReport(plan.directory, done)
+    report = _run(resolved, target, plan)
     _log_done(target, report)
+    if report.stopped is not None:
+        raise ExportStoppedError(f"the exports stopped: {_STOPPED[report.stopped]}", report)
     return report

@@ -120,7 +120,7 @@ Nota sui controlli:
   3. Scrivere `run_exports` per il caso riuscito: preparazione della cartella, un solo client, job con il tetto e senza destinazione, pagine con `reading.QueryPages`, scrittura con `export.write_pages` dentro `_files.atomic`.
   4. Aggiungere gli eventi `exports.export` ed `exports.done`.
 
-### [ ] T08 – Fallimenti, sessione e interruzione
+### [x] T08 – Fallimenti, sessione e interruzione
 
 - Criteri: 09-C10 (esiti), 09-C11 (esiti), 09-C12 (cartella non scrivibile), 09-C14 (interruzione)
 - Dipende da: T07

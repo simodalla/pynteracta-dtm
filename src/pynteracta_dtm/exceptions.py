@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pynteracta_dtm.deploy import DeployReport
+    from pynteracta_dtm.export_run import ExportReport
     from pynteracta_dtm.materialize import MaterializeReport
 
 __all__ = [
@@ -26,6 +27,7 @@ __all__ = [
     "ExportDeclarationError",
     "ExportFormatError",
     "ExportPlanError",
+    "ExportStoppedError",
     "PreviewError",
     "QueryRejectedError",
     "UncertainWriteError",
@@ -300,3 +302,18 @@ class ExportPlanError(DtmError, ValueError):
 
     Nessuna richiesta è partita e nessun file è stato scritto.
     """
+
+
+class ExportStoppedError(DtmError):
+    """Le esportazioni si sono fermate prima della fine; i file già scritti restano.
+
+    Succede quando la sessione Google non vale più o con un'interruzione da tastiera. La CLI la
+    traduce nel codice di uscita che corrisponde al motivo, dopo il resoconto.
+
+    Attributes:
+        report: che cosa è stato fatto, esportazione per esportazione, e perché ci si è fermati.
+    """
+
+    def __init__(self, message: str, report: ExportReport) -> None:
+        super().__init__(message)
+        self.report = report
