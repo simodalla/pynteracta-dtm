@@ -56,8 +56,9 @@ Da confermare.
 Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintainer con la spec
 02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
 spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, RF-015…RF-018, RF-023d e
-RF-024, confermati con la spec 06, RF-019, RF-020 e RF-023e, confermati con la spec 07, e RF-021,
-confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che li toccano.
+RF-024, confermati con la spec 06, RF-019, RF-020 e RF-023e, confermati con la spec 07, RF-021,
+confermato con la spec 08, e RF-022, confermato con la spec 09. Uno per funzione; il dettaglio
+arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
 
@@ -78,6 +79,9 @@ confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che
   stringere il limite (ADR 0001): `hidden_columns` effettivo è l'unione degli elenchi di file,
   variabile e opzione; `max_rows` effettivo è il minimo tra il valore del file (o il
   predefinito) e quelli di variabile e opzione. Si allentano solo nel file.
+  Con la spec 09 il profilo aggiunge `export_dir`, la cartella in cui `export run` scrive i file
+  (RF-022): un percorso con le regole di `content_dir`, senza predefinito, con le stesse sorgenti
+  e la stessa precedenza degli altri campi.
 - RF-001a. Profilo risolto in chiaro: un comando mostra il profilo effettivo, campo per campo,
   con la provenienza di ogni valore (predefinito, file, variabile d'ambiente, opzione della CLI).
 - RF-002. Login Google dal browser, sulle postazioni: lo stesso flusso di `pynteracta` (PKCE,
@@ -185,7 +189,8 @@ confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che
   `content init` prepara una cartella nuova con `views/`, la traccia `AGENTS.md` per le convenzioni
   dell'ente (RF-024) e un `CLAUDE.md` che la richiama; non sovrascrive mai ciò che esiste (spec
   06). Le dichiarazioni delle tabelle stanno in `tables/`, che `content init` crea anche in una
-  cartella preparata prima (spec 08).
+  cartella preparata prima (spec 08). Le dichiarazioni delle esportazioni stanno in `exports/`,
+  che `content init` crea allo stesso modo (spec 09).
 - RF-016. `views pull`: importa nei file le viste che esistono già nel dataset personalizzato,
   tutte o quelle nominate. Solo viste standard in SQL standard: le materializzate e quelle in SQL
   legacy si saltano con un avviso. Un file diverso dal pubblicato non si tocca, salvo `--force`. Gli
@@ -249,7 +254,21 @@ confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che
   dichiarazioni con la prova a secco, senza scrivere (spec 08).
 - RF-022. `export run`: esegue le esportazioni dichiarate nel repository dei contenuti, scrivendo
   ogni risultato in un file della cartella indicata, nei formati di RF-013. Il file compare nella
-  destinazione solo a scrittura completata.
+  destinazione solo a scrittura completata. Un'esportazione è dichiarata da
+  `exports/<nome>.toml`, con `source` (una vista o una tabella dichiarata del repository),
+  `format` (`csv`, `json`, `yaml` o `parquet`), `dated` e `timezone` (facoltativi: il giorno
+  dell'esecuzione nel nome del file, nel fuso dichiarato, predefinito UTC) e `max_bytes_billed`
+  (che può solo abbassare il tetto del profilo). L'origine si legge così come è pubblicata nel
+  dataset personalizzato, con tutte le colonne e le righe; se non corrisponde al repository il
+  piano lo dice con un avviso e l'esportazione procede. I file si scrivono direttamente in
+  `export_dir` del profilo (RF-001), con il nome `<nome>.<estensione>` o
+  `<nome>_<AAAA-MM-GG>.<estensione>`: la dichiarazione non indica cartelle né percorsi. Il comando
+  non chiede conferme, perché non scrive su BigQuery: mostra un piano (`--dry-run` mostra il piano
+  e basta) e non esegue nulla se un'esportazione è non valida od oltre il tetto; poi ogni
+  esportazione è indipendente dalle altre, e una che fallisce lascia il suo file precedente
+  com'era senza fermare le successive. Si ferma solo se la sessione non vale più o per
+  un'interruzione. Non elimina mai file. `export check` controlla le dichiarazioni con la prova a
+  secco, senza scrivere (spec 09).
 - RF-023. Uso dai timer: codici di uscita stabili e distinti (riuscita, errore di
   configurazione, sessione scaduta, viste non valide, errore di BigQuery) e uscita in JSON, così
   che un timer possa fermare i comandi successivi e uno script esterno possa leggere l'esito.
@@ -261,11 +280,15 @@ confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che
 - RF-023c. Codice di uscita 6, query rifiutata per costo: la stima della prova a secco supera il
   tetto ai byte, o BigQuery ferma il job per il tetto. I codici successivi di RF-023 non
   riusano 0–6 (spec 05). Vale anche per `tables materialize`: la stima di una copia oltre il tetto
-  prima di scrivere, o un job di copia fermato da BigQuery (spec 08).
+  prima di scrivere, o un job di copia fermato da BigQuery (spec 08). Vale anche per `export run`:
+  la stima di un'esportazione oltre il tetto nel piano, o la prima esportazione fallita perché
+  BigQuery ha fermato il job (spec 09).
 - RF-023d. Codici di uscita delle viste: 7 viste non valide (`views check`); 8 differenze trovate da
   `views diff --exit-code`. I codici successivi di RF-023 non riusano 0–8 (spec 06).
   Il 7 vale anche per `views deploy` (spec 07), per `tables check` e `tables materialize` (spec
-  08).
+  08), per `export check` ed `export run` (spec 09). Dopo l'esecuzione `export run` esce con il
+  codice della prima esportazione fallita in ordine di nome (5, 6, 1 o 2), o con 4 se la sessione
+  non vale più.
 - RF-023e. Codici di uscita di `views deploy`: 9 pubblicazione rifiutata per proteggere ciò che è
   pubblicato; 10 scrittura dall'esito incerto. I codici successivi di RF-023 non riusano 0–10
   (spec 07). Valgono anche per `tables materialize`: 9 tabella rifiutata per proteggere ciò che
@@ -285,7 +308,9 @@ confermato con la spec 08. Uno per funzione; il dettaglio arriva con le spec che
   La pubblicazione la approva una persona: l'agente le mostra il piano, usa `--yes`, `--adopt` e
   `--force` solo se lei lo chiede dopo averlo visto, e non rilancia da sé dopo un esito incerto
   (spec 07). La guida descrive anche le tabelle materializzate, con la stessa regola per il piano
-  di `tables materialize` e `--yes` (spec 08).
+  di `tables materialize` e `--yes` (spec 08). Descrive le esportazioni dichiarate: l'agente può
+  sempre lanciare `export check` ed `export run --dry-run`, lancia `export run` solo su richiesta
+  e non legge i file esportati di sua iniziativa (spec 09).
 
 ### Ordine di realizzazione previsto
 
@@ -378,14 +403,21 @@ Da confermare.
   file scelti dall'operatore; non li conserva.
 - **Dati scritti su disco dallo strumento**: la sessione Google (portachiavi, o file sul server:
   RNF-002) e il file di configurazione. I file del repository dei contenuti contengono SQL e
-  dichiarazioni, non dati.
+  dichiarazioni, non dati. I file scritti da `export run` (RF-022) contengono righe del datamart,
+  con tutte le colonne dell'origine: stanno in `export_dir`, sulla macchina che lancia il comando,
+  e lo strumento non li elimina mai. Quali colonne esportare lo decide la vista; per quanto tenere
+  i file, e chi può leggere la cartella, lo decide e lo applica l'ente, fuori dallo strumento.
+  `max_rows` e `hidden_columns` non valgono per questi file, che non arrivano a video. Confermato
+  con la spec 09: lo strumento non mostra righe nel piano, nel resoconto o nei log.
 - **Dati scritti su BigQuery**: le tabelle materializzate (RF-021) copiano nel dataset
   personalizzato i dati della vista di origine e, nel modo con storico, li conservano nel tempo.
   Quali dati copiare e per quanto tenerli lo decide l'ente che le dichiara, con `retention_days`.
   Confermato con la spec 08: lo strumento non mostra righe nel piano, nel resoconto o nei log.
 - **Dati che arrivano a un modello**: quando lo strumento è usato da un agente, le righe di
   anteprime e query entrano nella conversazione con il modello. I limiti di RNF-008 riducono
-  l'esposizione; la scelta delle colonne da escludere spetta all'ente.
+  l'esposizione; la scelta delle colonne da escludere spetta all'ente. Le righe dei file
+  esportati arriverebbero al modello solo se l'agente li aprisse: la guida gli dice di non farlo
+  di sua iniziativa (RF-024), ed è una regola di comportamento, non una barriera.
 - **Log**: nessun dato personale (RNF-007).
 
 ## 7. Fuori ambito
@@ -481,3 +513,13 @@ Da chiudere prima o durante le prime spec.
   partizioni non è un'eliminazione dello strumento), che non si allenta, e RNF-009 (il test che
   scrive crea anche tabelle); confermati RNF-005 per la materializzazione e §6 per i dati scritti
   su BigQuery. Nessun requisito nuovo. La prova sul datamart reale resta facoltativa.
+- 2026-12-20: spec 09 (esportazioni dichiarate). Confermato RF-022 e precisato con le dichiarazioni
+  in `exports/` e le loro chiavi, l'origine (una vista o una tabella del repository, letta così
+  come è pubblicata, con un avviso se non corrisponde), la destinazione `export_dir`, il nome
+  fisso o con la data del giorno nel fuso dichiarato, l'assenza di conferma, il piano con
+  `--dry-run`, il tutto o niente prima di eseguire, l'indipendenza delle esportazioni dopo,
+  nessuna eliminazione di file e il comando `export check`; precisati RF-001 (`export_dir`),
+  RF-015 (`exports/` creata da `content init`), RF-024 (la guida descrive le esportazioni e che
+  cosa l'agente fa solo su richiesta), RF-023c e RF-023d (6 e 7 anche per le esportazioni) e §6
+  (i file esportati stanno in `export_dir`, lo strumento non li elimina e la conservazione spetta
+  all'ente). Nessun requisito nuovo. La prova sul datamart reale resta facoltativa.

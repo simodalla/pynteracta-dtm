@@ -247,7 +247,7 @@ Nota sui controlli:
   Se un esito contraddice la spec o il piano, fermarsi prima di T17 e correggerli in un task aggiunto.
 - Esito: <compilato a mano>
 
-### [ ] T17 – Chiusura: PRD e documenti
+### [x] T17 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T12, T13, T14, T15; se T16 è stato fatto, dal suo esito
