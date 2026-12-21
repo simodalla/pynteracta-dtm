@@ -335,7 +335,10 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   c'è ripiego silenzioso sul file.
 - RNF-003. Nulla di un ente nel pacchetto: codice, test, esempi e documentazione non contengono
   id di progetto, id di community, nomi di campi, indirizzi o client OAuth reali. I valori di
-  esempio sono finti e riconoscibili.
+  esempio sono finti e riconoscibili. I nomi delle viste globali fornite dalla piattaforma e delle
+  loro colonne, uguali per ogni cliente, si possono citare; restano fuori nomi di progetto e
+  dataset, viste per community con un id reale, colonne dei campi di un ente
+  (`id_<id>_<nome>`, `wf_<id>_<nome>`) e ogni valore letto dal datamart (ADR 0002).
 - RNF-004. Scritture su BigQuery chiuse: le sole scritture possibili sono creare o sostituire una
   vista che corrisponde a un file del repository dei contenuti e scrivere su una tabella
   dichiarata lì, sempre e solo nel dataset personalizzato. Mai nel dataset di lettura, mai SQL di
@@ -523,3 +526,5 @@ Da chiudere prima o durante le prime spec.
   cosa l'agente fa solo su richiesta), RF-023c e RF-023d (6 e 7 anche per le esportazioni) e §6
   (i file esportati stanno in `export_dir`, lo strumento non li elimina e la conservazione spetta
   all'ente). Nessun requisito nuovo. La prova sul datamart reale resta facoltativa.
+- 2026-12-21: ADR 0002. I nomi delle viste globali della piattaforma e delle loro colonne si
+  possono citare in codice, test e documenti; precisato RNF-003.
