@@ -575,9 +575,8 @@ def iter_tasks(
     Serve a leggere molti task senza tenerli tutti in memoria. Controllo degli schemi, prova a
     secco e job avvengono subito; le pagine si leggono mentre si consumano.
 
-    Raises:
-        Come :func:`list_tasks`; durante le pagine, ``BigQueryError`` e ``ViewSchemaError``
-        arrivano dall'iterazione.
+    Gli errori sono quelli di :func:`list_tasks`; durante le pagine, ``BigQueryError`` e
+    ``ViewSchemaError`` arrivano dall'iterazione.
     """
     target = reading._target(resolved)
     plan = _plan(
@@ -603,7 +602,7 @@ def get_task(resolved: ResolvedProfile, task_id: int, *, names: bool = False) ->
             come gli altri, e non si trovano.
         TaskNotFoundError: nessun task ha quell'id.
         ViewSchemaError: la vista ha più righe per quell'id, o colonne diverse da quelle attese.
-        Gli altri errori come :func:`list_tasks`.
+        BigQueryError: come in :func:`list_tasks`, con gli altri errori della lettura.
     """
     if type(task_id) is not int:
         raise TaskFilterError("invalid task id: it must be an integer")
@@ -679,7 +678,8 @@ def export_tasks(  # noqa: PLR0913  (filtro, nomi e fuso si aggiungono a quelli 
         ExportFormatError: formato sconosciuto o non deducibile.
         ConfigurationError: manca la libreria del formato, o un campo del profilo.
         ValueError: il fuso non è conosciuto.
-        Gli altri errori come :func:`list_tasks`; il file precedente resta com'era.
+        BigQueryError: come in :func:`list_tasks`, con gli altri errori della lettura; il file
+            precedente resta com'era.
     """
     chosen = export.export_format(path, fmt)
     export.require_format_library(chosen)

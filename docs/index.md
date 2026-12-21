@@ -34,7 +34,10 @@ OAuth client, `auth status` and `auth logout` check and close the session; see
 Interacta fields; see [catalog](catalog.md). The `query` command runs read-only SQL queries under
 the cap on the bytes billed, `preview` shows a few rows of a table or view without the columns the
 profile hides, and both export rows to CSV, JSON, YAML (extra `[yaml]`) or Parquet (extra
-`[parquet]`, or `[export]` for both); see [reading](reading.md). Custom views can be kept as SQL
+`[parquet]`, or `[export]` for both); see [reading](reading.md). `tasks list` lists the tasks of
+every community as typed records, with filters on state, community, assignee, post and dates, and
+`tasks get` shows one of them, with the names of the assignees only on request; see
+[tasks](tasks.md). Custom views can be kept as SQL
 files: `content init` prepares the directory, `views pull` imports the published views,
 `views check` checks at no cost that they work, `views diff` compares the files with what is
 published, `views deploy` publishes them after showing a plan and asking for confirmation, and
@@ -44,7 +47,7 @@ checks the declarations and `tables materialize` writes the tables after showing
 [tables](tables.md). Views and tables can be written to files for the programs that do not read
 BigQuery, in CSV, JSON, YAML or Parquet, also with the day in the name: `export check` checks the
 declarations and `export run` writes the files; see [exports](exports.md). From Python, the library gives an authenticated BigQuery client
-and the same catalog, query, export and view functions. The features
+and the same catalog, query, task, export and view functions. The features
 listed above arrive one at a time; this page is updated as they land.
 
 ## Next steps
@@ -54,6 +57,7 @@ listed above arrive one at a time; this page is updated as they land.
 - [Authentication](authentication.md): sign in with `pynteracta-dtm auth login`.
 - [Catalog](catalog.md): browse the tables, views and fields of the datamart.
 - [Reading](reading.md): query, preview and export the data.
+- [Tasks](tasks.md): list and show the tasks of every community, with typed fields.
 - [Views](views.md): keep the custom views as SQL files, check, compare and publish them.
 - [Tables](tables.md): copy views into tables, replaced at every run or kept as a daily history.
 - [Exports](exports.md): write views and tables to files, also one file a day.

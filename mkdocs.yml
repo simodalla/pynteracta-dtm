@@ -39,6 +39,7 @@ nav:
   - Authentication: authentication.md
   - Catalog: catalog.md
   - Reading: reading.md
+  - Tasks: tasks.md
   - Views: views.md
   - Tables: tables.md
   - Exports: exports.md
@@ -48,6 +49,7 @@ nav:
       - Catalog: api/catalog.md
       - Reading: api/reading.md
       - Export: api/export.md
+      - Tasks: api/tasks.md
       - Views: api/views.md
       - Tables: api/tables.md
       - Exports: api/exports.md

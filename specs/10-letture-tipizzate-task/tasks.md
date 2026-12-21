@@ -217,7 +217,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiornare `resources/guide.md`, in inglese.
 
-### [ ] T12 – Documentazione pubblicata
+### [x] T12 – Documentazione pubblicata
 
 - Criteri: 10-C16 (documentazione)
 - Dipende da: T09
