@@ -151,7 +151,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   2. `uv run python scripts/docs_site.py build` a 0.
   3. Commit `docs: traduzione italiana della home e delle pagine per iniziare (11-T08)`.
 
-### [ ] T09 – Traduzione: catalogo, lettura e task
+### [x] T09 – Traduzione: catalogo, lettura e task
 
 - Criteri: come T08
 - Dipende da: T06
