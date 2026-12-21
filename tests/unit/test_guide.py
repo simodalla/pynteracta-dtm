@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""La guida per gli agenti: ``guide`` (spec 06, 07, 08 e 09)."""
+"""La guida per gli agenti: ``guide`` (spec 06, 07, 08, 09 e 10)."""
 
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli._common import EXIT_SUCCESS
 
 # I comandi citati stanno in codice: "`views check …`" o "pynteracta-dtm views check …".
-GROUPS = {"auth", "catalog", "config", "content", "export", "tables", "views"}
+GROUPS = {"auth", "catalog", "config", "content", "export", "tables", "tasks", "views"}
 CITED = re.compile(
-    r"(?:pynteracta-dtm |`)((?:auth|catalog|config|content|export|tables|views) [a-z]+)\b"
+    r"(?:pynteracta-dtm |`)((?:auth|catalog|config|content|export|tables|tasks|views) [a-z]+)\b"
 )
 CITED_ROOT = re.compile(r"pynteracta-dtm (?:--output json )?([a-z]+)\b")
 
@@ -313,3 +313,60 @@ def test_the_example_export_in_the_guide_is_valid(tmp_path):
     assert (declaration.source, declaration.format) == ("example_open_tasks", "csv")
     assert (declaration.dated, declaration.timezone) == (True, "Europe/Rome")
     assert str(declaration.zone) == "Europe/Rome"
+
+
+# --- Letture tipizzate dei task (spec 10) ----------------------------------------------------
+
+
+@pytest.mark.criterio("10-C16")
+def test_the_guide_cites_the_task_commands():
+    cited = set(CITED.findall(content.guide_text()))
+
+    assert {"tasks list", "tasks get"} <= cited
+    assert cited <= known_commands()
+
+
+@pytest.mark.criterio("10-C16")
+@pytest.mark.parametrize(
+    "item",
+    [
+        "`tasks list`",
+        "`tasks get`",
+        "`--state`",
+        "`--community`",
+        "`--assignee-user`",
+        "`--assignee-group`",
+        "`--post`",
+        "`--due-from`",
+        "`--due-to`",
+        "`--modified-since`",
+        "`--include-deleted`",
+        "`--timezone`",
+        "`--export`",
+        "`--names`",
+        "`due_at`",
+        "`hidden_columns`",
+        "`max_rows`",
+    ],
+)
+def test_the_tasks_section_covers(item):
+    assert item in section("Tasks")
+
+
+@pytest.mark.criterio("10-C16")
+def test_the_guide_says_names_only_when_asked():
+    text = section("Tasks")
+
+    assert "Use `--names` only when the person asks for names or emails" in text
+
+
+@pytest.mark.criterio("10-C16")
+def test_the_guide_explains_the_exit_codes_of_the_tasks():
+    text = section("Tasks")
+    rows = dict(re.findall(r"(?m)^\| (\d+) \| (.*) \|$", content.guide_text()))
+
+    assert "exits with 7" in text
+    assert "exits with 1" in text
+    assert "`tasks get`" in rows["1"]
+    assert "`tasks list`" in rows["7"]
+    assert "`tasks get`" in rows["7"]

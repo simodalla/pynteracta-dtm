@@ -205,7 +205,7 @@ Nota sui controlli:
   1. Scrivere i test.
   2. Correggere ciò che fallisce: la correzione non cambia comportamento descritto dalla spec.
 
-### [ ] T11 – Guida per l'agente
+### [x] T11 – Guida per l'agente
 
 - Criteri: 10-C16 (guida)
 - Dipende da: T09
