@@ -3,9 +3,15 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import json
+from datetime import datetime
+
 import pydantic
 import pytest
 import tasks_helpers as th
+from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import exceptions, tasks
 from pynteracta_dtm.exceptions import (
@@ -114,3 +120,260 @@ def test_task_list_is_frozen(programmed, catalog_profile):
 
     with pytest.raises(pydantic.ValidationError):
         result.truncated = True  # type: ignore[misc]
+
+
+# --- iter_tasks, get_task, export_tasks (T07) -------------------------------------------------
+
+MANY_TASKS = 250
+PAGE = 100
+
+
+@pytest.fixture
+def paged(tasks_bigquery):
+    tasks_bigquery.query_result = th.result(
+        [th.task_row(i) for i in range(1, MANY_TASKS + 1)], page_size=PAGE
+    )
+    return tasks_bigquery
+
+
+@pytest.mark.criterio("10-C12")
+def test_iter_tasks_gives_pages_of_tasks_and_closes_the_client(paged, catalog_profile):
+    pages = tasks.iter_tasks(catalog_profile(max_rows=2))
+
+    sizes = [len(page) for page in pages]
+
+    assert sizes == [PAGE, PAGE, MANY_TASKS - 2 * PAGE]
+    assert pages.hidden_fields == th.NAME_FIELDS
+    assert pages.fields == th.TASK_FIELDS
+    assert paged.methods() == [
+        "get_table",
+        "get_table",
+        "dry_run",
+        "query",
+        "result",
+        "close",
+    ]
+    assert paged.calls[4].max_results is None
+
+
+@pytest.mark.criterio("10-C12")
+def test_iter_tasks_close_without_reading_closes_the_client(paged, catalog_profile):
+    pages = tasks.iter_tasks(catalog_profile())
+
+    pages.close()
+    pages.close()
+
+    assert paged.methods()[-1] == "close"
+    assert paged.methods().count("close") == 1
+
+
+@pytest.mark.criterio("10-C12")
+def test_iter_tasks_closes_the_client_when_a_page_fails(paged, catalog_profile):
+    paged.query_result.page_error = (1, api_exceptions.ServiceUnavailable("down"))
+    pages = tasks.iter_tasks(catalog_profile())
+
+    with pytest.raises(exceptions.BigQueryError):
+        list(pages)
+
+    assert paged.methods()[-1] == "close"
+
+
+@pytest.mark.criterio("10-C06")
+def test_iter_tasks_finds_a_task_repeated_across_pages(tasks_bigquery, catalog_profile):
+    rows = [th.task_row(i) for i in range(1, PAGE + 1)] + [th.task_row(1)]
+    tasks_bigquery.query_result = th.result(rows, page_size=PAGE)
+
+    with pytest.raises(exceptions.ViewSchemaError):
+        list(tasks.iter_tasks(catalog_profile()))
+
+    assert tasks_bigquery.methods()[-1] == "close"
+
+
+@pytest.mark.criterio("10-C06")
+def test_iter_tasks_closes_the_client_when_the_schema_is_wrong(reading_bigquery, catalog_profile):
+    th.add_views(reading_bigquery, th.without(th.FACT, "ID_TASK"))
+
+    with pytest.raises(exceptions.ViewSchemaError):
+        tasks.iter_tasks(catalog_profile())
+
+    assert reading_bigquery.methods() == ["get_table", "get_table", "close"]
+
+
+@pytest.mark.criterio("10-C11")
+def test_get_task_reads_one_task_by_id_even_if_deleted(tasks_bigquery, catalog_profile):
+    tasks_bigquery.query_result = th.result([th.task_row(42, deleted=1)])
+
+    task = tasks.get_task(catalog_profile(), 42)
+
+    ((sql, config),) = tasks_bigquery.jobs
+    assert "t.ID_TASK = @task_id" in sql
+    assert "CANCELLATO !=" not in sql
+    ((parameter),) = config.query_parameters
+    assert (parameter.name, parameter.type_, parameter.value) == ("task_id", "INT64", 42)
+    assert "42" not in sql
+    assert task.task_id == 42  # noqa: PLR2004
+    assert task.deleted is True
+    assert tasks_bigquery.methods()[-1] == "close"
+
+
+@pytest.mark.criterio("10-C11")
+def test_get_task_with_names(tasks_bigquery, catalog_profile):
+    tasks_bigquery.query_result = th.result([th.task_row(3)], (*th.BASE_FIELDS, *th.NAME_FIELDS))
+
+    task = tasks.get_task(catalog_profile(), 3, names=True)
+
+    assert task.assignee_email == "person3@example.com"
+    assert th.USERS in tasks_bigquery.jobs[0][0]
+
+
+@pytest.mark.criterio("10-C11")
+def test_get_task_not_found(tasks_bigquery, catalog_profile):
+    tasks_bigquery.query_result = th.result([])
+
+    with pytest.raises(exceptions.TaskNotFoundError) as raised:
+        tasks.get_task(catalog_profile(), 99)
+
+    assert raised.value.task_id == 99  # noqa: PLR2004
+    assert tasks_bigquery.methods()[-1] == "close"
+
+
+@pytest.mark.criterio("10-C11")
+@pytest.mark.criterio("10-C06")
+def test_get_task_with_two_rows_is_a_schema_error(tasks_bigquery, catalog_profile):
+    tasks_bigquery.query_result = th.result([th.task_row(5), th.task_row(5)])
+
+    with pytest.raises(exceptions.ViewSchemaError):
+        tasks.get_task(catalog_profile(), 5)
+
+
+@pytest.mark.criterio("10-C11")
+@pytest.mark.parametrize("task_id", [0, -1, True, "7"])
+def test_get_task_refuses_an_invalid_id_before_the_client(tasks_bigquery, catalog_profile, task_id):
+    with pytest.raises(exceptions.TaskFilterError):
+        tasks.get_task(catalog_profile(), task_id)
+
+    assert tasks_bigquery.built == 0
+
+
+def _read_export(path, fmt):
+    if fmt == "csv":
+        return list(csv.DictReader(io.StringIO(path.read_text(encoding="utf-8"))))
+    if fmt == "json":
+        return json.loads(path.read_text(encoding="utf-8"))
+    if fmt == "yaml":
+        from ruamel.yaml import YAML  # noqa: PLC0415
+
+        return YAML(typ="safe").load(path.read_text(encoding="utf-8"))
+    import pyarrow.parquet as pq  # noqa: PLC0415
+
+    return pq.read_table(path).to_pylist()
+
+
+@pytest.mark.criterio("10-C08")
+@pytest.mark.parametrize("fmt", ["csv", "json", "yaml", "parquet"])
+def test_export_writes_every_task_with_field_names(paged, catalog_profile, tmp_path, fmt):
+    path = tmp_path / f"tasks.{fmt}"
+
+    written = tasks.export_tasks(catalog_profile(max_rows=2), path)
+
+    assert written == MANY_TASKS
+    rows = _read_export(path, fmt)
+    assert len(rows) == MANY_TASKS
+    assert tuple(rows[0]) == th.TASK_FIELDS
+    assert str(rows[0]["task_id"]) == "1"
+    assert rows[0]["state"] == "done"
+
+
+@pytest.mark.criterio("10-C09")
+@pytest.mark.parametrize(
+    ("timezone", "text"),
+    [(None, "2030-01-31T09:30:00+00:00"), ("Europe/Rome", "2030-01-31T10:30:00+01:00")],
+)
+def test_export_dates_are_utc_or_in_the_given_zone(
+    tasks_bigquery, catalog_profile, tmp_path, timezone, text
+):
+    due = datetime(2030, 1, 31, 9, 30)
+    tasks_bigquery.query_result = th.result([th.task_row(1, due_at=due)])
+    path = tmp_path / "tasks.json"
+
+    tasks.export_tasks(catalog_profile(), path, timezone=timezone)
+
+    assert json.loads(path.read_text(encoding="utf-8"))[0]["due_at"] == text
+
+
+@pytest.mark.criterio("10-C08")
+@pytest.mark.criterio("10-C09")
+@pytest.mark.parametrize("count", [0, 2])
+def test_export_parquet_has_the_types_of_the_plan(tasks_bigquery, catalog_profile, tmp_path, count):
+    import pyarrow as pa  # noqa: PLC0415
+    import pyarrow.parquet as pq  # noqa: PLC0415
+
+    tasks_bigquery.query_result = th.result([th.task_row(i) for i in range(1, count + 1)])
+    path = tmp_path / "tasks.parquet"
+
+    tasks.export_tasks(catalog_profile(), path, timezone="Europe/Rome")
+
+    schema = pq.read_schema(path)
+    assert schema.field("task_id").type == pa.int64()
+    assert schema.field("title").type == pa.string()
+    assert schema.field("state").type == pa.string()
+    assert schema.field("deleted").type == pa.bool_()
+    assert schema.field("due_at").type == pa.timestamp("us", tz="Europe/Rome")
+    assert pq.read_table(path).num_rows == count
+
+
+@pytest.mark.criterio("10-C08")
+@pytest.mark.parametrize(("name", "fmt"), [("tasks.txt", None), ("tasks.csv", "xml")])
+def test_export_checks_the_format_before_the_client(
+    tasks_bigquery, catalog_profile, tmp_path, name, fmt
+):
+    with pytest.raises(exceptions.ExportFormatError):
+        tasks.export_tasks(catalog_profile(), tmp_path / name, fmt)
+
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("10-C08")
+def test_export_checks_the_library_before_the_client(
+    tasks_bigquery, catalog_profile, tmp_path, no_extra
+):
+    no_extra("pyarrow")
+
+    with pytest.raises(exceptions.ConfigurationError):
+        tasks.export_tasks(catalog_profile(), tmp_path / "tasks.parquet")
+
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("10-C09")
+def test_export_checks_the_zone_before_the_client(tasks_bigquery, catalog_profile, tmp_path):
+    with pytest.raises(ValueError, match="unknown time zone"):
+        tasks.export_tasks(catalog_profile(), tmp_path / "tasks.csv", timezone="Example/Nowhere")
+
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("10-C08")
+def test_export_keeps_the_previous_file_when_a_page_fails(paged, catalog_profile, tmp_path):
+    paged.query_result.page_error = (1, api_exceptions.ServiceUnavailable("down"))
+    path = tmp_path / "tasks.csv"
+    path.write_bytes(b"previous content")
+
+    with pytest.raises(exceptions.BigQueryError):
+        tasks.export_tasks(catalog_profile(), path)
+
+    assert path.read_bytes() == b"previous content"
+    assert sorted(p.name for p in tmp_path.iterdir() if p.suffix != ".toml") == ["tasks.csv"]
+    assert paged.methods()[-1] == "close"
+
+
+@pytest.mark.criterio("10-C05")
+@pytest.mark.criterio("10-C08")
+def test_export_leaves_out_hidden_fields(tasks_bigquery, catalog_profile, tmp_path):
+    fields = tuple(f for f in th.BASE_FIELDS if f != "title")
+    tasks_bigquery.query_result = th.result([th.task_row(1)], fields)
+    path = tmp_path / "tasks.csv"
+
+    tasks.export_tasks(catalog_profile(hidden_columns="NOME_TASK"), path)
+
+    assert tuple(_read_export(path, "csv")[0]) == tuple(f for f in th.TASK_FIELDS if f != "title")

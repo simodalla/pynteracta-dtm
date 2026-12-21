@@ -18,7 +18,7 @@ Le date della vista sono in UTC senza fuso: i task le portano come istanti con i
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Generator, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -28,11 +28,21 @@ import structlog
 from google.cloud.bigquery import ArrayQueryParameter, ScalarQueryParameter
 from pydantic import StrictInt
 
-from pynteracta_dtm import _sql, _typed_views, auth, reading
+from pynteracta_dtm import _sql, _typed_views, auth, export, reading
+from pynteracta_dtm._bigquery import READ_RETRY, bigquery_errors
+from pynteracta_dtm._files import atomic
 from pynteracta_dtm._typed_views import SourceColumn
-from pynteracta_dtm.exceptions import ColumnProblem, HiddenFieldsError, TaskFilterError
+from pynteracta_dtm.exceptions import (
+    ColumnProblem,
+    HiddenFieldsError,
+    TaskFilterError,
+    TaskNotFoundError,
+    ViewSchemaError,
+)
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
@@ -40,7 +50,11 @@ __all__ = [
     "Task",
     "TaskFilter",
     "TaskList",
+    "TaskPages",
     "TaskState",
+    "export_tasks",
+    "get_task",
+    "iter_tasks",
     "list_tasks",
 ]
 
@@ -493,3 +507,185 @@ def list_tasks(
         bytes_processed=result.bytes_processed,
         bytes_billed=result.bytes_billed,
     )
+
+
+class TaskPages:
+    """I task di :func:`iter_tasks`, a pagine, letti mentre si consumano.
+
+    Ogni pagina è un elenco di :class:`Task`. Il client BigQuery si chiude quando le pagine
+    finiscono, quando una pagina fallisce o con :meth:`close`, da chiamare sempre se non si leggono
+    tutte. Si usa una volta sola.
+
+    Attributes:
+        fields: i campi letti, nell'ordine dei campi del task.
+        hidden_fields: i campi vuoti perché nascosti o perché i nomi non sono stati chiesti.
+    """
+
+    def __init__(self, plan: _Plan, pages: reading.QueryPages) -> None:
+        self._plan = plan
+        self._pages = pages
+        self.fields: tuple[str, ...] = tuple(f for f in _FIELDS if f in plan.read)
+        self.hidden_fields: tuple[str, ...] = plan.missing
+        self._iterator = self._read()
+
+    def __iter__(self) -> Iterator[list[Task]]:
+        return self._iterator
+
+    def close(self) -> None:
+        """Smette di leggere e chiude il client; chiamarla più volte non fa danni."""
+        self._iterator.close()
+        self._pages.close()
+
+    def _read(self) -> Generator[list[Task]]:
+        seen: set[Any] = set()
+        try:
+            for rows in self._pages:
+                yield _tasks(self._plan, rows, seen)
+        finally:
+            self._pages.close()
+
+
+def _start_pages(plan: _Plan, client: Any, target: Any) -> reading.QueryPages:
+    """Schemi, prova a secco, job e pagine; se qualcosa fallisce chiude il client."""
+    try:
+        _check(client, target, plan)
+        job = reading._start(client, plan.sql, target, user_sql=False, parameters=plan.parameters)
+        with bigquery_errors("BigQuery", limit=target.limit):
+            iterator = job.result(retry=READ_RETRY)
+    except BaseException:
+        client.close()
+        raise
+    return reading.QueryPages(client, job, iterator, target.limit)
+
+
+def iter_tasks(
+    resolved: ResolvedProfile, task_filter: TaskFilter | None = None, *, names: bool = False
+) -> TaskPages:
+    """I task che corrispondono al filtro, come :func:`list_tasks`, ma a pagine.
+
+    Serve a leggere molti task senza tenerli tutti in memoria. Controllo degli schemi, prova a
+    secco e job avvengono subito; le pagine si leggono mentre si consumano.
+
+    Raises:
+        Come :func:`list_tasks`; durante le pagine, ``BigQueryError`` e ``ViewSchemaError``
+        arrivano dall'iterazione.
+    """
+    target = reading._target(resolved)
+    plan = _plan(
+        target,
+        task_filter or TaskFilter(),
+        names=names,
+        hidden_columns=resolved.settings.hidden_columns,
+    )
+    client = auth.bigquery_client(resolved)
+    return TaskPages(plan, _start_pages(plan, client, target))
+
+
+def get_task(resolved: ResolvedProfile, task_id: int, *, names: bool = False) -> Task:
+    """Il task con l'id dato, anche se cancellato.
+
+    Args:
+        resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
+        task_id: l'id del task, lo stesso dell'API di Interacta.
+        names: se leggere i nomi di chi ha in carico il task.
+
+    Raises:
+        TaskFilterError: l'id non è un intero positivo; nessuna richiesta.
+        TaskNotFoundError: nessun task ha quell'id.
+        ViewSchemaError: la vista ha più righe per quell'id, o colonne diverse da quelle attese.
+        Gli altri errori come :func:`list_tasks`.
+    """
+    if type(task_id) is not int or task_id <= 0:
+        raise TaskFilterError("invalid task id: it must be a positive integer")
+    target = reading._target(resolved)
+    plan = _plan(
+        target,
+        TaskFilter(),
+        names=names,
+        hidden_columns=resolved.settings.hidden_columns,
+        task_id=task_id,
+    )
+    client = auth.bigquery_client(resolved)
+    try:
+        _check(client, target, plan)
+        result = reading._run(
+            client, plan.sql, target, None, user_sql=False, parameters=plan.parameters
+        )
+    finally:
+        client.close()
+    if not result.rows:
+        raise TaskNotFoundError(task_id)
+    if len(result.rows) > 1:
+        raise ViewSchemaError(
+            f"the view '{FACT}' has more rows for one task: "
+            "the view does not have the expected content"
+        )
+    (task,) = _tasks(plan, result.rows, set())
+    _log.info("tasks.read", job_id=result.job_id, bytes_billed=result.bytes_billed, names=names)
+    return task
+
+
+def _export_rows(
+    pages: TaskPages, fields: tuple[str, ...], zone: Any
+) -> Iterator[list[dict[str, Any]]]:
+    for page in pages:
+        rows = []
+        for task in page:
+            row = task.model_dump(include=set(fields))
+            for name in _DATE_FIELDS:
+                if name in row:
+                    row[name] = _typed_views.in_zone(row[name], zone)
+            rows.append({name: row[name] for name in fields})
+        yield rows
+
+
+def export_tasks(  # noqa: PLR0913  (filtro, nomi e fuso si aggiungono a quelli dell'export)
+    resolved: ResolvedProfile,
+    path: Path,
+    fmt: str | None = None,
+    task_filter: TaskFilter | None = None,
+    *,
+    names: bool = False,
+    timezone: str | None = None,
+) -> int:
+    """Scrive su file tutti i task che corrispondono al filtro, a pagine.
+
+    Le colonne hanno i nomi dei campi letti; ``max_rows`` del profilo non si applica. Le date sono
+    in UTC, o nel fuso ``timezone``; nel Parquet sono ``TIMESTAMP`` con quel fuso. Formato,
+    libreria facoltativa e fuso si controllano prima di ogni richiesta di rete.
+
+    Args:
+        resolved: il profilo risolto.
+        path: il file; uno esistente si sostituisce solo a scrittura finita.
+        fmt: il formato; ``None`` lo deduce dall'estensione.
+        task_filter: quali task scrivere; tutti i task non cancellati se manca.
+        names: se scrivere anche i nomi di chi ha in carico il task.
+        timezone: il fuso delle date (nome IANA); UTC se manca.
+
+    Returns:
+        Il numero di task scritti.
+
+    Raises:
+        ExportFormatError: formato sconosciuto o non deducibile.
+        ConfigurationError: manca la libreria del formato, o un campo del profilo.
+        ValueError: il fuso non è conosciuto.
+        Gli altri errori come :func:`list_tasks`; il file precedente resta com'era.
+    """
+    chosen = export.export_format(path, fmt)
+    export.require_format_library(chosen)
+    zone = _typed_views.display_zone(timezone) or UTC
+    with atomic(path) as temporary:
+        pages = iter_tasks(resolved, task_filter, names=names)
+        try:
+            schema = _typed_views.export_schema(Task, pages.fields)
+            count = export.write_file(
+                temporary,
+                chosen,
+                schema,
+                _export_rows(pages, pages.fields, zone),
+                timezone=timezone or "UTC",
+            )
+        finally:
+            pages.close()
+    _log.info("tasks.exported", format=chosen, rows=count)
+    return count

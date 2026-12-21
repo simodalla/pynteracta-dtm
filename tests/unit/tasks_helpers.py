@@ -72,6 +72,8 @@ FIELD_TYPES: dict[str, str] = {
 }
 NAME_FIELDS = ("assignee_first_name", "assignee_last_name", "assignee_email", "assignee_group_name")
 BASE_FIELDS = tuple(f for f in FIELD_TYPES if f not in NAME_FIELDS)
+# I campi di un task senza nomi, nell'ordine del modello: lo stato si ricava, non si legge.
+TASK_FIELDS = (*BASE_FIELDS[:3], "state", *BASE_FIELDS[3:])
 
 DUE = datetime(2030, 1, 31, 9, 30)
 DONE = datetime(2030, 1, 30, 8, 15, 1, 123000)

@@ -17,7 +17,7 @@ import types
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
-from typing import Any, Literal, Union, get_args, get_origin
+from typing import Any, Literal, TypeAliasType, Union, get_args, get_origin
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pydantic
@@ -222,6 +222,8 @@ _EXPORT_TYPES: dict[type, str] = {
 
 
 def _export_type(annotation: Any) -> str:
+    if isinstance(annotation, TypeAliasType):
+        return _export_type(annotation.__value__)
     if get_origin(annotation) in {Union, types.UnionType}:
         (inner,) = [arg for arg in get_args(annotation) if arg is not type(None)]
         return _export_type(inner)

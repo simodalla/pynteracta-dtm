@@ -128,7 +128,7 @@ Nota sui controlli:
   3. Scrivere `list_tasks`: `_target`, campi letti, client, `check_schemas`, `reading._run`, `to_models` e `TaskList`.
   4. Aggiungere il log `tasks.listed` con id del job, byte, righe, totale e nomi dei filtri; chiudere il client in `finally`.
 
-### [ ] T07 – `iter_tasks`, `get_task` ed `export_tasks`
+### [x] T07 – `iter_tasks`, `get_task` ed `export_tasks`
 
 - Criteri: 10-C08, 10-C09 (export), 10-C11, 10-C12 (pagine)
 - Dipende da: T02, T06
