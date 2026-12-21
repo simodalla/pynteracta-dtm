@@ -1,6 +1,6 @@
 # 10 – Letture tipizzate: i task
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_10_letture-tipizzate-task`
 Requisiti del PRD: RF-012; toccati RF-013 (output ed export), RF-014 (libreria), RF-023 (codici
 di uscita), RF-024 (guida), RNF-001, RNF-003 (ADR 0002), RNF-006, RNF-007, RNF-008 (ADR 0001),
