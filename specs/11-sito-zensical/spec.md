@@ -123,7 +123,9 @@ stessa esecuzione.
 
 Il confronto delle lingue considera divergente una traduzione quando:
 
-- i titoli non coincidono con quelli inglesi per livello e ancora, nello stesso ordine;
+- i titoli non coincidono con quelli inglesi per livello e ancora, nello stesso ordine; nel
+  README solo per livello, perché GitHub e PyPI non leggono le ancore esplicite `{ #id }` e i
+  titoli italiani del README hanno ancore italiane;
 - i blocchi di codice non coincidono per numero, ordine e linguaggio dichiarato; il contenuto può
   differire, per esempio nei commenti tradotti;
 - gli indirizzi dei link non sono gli stessi dell'inglese, ciascuno lo stesso numero di volte,
@@ -175,7 +177,7 @@ minore (`zensical ~= 0.1.7`); mkdocstrings resta.
 | 11-C10 | Quando gli indirizzi dei link di una pagina italiana differiscono da quelli inglesi, anche solo nel numero di volte che un indirizzo compare o in un link esterno, il confronto delle lingue finisce con codice diverso da 0 e nomina la pagina e l'indirizzo; quando cambia solo l'ordine, il confronto passa. | RNF-011 |
 | 11-C11 | Quando esiste un file `.it.md` senza la pagina inglese corrispondente, il confronto delle lingue finisce con codice diverso da 0 e nomina il file; quando una pagina inglese non ha la traduzione, il confronto passa e la pagina compare sotto `/it/` con il testo inglese. | RNF-011 |
 | 11-C12 | Quando una voce della navigazione di `mkdocs.yml` non ha il titolo nella tabella italiana, il comando unico finisce con codice diverso da 0 e nomina la voce; una voce con il titolo italiano uguale a quello inglese passa. | RNF-011 |
-| 11-C13 | Quando `README.it.md` differisce da `README.md` per titoli, blocchi di codice o indirizzi dei link, con le stesse regole di 11-C08, 11-C09 e 11-C10, il confronto delle lingue finisce con codice diverso da 0 e nomina `README.it.md`; un link a una pagina del sito sotto `/it/` al posto della stessa pagina inglese, e il rimando all'altro README, non sono una differenza. | RNF-011 |
+| 11-C13 | Quando `README.it.md` differisce da `README.md` per titoli (numero, livello o ordine; le ancore no), blocchi di codice o indirizzi dei link, con le regole di 11-C09 e 11-C10, il confronto delle lingue finisce con codice diverso da 0 e nomina `README.it.md`; un link a una pagina del sito sotto `/it/` al posto della stessa pagina inglese, e il rimando all'altro README, non sono una differenza. | RNF-011 |
 | 11-C14 | Quando si committa una modifica a `docs/`, `mkdocs.yml` o a uno dei due README che rende divergente una traduzione, l'hook di pre-commit del confronto delle lingue fallisce e il commit non avviene; senza divergenze l'hook passa. | RNF-011, RNF-010 |
 | 11-C15 | `pyproject.toml` non dichiara `mkdocs-material` e dichiara `zensical ~= 0.1.7` nel gruppo dev; `mkdocs.yml` non ha il plugin `i18n`, ha `theme.variant: modern` e tra le `features` del tema non ha `navigation.tabs`, `navigation.sections` né `navigation.expand`. | RNF-011 |
 | 11-C16 | Il job `docs` di `ci.yml` e il workflow `docs.yml` lanciano il comando unico al posto di `mkdocs build --strict`, e `docs.yml` pubblica `site/` con dentro `it/`. | RNF-011, RNF-010 |
@@ -259,6 +261,7 @@ Nessuno: RNF-011 è già precisato dall'ADR 0003.
 | Anteprima con il comando dello script per le due lingue, più `zensical serve` per l'inglese | Solo lo script | `zensical serve` non vede il sito italiano, ma ha la ricarica automatica. |
 | Override anche dei tag `hreflang` dell'head, oltre al selettore | Lasciarli sulle due home | Il sito è pubblico: i motori di ricerca vedono la pagina gemella giusta. |
 | Errori della build italiana riportati col percorso del file sorgente | Nome del file assemblato | Chi legge la CI sa subito quale file aprire. |
+| Titoli del README confrontati per numero, livello e ordine, senza le ancore (corretto durante 11-T02, 2026-12-21) | Ancore esplicite `{ #id }` come nelle pagine; ancore HTML `<a id>` | GitHub e PyPI mostrerebbero `{ #id }` come testo, e le ancore HTML rendono il README meno leggibile; il README non ha link interni ad ancore. |
 | Messaggi dello script in inglese; commenti e docstring in italiano | Messaggi in italiano | Come Zensical e `scripts/check_dist.py`: l'output della CI resta in una lingua. |
 
 ## Verifica manuale

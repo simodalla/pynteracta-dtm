@@ -45,7 +45,7 @@ override di `pynteracta` copiati così come sono, ha confermato quanto segue.
 
 | File | Nuovo o modificato | Responsabilità |
 |---|---|---|
-| `scripts/docs_site.py` | nuovo | Copia dello script di `pynteracta` (ultimo commit che lo tocca: `6ee1ff2`, spec 22). Riferimenti alle spec e agli ADR adattati (ADR 0003, spec 11). Aggiunta: `readme_pair()` e `normalize_readme_links()`, che riportano un link `…/pynteracta-dtm/it/<pagina>` a `…/pynteracta-dtm/<pagina>` e `README.it.md` a `README.md`; `check()` confronta anche la coppia dei README con `compare_pages()`. Messaggi in inglese, commenti e docstring in italiano, intestazione SPDX. |
+| `scripts/docs_site.py` | nuovo | Copia dello script di `pynteracta` (ultimo commit che lo tocca: `6ee1ff2`, spec 22). Riferimenti alle spec e agli ADR adattati (ADR 0003, spec 11). Aggiunta: `readme_issues()` e `normalize_readme_links()`, che riportano un link `…/pynteracta-dtm/it/<pagina>` a `…/pynteracta-dtm/<pagina>` e `README.it.md` a `README.md`; `check()` confronta anche la coppia dei README con `compare_pages()`, con i titoli ridotti al solo livello (le ancore del README italiano sono italiane: GitHub e PyPI non leggono `{ #id }`). Messaggi in inglese, commenti e docstring in italiano, intestazione SPDX. |
 | `overrides/main.html`, `overrides/partials/alternate.html` | nuovi | Copia da `pynteracta`; il commento dice "Zensical 0.1.7" e cita ADR 0003 e spec 11. |
 | `mkdocs.yml` | modificato | Come il prototipo: `theme.variant: modern`, `custom_dir: overrides`, `features: [content.code.copy]` (via `navigation.sections`), `validation.anchors: warn`, `exclude_docs: "*.it.md"`, plugin `redirects` (9 voci), `autorefs` con `resolve_closest: true`, `mkdocstrings` invariato, `extra.alternate` (en, it), `extra.i18n.it` (descrizione e i 22 titoli del menu), `nav` della spec, estensioni con `attr_list` e `toc.permalink` in più. Commenti in italiano che rimandano allo script e alla regola dei redirect. |
 | `docs/getting-started/{installation,configuration,authentication}.md` | spostati (`git mv`) | Dalla radice di `docs/`; link relativi riscritti. |
@@ -99,6 +99,7 @@ docs_site.py build [--root .]
            compare_pages("README.it.md",
                          page_outline(README.md),
                          page_outline(README.it.md) con normalize_readme_links)
+         titoli confrontati solo per livello: ancore tolte dalle due liste
          README.it.md senza README.md → orphan translation
   2. zensical build --strict su mkdocs.yml                                  → site/
   3. build italiana in TemporaryDirectory, copia in site/it/, percorsi riscritti verso docs/…it.md
