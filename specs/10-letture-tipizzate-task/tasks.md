@@ -238,7 +238,7 @@ Nota sui controlli:
   3. Scrivere `docs/api/tasks.md`.
   4. Aggiornare `mkdocs.yml`, `docs/index.md`, `README.md` e `docs/reading.md`.
 
-### [ ] T13 – Test di integrazione dei task
+### [x] T13 – Test di integrazione dei task
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T07

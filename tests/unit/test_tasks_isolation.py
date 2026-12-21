@@ -3,7 +3,10 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import google_fakes as gf
@@ -179,6 +182,8 @@ CONSTANTS = {
     "EXIT_INVALID_VIEWS",
     "EXIT_USAGE",
     "TASK_FILES",
+    "LIVE_ENV",
+    "NO_TESTS_COLLECTED",
     "UPPER_NAME",
     "DTM_IT_PROFILE",
     "DTM_IT_PROJECT",
@@ -228,3 +233,45 @@ def test_the_task_modules_name_no_write(module):
     text = (ROOT / "src" / "pynteracta_dtm" / module).read_text(encoding="utf-8")
 
     assert [name for name in WRITING if name in text] == []
+
+
+# --- Test dal vivo (T13) ----------------------------------------------------------------------
+
+LIVE = ROOT / "tests" / "integration" / "test_tasks_live.py"
+LIVE_ENV = {
+    "DTM_IT_PROFILE": "example",
+    "DTM_IT_PROJECT": "example-project",
+    "DTM_IT_READ_DATASET": "example_read",
+    "DTM_IT_CLIENT_ID": "000000000000-example.apps.googleusercontent.com",
+}
+
+
+def run_live(marker, **values):
+    """Lancia il solo file dal vivo in un altro processo, con le sole variabili indicate."""
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("DTM_IT_")}
+    command = [sys.executable, "-m", "pytest", "-m", marker, str(LIVE)]
+    return subprocess.run(
+        [*command, "-rs", "--no-cov", "-p", "no:cacheprovider"],
+        cwd=ROOT,
+        env={**inherited, **values},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.criterio("10-C15")
+def test_live_test_is_not_in_the_normal_run():
+    result = run_live("not integration", **LIVE_ENV)
+
+    assert result.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, result.stdout
+
+
+@pytest.mark.criterio("10-C15")
+def test_live_test_is_skipped_without_its_variables():
+    result = run_live("integration")
+
+    assert result.returncode == 0, result.stdout
+    assert "DTM_IT_PROFILE" in result.stdout
+    assert "skipped" in result.stdout
+    assert not re.search(r"\d+ (?:passed|failed|error)", result.stdout)
