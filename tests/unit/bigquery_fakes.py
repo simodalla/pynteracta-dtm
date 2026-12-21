@@ -21,7 +21,8 @@ Con ``table_writes=True`` (spec 08) permette invece di creare tabelle del datase
 di aggiornarne descrizione, etichette e partizione, e di lanciare job di copia verso una tabella che
 esiste, o verso una sua partizione, con ``WRITE_TRUNCATE`` e ``CREATE_NEVER``. Il contenuto copiato
 viene dalle query programmate. Gli esiti dei job si programmano per tabella con ``job_plans`` e si
-rileggono con ``get_job``.
+rileggono con ``get_job``, solo nella località del dataset personalizzato: ``CUSTOM_LOCATION``,
+diversa da quella predefinita del client, come un dataset in una regione singola.
 """
 
 from __future__ import annotations
@@ -44,6 +45,9 @@ from google.cloud.bigquery.table import Row, Table, TableListItem
 PROJECT = "example-project"
 READ_DATASET = "example_read"
 CUSTOM_DATASET = "example_custom"
+# Località finta del dataset personalizzato; ``get_job`` senza località cerca nella predefinita.
+CUSTOM_LOCATION = "example-location"
+DEFAULT_LOCATION = "example-default-location"
 COMMUNITY_ID = 1234
 COMMUNITY_VIEW = f"DATAMART_COMM{COMMUNITY_ID}_POST_M"
 CREATED = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -161,6 +165,7 @@ class Call:
     max_results: int | None = None
     job_id: str | None = None
     job_retry: Any = None
+    location: str | None = None
 
 
 @dataclass
@@ -305,6 +310,7 @@ class FakeTableJob:
     ) -> None:
         self._client = client
         self.job_id = job_id
+        self.location = CUSTOM_LOCATION
         self._rows = rows
         self._failure = failure
         self._wait_error = wait_error
@@ -442,7 +448,9 @@ class FakeBigQueryClient:
             from google.api_core.exceptions import NotFound  # noqa: PLC0415
 
             raise NotFound(f"Not found: Table {target}")
-        return Table.from_api_repr(obj.resource(table.project, table.dataset_id, table.table_id))
+        resource = obj.resource(table.project, table.dataset_id, table.table_id)
+        resource["location"] = CUSTOM_LOCATION
+        return Table.from_api_repr(resource)
 
     def get_dataset(
         self, dataset: DatasetReference, *, retry: Any = None, timeout: Any = None
@@ -660,13 +668,21 @@ class FakeBigQueryClient:
             obj.partitions = {}
         self._touch(obj)
 
-    def _get_job(self, job_id: str, *, retry: Any = "default", timeout: Any = None) -> Any:
-        self.calls.append(Call("get_job", job_id, retry, timeout, job_id=job_id))
+    def _get_job(
+        self,
+        job_id: str,
+        *,
+        location: str | None = None,
+        retry: Any = "default",
+        timeout: Any = None,
+    ) -> Any:
+        """Il job, cercato come BigQuery nella località data o, senza, in quella predefinita."""
+        self.calls.append(Call("get_job", job_id, retry, timeout, job_id=job_id, location=location))
         job = self.table_jobs.get(job_id)
         plan = self.job_plans.get(self.job_tables.get(job_id, ""), JobPlan())
         if plan.read_error is not None:
             raise plan.read_error
-        if job is None:
+        if job is None or job.location != (location or DEFAULT_LOCATION):
             raise api_exceptions.NotFound(f"Not found: Job {job_id}")
         return FakeJobState(job_id, plan.state or job.state, job.error_result)
 

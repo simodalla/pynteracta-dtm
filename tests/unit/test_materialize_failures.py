@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 import requests
-from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeObject, JobPlan
+from bigquery_fakes import CUSTOM_DATASET, CUSTOM_LOCATION, PROJECT, FakeObject, JobPlan
 from google.api_core import exceptions as api_exceptions
 from google.auth.credentials import AnonymousCredentials
 from google.auth.transport.requests import AuthorizedSession
@@ -219,6 +219,21 @@ def test_uncertain_job_is_read_once_and_never_sent_again(tables_bigquery, stop, 
     (read,) = sent(tables_bigquery, "get_job")
     assert read.target == job.job_id == report.tables[0].job_id
     assert read.retry is not None
+
+
+@pytest.mark.criterio("08-C15")
+@pytest.mark.parametrize("where", ["submit", "wait"])
+def test_the_job_is_read_in_the_location_of_the_dataset(tables_bigquery, stop, where):
+    """Fuori dalla località predefinita il job si ritrova solo con la località del dataset."""
+    error = requests.ConnectionError("down")
+    plan = {"submit_error": error} if where == "submit" else {"wait_error": error}
+    tables_bigquery.job_plans["example_a"] = JobPlan(**plan, applied=True)
+
+    report = stop(kind=UncertainMaterializeError).report
+
+    (read,) = sent(tables_bigquery, "get_job")
+    assert read.location == CUSTOM_LOCATION
+    assert (report.tables[0].outcome, report.tables[0].found) == ("uncertain", "succeeded")
 
 
 @pytest.mark.criterio("08-C15")

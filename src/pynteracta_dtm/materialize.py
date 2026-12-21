@@ -596,11 +596,21 @@ _COST_REASON = "BigQuery stopped the copy because it was over the limit of bytes
 
 @dataclass(slots=True)
 class _Step:
-    """Fin dove è arrivata la scrittura: ``read``, ``create``, ``update`` o ``job``."""
+    """Fin dove è arrivata la scrittura: ``read``, ``create``, ``update`` o ``job``.
+
+    ``location`` è la località del dataset personalizzato, presa dalla vista d'origine appena
+    riletta: serve a ritrovare il job quando l'invio non ha dato risposta.
+    """
 
     stage: str = "read"
     job_id: str | None = None
     job: Any = None
+    location: str | None = None
+
+    def job_location(self) -> str | None:
+        """Dove cercare il job: la sua località, se l'invio l'ha data, o quella del dataset."""
+        found = getattr(self.job, "location", None)
+        return str(found) if found else self.location
 
 
 def _over_limit(exc: BaseException) -> bool:
@@ -623,10 +633,14 @@ def _job_error(job: Any) -> tuple[str, bool] | None:
     return f"the copy job failed: {error.get('message') or error.get('reason')}", False
 
 
-def _read_job(client: Any, job_id: str) -> JobFound:
-    """Che cosa dà la rilettura del job dopo un esito incerto; una sola volta."""
+def _read_job(client: Any, job_id: str, location: str | None) -> JobFound:
+    """Che cosa dà la rilettura del job dopo un esito incerto; una sola volta.
+
+    Il client non ha una località predefinita: senza quella del job, BigQuery non ritrova i job
+    di un dataset in un'altra località.
+    """
     try:
-        job = client.get_job(job_id, retry=READ_RETRY, timeout=READ_TIMEOUT)
+        job = client.get_job(job_id, location=location, retry=READ_RETRY, timeout=READ_TIMEOUT)
     except Exception:
         return "unknown"
     if job.state != "DONE":
@@ -663,14 +677,18 @@ class _Writer:
         self.stopped = why
         self.results[view.name] = replace(view, outcome=outcome, reason=reason)
 
-    def _source_changed(self, content: _Content) -> str | None:
-        """Perché la vista d'origine non è più quella del piano; ``None`` se lo è."""
+    def _source_changed(self, content: _Content, step: _Step) -> str | None:
+        """Perché la vista d'origine non è più quella del piano; ``None`` se lo è.
+
+        Annota in ``step`` la località della vista, che è quella del dataset personalizzato.
+        """
         source = content.declaration.source
         table = _tables.read_table(
             self.client, self.target, content.source_raw_name, missing_ok=True
         )
         if table is None:
             return f"the source view '{source}' was deleted after the plan"
+        step.location = table.location
         found = _views.published_of(table)
         same = found.marker == content.source_marker and _views.marker_state(found) == "managed"
         return None if same else f"the source view '{source}' changed after the plan"
@@ -702,7 +720,7 @@ class _Writer:
 
     def _send(self, view: TableMaterialize, content: _Content, step: _Step) -> None:
         """Le richieste di una tabella, in ordine; ``step`` dice fin dove sono arrivate."""
-        if changed := self._source_changed(content):
+        if changed := self._source_changed(content, step):
             self._stop("refused", view, "refused", changed)
             return
         if content.table is None:
@@ -770,7 +788,7 @@ class _Writer:
         """Un esito incerto: si rilegge il job una volta, mai la scrittura."""
         found: JobFound = "unknown"
         if step.stage == "job" and step.job_id is not None:
-            found = _read_job(self.client, step.job_id)
+            found = _read_job(self.client, step.job_id, step.job_location())
         else:
             reason = f"{reason}; it is not known whether the table was written"
         self.stopped = "uncertain"
