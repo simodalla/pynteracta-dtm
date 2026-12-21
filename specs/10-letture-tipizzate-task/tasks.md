@@ -253,7 +253,7 @@ Nota sui controlli:
   2. Scrivere il test dal vivo con le variabili `DTM_IT_*` esistenti.
   3. Citarlo in `CONTRIBUTING.md`.
 
-### [ ] T14 – Prova sui task del datamart reale (manuale, facoltativa)
+### [x] T14 – Prova sui task del datamart reale (manuale, facoltativa)
 
 - Criteri: verifica manuale della spec (facoltativa)
 - Dipende da: T12, T13
@@ -271,7 +271,26 @@ Nota sui controlli:
   - i byte stimati della lettura con e senza `--names`.
 
   Se un esito contraddice la spec o il piano, fermarsi prima di T15 e correggerli in un task aggiunto.
-- Esito: <compilato a mano>
+- Esito (2026-12-21, eseguito da Claude su richiesta del maintainer, con il suo profilo e in sola
+  lettura; le uscite sono state filtrate per riportare solo forme, conteggi e byte):
+  - `tests/integration/test_tasks_live.py`: 2 test superati. Gli schemi reali delle quattro viste
+    passano il controllo.
+  - `tasks list --state open --max-rows 5`: 5 righe con i 13 campi senza nomi, tutte `open`, date
+    con l'offset del fuso della macchina; avviso di troncamento con il totale.
+  - `tasks list --names --max-rows 3`: i 17 campi, nomi ed email presenti per gli utenti
+    assegnatari; con `--timezone UTC` le date hanno offset `+00:00`.
+  - `tasks get` di un id esistente: un oggetto, le date nel fuso chiesto; `tasks get 0` esce con 1 e
+    `task 0 not found`.
+  - `tasks list --include-deleted --export` in Parquet: tutte le righe oltre `max_rows`, `task_id`
+    unico, tipi `int64`, `string`, `bool` e `timestamp[us, tz=UTC]`.
+  - La scadenza di un task evaso coincide con l'API (stesso istante: UTC nel datamart, `+01:00`
+    nell'API); l'API non espone l'ora di evasione, che quindi non si confronta.
+  - Task con community vuota: 24 su circa 2900 (meno dell'1 %), come previsto.
+  - Byte stimati: circa 1,5 MB senza `--names`, circa 1,6 MB con `--names`.
+  - Osservazione, non in contrasto con la spec: un task presente nel datamart e non cancellato
+    risulta non trovato dall'API per l'utente del profilo (probabilmente non visibile a lui); il
+    datamart vede tutte le community, l'API solo quelle dell'utente.
+  - Nessun esito contraddice spec o piano.
 
 ### [x] T15 – Chiusura: PRD e documenti
 

@@ -72,7 +72,9 @@ An id that does not exist exits with 1 and `task 42 not found`.
 | `assignee_group_name` | `DIM_GROUP.NOME_GROUP` | name of the assignee group; only with `--names` |
 
 `task_id`, `post_id`, `assignee_user_id` and `assignee_group_id` are the same ids as the Interacta
-API, so a task found here can be opened with the API or in the web application.
+API, so a task found here can be opened with the API or in the web application, if your user can
+see it: the datamart holds the tasks of every community, while the API and the web application show
+only those of the communities you have access to.
 
 An empty field is `null` in JSON and an empty cell in tables and CSV. `community_id` and
 `community_name` are empty when the post of the task is not in the view of the post states; the
