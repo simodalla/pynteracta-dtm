@@ -363,7 +363,7 @@ def test_list_export_to_an_unwritable_path_exits_1(two, catalog_config, tmp_path
 
 # --- Codici di uscita (T08 e T09) -------------------------------------------------------------
 
-COMMANDS = {"list": ["tasks", "list"]}
+COMMANDS = {"list": ["tasks", "list"], "get": ["tasks", "get", "1"]}
 
 
 @pytest.fixture(params=sorted(COMMANDS))
@@ -476,5 +476,84 @@ def test_a_row_without_task_id_exits_7(tasks_bigquery, catalog_config):
     tasks_bigquery.query_result = th.result([{**th.task_row(1), "task_id": None}])
 
     result = _cli(catalog_config, "tasks", "list")
+
+    assert result.exit_code == EXIT_INVALID_VIEWS
+
+
+# --- tasks get (T09) --------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("10-C11")
+def test_get_as_json(tasks_bigquery, catalog_config):
+    tasks_bigquery.query_result = th.result([th.task_row(42, deleted=1)])
+
+    result = _json(catalog_config, "tasks", "get", "42")
+
+    assert result.exit_code == 0, result.stderr
+    task = json.loads(result.stdout)
+    assert isinstance(task, dict)
+    assert task["task_id"] == 42  # noqa: PLR2004
+    assert task["deleted"] is True
+    assert tuple(task) == th.TASK_FIELDS
+    assert task["due_at"] == "2030-01-31T04:30:00-05:00"
+    sql, parameters = _job(tasks_bigquery)
+    assert parameters["task_id"].value == 42  # noqa: PLR2004
+    assert "CANCELLATO" not in sql.split("FROM", 1)[1]
+
+
+@pytest.mark.criterio("10-C11")
+def test_get_as_a_table_with_names_and_timezone(tasks_bigquery, catalog_config, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "400")
+    tasks_bigquery.query_result = th.result([th.task_row(3)], (*th.BASE_FIELDS, *th.NAME_FIELDS))
+
+    result = _cli(catalog_config, "tasks", "get", "3", "--names", "--timezone", "Europe/Rome")
+
+    assert result.exit_code == 0, result.stderr
+    rows = dict(bf.table_rows(result.stdout))
+    assert "Field" in result.stdout
+    assert "Value" in result.stdout
+    assert rows["task_id"] == "3"
+    assert rows["assignee_email"] == "person3@example.com"
+    assert rows["due_at"] == "2030-01-31T10:30:00+01:00"
+    assert rows["deleted"] == "false"
+
+
+@pytest.mark.criterio("10-C05")
+def test_get_leaves_out_hidden_fields(tasks_bigquery, catalog_config):
+    fields = tuple(f for f in th.BASE_FIELDS if f != "title")
+    tasks_bigquery.query_result = th.result([th.task_row(3)], fields)
+
+    result = _json(catalog_config, "--hidden-columns", "title", "tasks", "get", "3")
+
+    assert result.exit_code == 0, result.stderr
+    assert "title" not in json.loads(result.stdout)
+
+
+@pytest.mark.criterio("10-C11")
+@pytest.mark.parametrize("task_id", ["42", "0", "-1"])
+def test_get_of_a_missing_task_exits_1(tasks_bigquery, catalog_config, task_id):
+    tasks_bigquery.query_result = th.result([])
+
+    result = _cli(catalog_config, "tasks", "get", "--", task_id)
+
+    assert result.exit_code == 1
+    assert f"task {task_id} not found" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.criterio("10-C03")
+@pytest.mark.parametrize("args", [["seven"], ["1.5"], ["1", "--timezone", "Example/Nowhere"]])
+def test_get_usage_errors_exit_2(tasks_bigquery, catalog_config, args):
+    result = _cli(catalog_config, "tasks", "get", *args)
+
+    assert result.exit_code == EXIT_USAGE
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("10-C06")
+def test_get_with_two_rows_exits_7(tasks_bigquery, catalog_config):
+    tasks_bigquery.query_result = th.result([th.task_row(5), th.task_row(5)])
+
+    result = _cli(catalog_config, "tasks", "get", "5")
 
     assert result.exit_code == EXIT_INVALID_VIEWS

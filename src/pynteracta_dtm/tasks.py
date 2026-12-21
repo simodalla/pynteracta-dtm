@@ -56,6 +56,7 @@ __all__ = [
     "get_task",
     "iter_tasks",
     "list_tasks",
+    "read_fields",
 ]
 
 _log = structlog.get_logger("pynteracta_dtm.tasks")
@@ -354,6 +355,16 @@ def _conditions(
     return conditions, parameters, used, names
 
 
+def read_fields(hidden_columns: Iterable[str], *, names: bool = False) -> tuple[str, ...]:
+    """I campi che una lettura dei task legge, nell'ordine del modello, senza richieste di rete.
+
+    Sono tutti i campi del task, meno quelli dei nomi se ``names`` è falso e meno quelli nascosti
+    da ``hidden_columns`` (per nome del campo o della colonna d'origine).
+    """
+    hidden = _typed_views.hidden_fields(_COLUMNS, hidden_columns)
+    return tuple(f for f in _FIELDS if (names or f not in _NAME_FIELDS) and f not in hidden)
+
+
 def _plan(
     target: Any,
     task_filter: TaskFilter,
@@ -367,9 +378,7 @@ def _plan(
     Raises:
         HiddenFieldsError: nessun campo resta da leggere.
     """
-    wanted = [f for f in _FIELDS if names or f not in _NAME_FIELDS]
-    hidden = _typed_views.hidden_fields(_COLUMNS, hidden_columns)
-    read = frozenset(f for f in wanted if f not in hidden)
+    read = frozenset(read_fields(hidden_columns, names=names))
     if not read:
         raise HiddenFieldsError("all the task fields are hidden by hidden_columns")
     conditions, parameters, used, filter_names = _conditions(task_filter, task_id)
@@ -590,13 +599,14 @@ def get_task(resolved: ResolvedProfile, task_id: int, *, names: bool = False) ->
         names: se leggere i nomi di chi ha in carico il task.
 
     Raises:
-        TaskFilterError: l'id non è un intero positivo; nessuna richiesta.
+        TaskFilterError: l'id non è un intero; nessuna richiesta. Zero e negativi si leggono
+            come gli altri, e non si trovano.
         TaskNotFoundError: nessun task ha quell'id.
         ViewSchemaError: la vista ha più righe per quell'id, o colonne diverse da quelle attese.
         Gli altri errori come :func:`list_tasks`.
     """
-    if type(task_id) is not int or task_id <= 0:
-        raise TaskFilterError("invalid task id: it must be a positive integer")
+    if type(task_id) is not int:
+        raise TaskFilterError("invalid task id: it must be an integer")
     target = reading._target(resolved)
     plan = _plan(
         target,

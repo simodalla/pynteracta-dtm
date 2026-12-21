@@ -245,4 +245,25 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
         )
 
 
+def get_command(
+    ctx: typer.Context,
+    task_id: Annotated[int, typer.Argument(metavar="ID", help="The task id, as in Interacta.")],
+    names: NamesOption = False,
+    timezone: TimezoneOption = None,
+) -> None:
+    """Show one task by id, also when it is deleted."""
+    state = get_state(ctx)
+    zone = _zone(timezone)
+    with task_errors(state):
+        resolved = state.resolve()
+        task = tasks.get_task(resolved, task_id, names=names)
+    shown = list(tasks.read_fields(resolved.settings.hidden_columns, names=names))
+    row = _row(task, shown, zone)
+    if state.output is OutputFormat.JSON:
+        print_json(export.json_value(row))
+    else:
+        print_table(["Field", "Value"], [(name, export.text_value(row[name])) for name in shown])
+
+
 app.command("list")(list_command)
+app.command("get")(get_command)

@@ -173,7 +173,7 @@ Nota sui controlli:
   3. Stampare con `rows_shown`, la conversione `in_zone`, `print_table` o `print_json` e l'avviso; con `--export`, `export_tasks` e il riepilogo.
   4. Registrare il gruppo in `cli/__init__.py` e aggiornare il commento di `EXIT_INVALID_VIEWS`.
 
-### [ ] T09 – Comando `tasks get`
+### [x] T09 – Comando `tasks get`
 
 - Criteri: 10-C11, 10-C13
 - Dipende da: T08

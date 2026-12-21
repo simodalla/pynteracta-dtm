@@ -247,12 +247,26 @@ def test_get_task_with_two_rows_is_a_schema_error(tasks_bigquery, catalog_profil
 
 
 @pytest.mark.criterio("10-C11")
-@pytest.mark.parametrize("task_id", [0, -1, True, "7"])
-def test_get_task_refuses_an_invalid_id_before_the_client(tasks_bigquery, catalog_profile, task_id):
+@pytest.mark.parametrize("task_id", [True, "7", 1.0])
+def test_get_task_refuses_an_id_that_is_not_an_integer(tasks_bigquery, catalog_profile, task_id):
     with pytest.raises(exceptions.TaskFilterError):
         tasks.get_task(catalog_profile(), task_id)
 
     assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("10-C11")
+@pytest.mark.parametrize("task_id", [0, -1])
+def test_get_task_reads_zero_and_negative_ids_like_the_others(
+    tasks_bigquery, catalog_profile, task_id
+):
+    tasks_bigquery.query_result = th.result([])
+
+    with pytest.raises(exceptions.TaskNotFoundError):
+        tasks.get_task(catalog_profile(), task_id)
+
+    ((_, config),) = tasks_bigquery.jobs
+    assert config.query_parameters[0].value == task_id
 
 
 def _read_export(path, fmt):
@@ -377,3 +391,14 @@ def test_export_leaves_out_hidden_fields(tasks_bigquery, catalog_profile, tmp_pa
     tasks.export_tasks(catalog_profile(hidden_columns="NOME_TASK"), path)
 
     assert tuple(_read_export(path, "csv")[0]) == tuple(f for f in th.TASK_FIELDS if f != "title")
+
+
+@pytest.mark.criterio("10-C05")
+def test_read_fields_without_network(tasks_bigquery):
+    assert tasks.read_fields([]) == th.TASK_FIELDS
+    assert tasks.read_fields([], names=True) == (*th.TASK_FIELDS, *th.NAME_FIELDS)
+    assert "title" not in tasks.read_fields(["nome_task"])
+    hidden = tasks.read_fields(["DATA_EVSIONE"])
+    assert "state" not in hidden
+    assert "completed_at" not in hidden
+    assert tasks_bigquery.built == 0
