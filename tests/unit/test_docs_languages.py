@@ -1086,3 +1086,23 @@ def test_repository_readmes_match(docs_site: ModuleType) -> None:
 
     assert (REPO_ROOT / "README.it.md").is_file()
     assert docs_site.readme_issues(REPO_ROOT, config) == []
+
+
+# --- Stato alla chiusura ----------------------------------------------------------------------
+
+
+@pytest.mark.criterio("11-C25")
+@pytest.mark.criterio("11-C03")
+def test_every_page_has_its_translation_and_the_site_builds(docs_site: ModuleType, built_site):
+    docs = REPO_ROOT / "docs"
+    english = sorted(page for page in docs.rglob("*.md") if not page.name.endswith(".it.md"))
+    untranslated = [
+        page.relative_to(REPO_ROOT).as_posix()
+        for page in english
+        if not page.with_name(page.name.removesuffix(".md") + ".it.md").exists()
+    ]
+
+    assert untranslated == []
+    assert (REPO_ROOT / "README.it.md").is_file()
+    assert docs_site.check(REPO_ROOT) == []
+    assert built_site.exit_code == 0, built_site.output

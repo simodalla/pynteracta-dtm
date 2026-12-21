@@ -171,7 +171,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   2. `uv run python scripts/docs_site.py build` a 0.
   3. Commit `docs: traduzione italiana di viste, tabelle ed esportazioni (11-T10)`.
 
-### [ ] T11 – Traduzione: introduzioni del riferimento API
+### [x] T11 – Traduzione: introduzioni del riferimento API
 
 - Criteri: 11-C25; come T08
 - Dipende da: T08, T09, T10
