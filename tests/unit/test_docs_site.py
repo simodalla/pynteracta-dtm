@@ -2,12 +2,11 @@
 """Sito di documentazione: build rigorosa e contenuto pubblicato (spec 01 e seguenti).
 
 Il sito è pubblico. PRD, ADR e spec sono documenti interni del metodo e non devono finirci:
-stanno in ``specs/``, fuori dalla cartella che MkDocs pubblica.
+stanno in ``specs/``, fuori dalla cartella che il sito pubblica. Dalla spec 11 il sito è
+costruito da Zensical in due lingue, e i controlli valgono anche per le traduzioni.
 """
 
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -23,14 +22,16 @@ INTERNAL_ID = re.compile(r"\bRN?F-\d{3}\b|\b\d{2}-C\d{2}\b")
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Costruisce il sito in una cartella temporanea, in modalità rigorosa."""
-    output = tmp_path_factory.mktemp("site")
-    command = [sys.executable, "-m", "mkdocs", "build", "--strict"]
-    command += ["-f", str(MKDOCS_CONFIG), "-d", str(output)]
-    completed = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
-    assert completed.returncode == 0, completed.stderr
-    return output
+def site(built_site) -> Path:
+    """Il sito costruito da ``docs_site.py build``, con le due lingue, in modalità rigorosa."""
+    assert built_site.exit_code == 0, built_site.output
+    return built_site.site
+
+
+def with_translation(page: Path) -> list[Path]:
+    """La pagina e, se c'è, la sua traduzione italiana: gli esempi sono gli stessi (spec 11)."""
+    italian = page.with_name(page.name.removesuffix(".md") + ".it.md")
+    return [page, italian] if italian.exists() else [page]
 
 
 @pytest.mark.criterio("01-C10")
@@ -62,7 +63,7 @@ def test_site_does_not_publish_method_documents(site):
 
 @pytest.mark.criterio("01-C10")
 def test_site_pages_do_not_quote_requirements_or_criteria(site):
-    pages = [*site.rglob("*.html"), site / "search" / "search_index.json"]
+    pages = [*site.rglob("*.html"), *site.rglob("search.json")]
     quoting = [
         str(page.relative_to(site))
         for page in pages
@@ -100,8 +101,9 @@ def test_api_page_documents_the_configuration_module(site):
 
 
 @pytest.mark.criterio("02-C16")
-def test_configuration_examples_use_only_fake_values():
-    blocks = FENCE.findall(CONFIGURATION_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(CONFIGURATION_PAGE), ids=lambda p: p.name)
+def test_configuration_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value for block in blocks for pattern in EXAMPLE_VALUES for value in pattern.findall(block)
     ]
@@ -136,8 +138,9 @@ def test_api_page_documents_the_authentication_module(site):
 
 
 @pytest.mark.criterio("03-C18")
-def test_authentication_examples_use_only_fake_values():
-    blocks = FENCE.findall(AUTHENTICATION_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(AUTHENTICATION_PAGE), ids=lambda p: p.name)
+def test_authentication_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks
@@ -193,8 +196,9 @@ def test_api_page_documents_the_catalog_module(site):
 
 
 @pytest.mark.criterio("04-C13")
-def test_catalog_examples_use_only_fake_values():
-    blocks = FENCE.findall(CATALOG_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(CATALOG_PAGE), ids=lambda p: p.name)
+def test_catalog_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks
@@ -285,8 +289,9 @@ def test_reading_page_covers_commands_limits_and_formats():
 
 
 @pytest.mark.criterio("05-C19")
-def test_reading_examples_use_only_fake_values():
-    blocks = FENCE.findall(READING_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(READING_PAGE), ids=lambda p: p.name)
+def test_reading_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks
@@ -396,8 +401,9 @@ def test_views_page_covers_commands_format_and_exit_codes():
 
 @pytest.mark.criterio("06-C18")
 @pytest.mark.criterio("06-C17")
-def test_views_examples_use_only_fake_values():
-    blocks = FENCE.findall(VIEWS_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(VIEWS_PAGE), ids=lambda p: p.name)
+def test_views_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks
@@ -567,8 +573,9 @@ def test_tables_page_covers_commands_keys_modes_and_exit_codes():
 
 
 @pytest.mark.criterio("08-C24")
-def test_tables_examples_use_only_fake_values():
-    blocks = FENCE.findall(TABLES_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(TABLES_PAGE), ids=lambda p: p.name)
+def test_tables_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks
@@ -702,8 +709,9 @@ def test_exports_page_speaks_of_personal_data_and_retention():
 
 
 @pytest.mark.criterio("09-C25")
-def test_exports_examples_use_only_fake_values():
-    blocks = FENCE.findall(EXPORTS_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(EXPORTS_PAGE), ids=lambda p: p.name)
+def test_exports_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks
@@ -833,8 +841,9 @@ TASKS_EXAMPLE_NAMES = [
 
 
 @pytest.mark.criterio("10-C16")
-def test_tasks_examples_use_only_fake_values():
-    blocks = FENCE.findall(TASKS_PAGE.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("page", with_translation(TASKS_PAGE), ids=lambda p: p.name)
+def test_tasks_examples_use_only_fake_values(page):
+    blocks = FENCE.findall(page.read_text(encoding="utf-8"))
     values = [
         value
         for block in blocks

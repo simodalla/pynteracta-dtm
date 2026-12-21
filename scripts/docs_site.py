@@ -14,15 +14,21 @@ Comandi:
 
 - `check`: confronta ogni pagina italiana con la sua pagina inglese, e `README.it.md` con
   `README.md` (titoli e ancore, blocchi di codice, link), e controlla i titoli italiani della
-  navigazione, senza costruire il sito.
+  navigazione, senza costruire il sito;
+- `build` (predefinito): `check` più le due build con `zensical build --strict`.
 
-Uso: `uv run python scripts/docs_site.py check`.
+Uso: `uv run python scripts/docs_site.py [check|build]`.
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -35,10 +41,13 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS_DIR = "docs"
+SITE_DIR = "site"
 IT_SUFFIX = ".it.md"
 IT_DIR = "it"
 README = "README.md"
 README_IT = "README.it.md"
+# Percorso di pagina negli errori di Zensical: `[ cli.md:58:10 ]`, relativo alle pagine.
+_ERROR_PATH = re.compile(r"(?<=\s)(?P<path>[^\s\[\]]+\.md)(?=:\d+(?::\d+)?\s)")
 
 
 # --- Configurazione -----------------------------------------------------------------------
@@ -281,6 +290,159 @@ def check(root: Path) -> list[str]:
     return issues + readme_issues(root, config)
 
 
+# --- Build -------------------------------------------------------------------------------
+
+
+def assemble_italian(root: Path, target: Path) -> dict[str, str]:
+    """Copia in `target` le pagine del sito italiano: `x.it.md` se c'è, altrimenti `x.md`.
+
+    Ritorna la mappa "percorso assemblato → file sorgente" (`cli.md` → `docs/cli.it.md`), che
+    serve a riportare gli errori della build italiana sul file giusto.
+    """
+    docs = root / DOCS_DIR
+    sources: dict[str, str] = {}
+    for english in sorted(docs.rglob("*.md")):
+        if english.name.endswith(IT_SUFFIX):
+            continue
+        italian = english.with_name(english.name.removesuffix(".md") + IT_SUFFIX)
+        source = italian if italian.exists() else english
+        relative = english.relative_to(docs)
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        sources[relative.as_posix()] = _relative(root, source)
+    # i file che non sono pagine (immagini, css) servono anche al sito italiano
+    for other in sorted(docs.rglob("*")):
+        if other.is_file() and other.suffix != ".md":
+            destination = target / other.relative_to(docs)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(other, destination)
+    return sources
+
+
+def _translate_nav(nav: list[Any], titles: dict[str, str]) -> list[Any]:
+    translated: list[Any] = []
+    for entry in nav:
+        if not isinstance(entry, dict):
+            translated.append(entry)
+            continue
+        item: dict[str, Any] = {}
+        for title, value in entry.items():
+            children = _translate_nav(value, titles) if isinstance(value, list) else value
+            item[titles.get(str(title), str(title))] = children
+        translated.append(item)
+    return translated
+
+
+def italian_config(config: dict[str, Any], root: Path) -> dict[str, Any]:
+    """Configurazione della build italiana, ricavata da `mkdocs.yml`.
+
+    Gira in una cartella temporanea con le pagine in `docs/` e il sito in `site/`: i percorsi
+    del progetto (tema personalizzato, sorgenti per mkdocstrings) diventano assoluti.
+    """
+    result = copy.deepcopy(config)
+    settings = italian_settings(config)
+    result["docs_dir"] = DOCS_DIR
+    result["site_dir"] = SITE_DIR
+    result.pop("exclude_docs", None)
+    if result.get("site_url"):
+        result["site_url"] = result["site_url"].rstrip("/") + f"/{IT_DIR}/"
+    if settings.get("site_description"):
+        result["site_description"] = settings["site_description"]
+    theme = result.get("theme") or {}
+    theme = {"name": theme} if isinstance(theme, str) else dict(theme)
+    theme["language"] = IT_DIR
+    if theme.get("custom_dir"):
+        theme["custom_dir"] = str(root / theme["custom_dir"])
+    result["theme"] = theme
+    result["nav"] = _translate_nav(config.get("nav") or [], settings.get("nav") or {})
+    extra = dict(result.get("extra") or {})
+    extra.pop("i18n", None)
+    # selettore di lingua: i link sono relativi alla radice della build, che per l'italiano
+    # è `it/` del sito inglese
+    extra["alternate"] = [
+        {**alt, "link": "" if alt.get("lang") == IT_DIR else "../" + str(alt.get("link") or "")}
+        for alt in extra.get("alternate") or []
+    ]
+    if not extra["alternate"]:
+        extra.pop("alternate")
+    result["extra"] = extra
+    for plugin in result.get("plugins") or []:
+        if isinstance(plugin, dict) and "mkdocstrings" in plugin:
+            handlers = (plugin["mkdocstrings"] or {}).get("handlers") or {}
+            for handler in handlers.values():
+                if handler and handler.get("paths"):
+                    handler["paths"] = [str(root / path) for path in handler["paths"]]
+    return result
+
+
+def rewrite_paths(line: str, sources: dict[str, str]) -> str:
+    """Riporta i percorsi delle pagine assemblate sul file sorgente (`docs/cli.it.md`)."""
+
+    def replace(match: re.Match[str]) -> str:
+        path = match.group("path")
+        return sources.get(path, path)
+
+    return _ERROR_PATH.sub(replace, line)
+
+
+def run_build(config_file: Path, sources: dict[str, str] | None = None) -> bool:
+    """`zensical build --strict` su `config_file`; l'output va su stderr, intero.
+
+    Con `sources` i percorsi delle pagine nell'output sono riportati al file sorgente.
+    """
+    command = [sys.executable, "-m", "zensical", "build", "--strict", "-f", str(config_file)]
+    result = subprocess.run(
+        command,
+        cwd=config_file.parent,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    for line in result.stdout.splitlines():
+        print(rewrite_paths(line, sources) if sources else line, file=sys.stderr)
+    return result.returncode == 0
+
+
+def build_italian(root: Path, config: dict[str, Any]) -> bool:
+    """Build italiana in una cartella temporanea, copiata poi in `site/it/`."""
+    with tempfile.TemporaryDirectory(prefix="docs-it-") as folder:
+        work = Path(folder)
+        sources = assemble_italian(root, work / DOCS_DIR)
+        config_file = work / "mkdocs.yml"
+        with config_file.open("w", encoding="utf-8") as handle:
+            yaml.safe_dump(
+                italian_config(config, root), handle, allow_unicode=True, sort_keys=False
+            )
+        ok = run_build(config_file, sources)
+        built = work / SITE_DIR
+        if built.is_dir():
+            target = root / SITE_DIR / IT_DIR
+            shutil.rmtree(target, ignore_errors=True)
+            shutil.copytree(built, target)
+    return ok
+
+
+def build(root: Path) -> int:
+    """Il comando unico: confronto delle lingue, build inglese, build italiana."""
+    config = load_config(root)
+    issues = check(root)
+    _report(issues)
+    # la build inglese pulisce `site/`: la italiana va dopo
+    english_ok = run_build(root / "mkdocs.yml")
+    italian_ok = build_italian(root, config)
+    print(
+        f"docs site: {len(issues)} language issue(s), "
+        f"English build {'ok' if english_ok else 'failed'}, "
+        f"Italian build {'ok' if italian_ok else 'failed'}",
+        file=sys.stderr,
+    )
+    return 0 if not issues and english_ok and italian_ok else 1
+
+
 # --- Riga di comando ----------------------------------------------------------------------
 
 
@@ -298,10 +460,13 @@ def _cmd_check(root: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("command", choices=["check"])
+    parser.add_argument("command", nargs="?", default="build", choices=["check", "build"])
     parser.add_argument("--root", type=Path, default=ROOT, help="project root (default: repo)")
     args = parser.parse_args(argv)
-    return _cmd_check(args.root.resolve())
+    root = args.root.resolve()
+    if args.command == "check":
+        return _cmd_check(root)
+    return build(root)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import textwrap
+import tomllib
 from pathlib import Path
 from types import ModuleType
 
@@ -481,3 +482,250 @@ def test_pre_commit_hook_watches_pages_config_and_readmes(path: str, runs: bool)
     pattern = re.compile(_docs_languages_hook()["files"])
 
     assert bool(pattern.search(path)) is runs
+
+
+# --- Sito del repository costruito da Zensical ------------------------------------------------
+
+# Percorso di `site_url` in `mkdocs.yml`.
+_SITE_URL = "https://simodalla.github.io/pynteracta-dtm/"
+_SITE_PATH = "/pynteracta-dtm/"
+# Riga d'errore di Zensical così come esce, con i codici di colore (prototipo di `pynteracta`):
+# il percorso è relativo alla cartella delle pagine.
+_ZENSICAL_ERROR_LINE = (
+    "    \x1b[38;5;246m╭\x1b[0m\x1b[38;5;246m─\x1b[0m\x1b[38;5;246m[\x1b[0m views.md:58:10 "
+    "\x1b[38;5;246m]\x1b[0m"
+)
+
+
+def is_redirect(page: Path) -> bool:
+    return '<meta http-equiv="refresh"' in page.read_text(encoding="utf-8")
+
+
+def heading_ids(page: Path) -> list[str]:
+    return re.findall(r"<h[1-6][^>]*\bid=\"([^\"]+)\"", page.read_text(encoding="utf-8"))
+
+
+def selector_target(site: Path, page: str, lang: str) -> str:
+    """Pagina, relativa a `site/`, a cui porta il link del selettore per la lingua `lang`."""
+    html = (site / page / "index.html").read_text(encoding="utf-8")
+    links = re.findall(rf'<a href="([^"]*)" hreflang="{lang}" class="md-select__link"', html)
+    assert len(links) == 1, (page, lang, links)
+    target = (site / page / links[0]).resolve().relative_to(site.resolve()).as_posix()
+    return "" if target == "." else target + "/"
+
+
+def head_alternate(site: Path, page: str, lang: str) -> str:
+    html = (site / page / "index.html").read_text(encoding="utf-8")
+    links = re.findall(rf'<link rel="alternate" href="([^"]*)" hreflang="{lang}">', html)
+    assert len(links) == 1, (page, lang, links)
+    return links[0]
+
+
+def test_repository_site_builds(built_site) -> None:
+    assert built_site.exit_code == 0, built_site.output
+
+
+@pytest.mark.criterio("11-C02")
+def test_italian_pages_are_italian(built_site) -> None:
+    site = built_site.site
+    config = yaml.safe_load((REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8"))
+    description = config["extra"]["i18n"]["it"]["site_description"]
+    # le pagine di redirect non hanno testo: Zensical le scrive uguali nelle due lingue
+    pages = [page for page in sorted((site / "it").rglob("*.html")) if not is_redirect(page)]
+    assert pages
+    for page in pages:
+        html = page.read_text(encoding="utf-8")
+        assert '<html lang="it"' in html, page
+        assert f'<meta name="description" content="{description}">' in html, page
+
+
+@pytest.mark.criterio("11-C02")
+def test_italian_pages_have_the_text_of_their_translation(built_site) -> None:
+    site = built_site.site
+    for italian in sorted((REPO_ROOT / "docs").rglob("*.it.md")):
+        relative = italian.relative_to(REPO_ROOT / "docs").as_posix().removesuffix(".it.md")
+        page = "" if relative == "index" else relative.removesuffix("/index") + "/"
+        html = (site / "it" / page / "index.html").read_text(encoding="utf-8")
+        # la prima riga di testo dopo il titolo, così come la scrive la pagina italiana
+        lines = [line for line in italian.read_text(encoding="utf-8").splitlines()[1:] if line]
+        first_words = " ".join(lines[0].split()[:3])
+        assert first_words in " ".join(html.split()), (italian, first_words)
+
+
+@pytest.mark.criterio("11-C03")
+def test_italian_heading_ids_match_english(built_site) -> None:
+    site = built_site.site
+    for english in sorted(site.rglob("index.html")):
+        relative = english.relative_to(site)
+        if relative.parts[0] == "it" or is_redirect(english):
+            continue
+        italian = site / "it" / relative
+        assert heading_ids(italian) == heading_ids(english), relative.as_posix()
+
+
+@pytest.mark.criterio("11-C04")
+def test_italian_api_references_stay_italian(built_site) -> None:
+    site = built_site.site
+    api_links = 0
+    for page in sorted((site / "it").rglob("*.html")):
+        html = page.read_text(encoding="utf-8")
+        for tag, href in re.findall(r'(<a\b[^>]*?href="([^"#]*api/[^"#]*)[^>]*>)', html):
+            # il selettore di lingua porta apposta all'altra lingua (11-C05)
+            if "://" in href or "hreflang=" in tag:
+                continue
+            if href.startswith("/"):
+                # link assoluti (pagina 404): relativi al percorso di `site_url`
+                target = Path(href.removeprefix(_SITE_PATH))
+            else:
+                target = (page.parent / href).resolve().relative_to(site.resolve())
+            assert target.parts[0] == "it", (page, href)
+            api_links += 1
+    assert api_links > 0
+    for page in site.rglob("*.html"):
+        assert "<autoref" not in page.read_text(encoding="utf-8"), page
+
+
+_TWIN_PAGES = [
+    ("", "it", "it/"),
+    ("it/", "en", ""),
+    ("api/views/", "it", "it/api/views/"),
+    ("it/api/views/", "en", "api/views/"),
+]
+
+
+@pytest.mark.criterio("11-C05")
+@pytest.mark.parametrize(("page", "other_lang", "twin"), _TWIN_PAGES)
+def test_language_selector_and_hreflang_point_to_twin_page(
+    built_site, page: str, other_lang: str, twin: str
+) -> None:
+    site = built_site.site
+    own_lang = "it" if page.startswith("it/") else "en"
+    assert selector_target(site, page, other_lang) == twin
+    assert selector_target(site, page, own_lang) == page
+    assert not is_redirect(site / twin / "index.html")
+    assert head_alternate(site, page, other_lang) == _SITE_URL + twin
+    assert head_alternate(site, page, own_lang) == _SITE_URL + page
+
+
+# --- Build di mini-siti -----------------------------------------------------------------------
+
+_EN_BROKEN = """\
+    # Guide
+
+    A [missing page](nowhere.md) and [a missing anchor](other.md#nothing-here).
+    """
+
+_IT_BROKEN = """\
+    # Guida { #guide }
+
+    Riga due.
+
+    Un [link](other.md#solo-in-italiano).
+    """
+
+_MINI_BUILD_CONFIG = """\
+theme:
+  name: material
+  variant: modern
+exclude_docs: |
+  *.it.md
+"""
+
+
+def make_build_site(root: Path, pages: dict[str, str]) -> Path:
+    make_site(root, pages)
+    config = root / "mkdocs.yml"
+    config.write_text(config.read_text(encoding="utf-8") + _MINI_BUILD_CONFIG, encoding="utf-8")
+    return root
+
+
+@pytest.mark.criterio("11-C06")
+def test_build_fails_on_broken_english_link(docs_site: ModuleType, tmp_path: Path, capsys) -> None:
+    root = make_build_site(tmp_path, {"guide.md": _EN_BROKEN, "other.md": _OTHER_PAGE})
+
+    assert docs_site.main(["build", "--root", str(root)]) == 1
+    err = capsys.readouterr().err
+    assert "guide.md:3" in err
+    assert "English build failed" in err
+
+
+@pytest.mark.criterio("11-C07")
+def test_build_reports_italian_source_path(docs_site: ModuleType, tmp_path: Path, capsys) -> None:
+    en = """\
+    # Guide
+
+    Line two.
+
+    A [link](other.md#top).
+    """
+    root = make_build_site(
+        tmp_path, {"guide.md": en, "guide.it.md": _IT_BROKEN, "other.md": _OTHER_PAGE}
+    )
+
+    assert docs_site.main(["build", "--root", str(root)]) == 1
+    err = capsys.readouterr().err
+    assert "docs/guide.it.md:5" in err
+    assert "English build ok" in err
+    assert "Italian build failed" in err
+
+
+@pytest.mark.criterio("11-C07")
+def test_rewrite_paths_points_to_source(docs_site: ModuleType) -> None:
+    mapping = {"views.md": "docs/views.it.md", "api/views.md": "docs/api/views.md"}
+
+    line = docs_site.rewrite_paths(_ZENSICAL_ERROR_LINE, mapping)
+
+    assert " docs/views.it.md:58:10 " in line
+    assert line.startswith("    \x1b[38;5;246m╭")
+    untouched = "Build finished in 2.95s"
+    assert docs_site.rewrite_paths(untouched, mapping) == untouched
+
+
+@pytest.mark.criterio("11-C11")
+def test_untranslated_page_is_english_under_it(docs_site: ModuleType, tmp_path: Path) -> None:
+    root = make_build_site(
+        tmp_path,
+        {"guide.md": _EN_PAGE, "guide.it.md": _IT_PAGE, "other.md": "# Top\n\nOnly in English.\n"},
+    )
+
+    assert docs_site.main(["build", "--root", str(root)]) == 0
+    site = root / "site"
+    assert "Only in English." in (site / "it" / "other" / "index.html").read_text(encoding="utf-8")
+    assert "Introduzione con" in (site / "it" / "guide" / "index.html").read_text(encoding="utf-8")
+
+
+@pytest.mark.criterio("11-C20")
+@pytest.mark.parametrize(("target", "exit_code"), [("other.md", 0), ("nowhere.md", 1)])
+def test_build_fails_on_redirect_to_missing_page(
+    docs_site: ModuleType, tmp_path: Path, capsys, target: str, exit_code: int
+) -> None:
+    root = make_build_site(tmp_path, {"guide.md": "# Guide\n\nText.\n", "other.md": _OTHER_PAGE})
+    config = root / "mkdocs.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + f"plugins:\n  - redirects:\n      redirect_maps:\n        old.md: {target}\n",
+        encoding="utf-8",
+    )
+
+    assert docs_site.main(["build", "--root", str(root)]) == exit_code
+    err = capsys.readouterr().err
+    assert ("English build failed" in err) is bool(exit_code)
+    assert (root / "site" / "old" / "index.html").is_file() is not bool(exit_code)
+
+
+# --- Dipendenze e configurazione --------------------------------------------------------------
+
+
+@pytest.mark.criterio("11-C15")
+def test_dependencies_and_site_config() -> None:
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    dev = pyproject["dependency-groups"]["dev"]
+    names = [re.split(r"[\s<>=~!\[]", requirement, maxsplit=1)[0] for requirement in dev]
+    assert "mkdocs-material" not in names
+    assert "zensical~=0.1.7" in dev
+    config = yaml.safe_load((REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8"))
+    plugins = [next(iter(p)) if isinstance(p, dict) else p for p in config["plugins"]]
+    assert "i18n" not in plugins
+    assert config["theme"]["variant"] == "modern"
+    navigation = {"navigation.tabs", "navigation.sections", "navigation.expand"}
+    assert navigation.isdisjoint(config["theme"]["features"])

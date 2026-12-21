@@ -64,7 +64,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   4. Hook `docs-languages` in `.pre-commit-config.yaml` (`files` con `README(\.it)?\.md`).
   5. Commit `build(docs): confronto delle lingue del sito e dei README, comando check (11-T02)`.
 
-### [ ] T03 – Sito costruito da Zensical in due lingue
+### [x] T03 – Sito costruito da Zensical in due lingue
 
 - Criteri: 11-C02, 11-C03, 11-C04, 11-C05, 11-C06, 11-C07, 11-C11 (parte build), 11-C15,
   11-C20

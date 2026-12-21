@@ -6,17 +6,35 @@ repo_name: simodalla/pynteracta-dtm
 
 theme:
   name: material
+  # Aspetto predefinito di Zensical: un solo menu laterale, senza tab, con le sezioni
+  # richiudibili (ADR 0003).
+  variant: modern
   language: en
+  # Selettore di lingua e `hreflang` sulla pagina gemella (spec 11).
+  custom_dir: overrides
   features:
-    - navigation.sections
     - content.code.copy
   palette:
     - scheme: default
       primary: indigo
       accent: indigo
 
+validation:
+  anchors: warn
+
+# Sito bilingue (ADR 0003, spec 11): `pagina.md` è la versione inglese, alla radice del sito,
+# `pagina.it.md` quella italiana, sotto `/it/`. Questa configurazione costruisce il sito
+# inglese; `scripts/docs_site.py` ne ricava quella italiana con `extra.i18n.it` e lancia le due
+# build. Una pagina senza traduzione compare anche in `/it/`, in inglese.
+exclude_docs: |
+  *.it.md
+
 plugins:
   - search
+  # Le pagine API esistono in entrambe le lingue: un riferimento punta alla copia della
+  # lingua della pagina che lo contiene (il sito italiano è una build a parte).
+  - autorefs:
+      resolve_closest: true
   # Riferimento dell'API Python generato dai docstring, nelle pagine sotto docs/api/.
   - mkdocstrings:
       handlers:
@@ -27,10 +45,45 @@ plugins:
             show_source: true
             show_root_heading: true
 
-markdown_extensions:
-  - admonition
-  - pymdownx.highlight
-  - pymdownx.superfences
+extra:
+  # Selettore di lingua: `link` è relativo alla radice della build (lo script lo capovolge per
+  # la build italiana), `url` è l'indirizzo pubblico della lingua.
+  alternate:
+    - name: English
+      lang: en
+      link: ""
+      url: https://simodalla.github.io/pynteracta-dtm/
+    - name: Italiano
+      lang: it
+      link: it/
+      url: https://simodalla.github.io/pynteracta-dtm/it/
+  i18n:
+    it:
+      site_description: Client Python non ufficiale (libreria e CLI) per il datamart BigQuery di Interacta.
+      # Ogni voce della navigazione ha il suo titolo italiano, anche quando resta uguale:
+      # il confronto delle lingue blocca una voce senza titolo. Le voci del riferimento API
+      # hanno il nome corto della pagina, uguale nelle due lingue.
+      nav:
+        Home: Home
+        Installation: Installazione
+        Configuration: Configurazione
+        Authentication: Autenticazione
+        Catalog: Catalogo
+        Reading: Lettura
+        Tasks: Task
+        Views: Viste
+        Tables: Tabelle
+        Exports: Esportazioni
+        API reference: Riferimento API
+        config: config
+        auth: auth
+        catalog: catalog
+        reading: reading
+        export: export
+        tasks: tasks
+        views: views
+        tables: tables
+        exports: exports
 
 nav:
   - Home: index.md
@@ -44,12 +97,21 @@ nav:
   - Tables: tables.md
   - Exports: exports.md
   - API reference:
-      - Configuration: api/config.md
-      - Authentication: api/auth.md
-      - Catalog: api/catalog.md
-      - Reading: api/reading.md
-      - Export: api/export.md
-      - Tasks: api/tasks.md
-      - Views: api/views.md
-      - Tables: api/tables.md
-      - Exports: api/exports.md
+      - config: api/config.md
+      - auth: api/auth.md
+      - catalog: api/catalog.md
+      - reading: api/reading.md
+      - export: api/export.md
+      - tasks: api/tasks.md
+      - views: api/views.md
+      - tables: api/tables.md
+      - exports: api/exports.md
+
+markdown_extensions:
+  - admonition
+  # Gli id espliciti `{ #id }` permettono ai titoli tradotti di mantenere l'ancora inglese.
+  - attr_list
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true

@@ -1,0 +1,58 @@
+{#-
+  Sito bilingue (ADR 0003, spec 11, ripreso da `pynteracta`): i tag `hreflang` dell'head
+  puntano alla stessa pagina nell'altra lingua, con l'URL assoluto (`alt.url`, da
+  `extra.alternate` di `mkdocs.yml`), invece che alla home. Il blocco `site_meta` è copiato da
+  `base.html` di zensical-ui per Zensical 0.1.7; cambia solo il ciclo su
+  `config.extra.alternate`. A ogni minore nuova di Zensical va confrontato con l'originale (il
+  test di 11-C05 si accorge se non si applica).
+-#}
+{% extends "base.html" %}
+{% block site_meta %}
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  {% if page.meta and page.meta.description %}
+    <meta name="description" content="{{ page.meta.description | e }}">
+  {% elif config.site_description %}
+    <meta name="description" content="{{ config.site_description | e }}">
+  {% endif %}
+  {% if page.meta and page.meta.author %}
+    <meta name="author" content="{{ page.meta.author }}">
+  {% elif config.site_author %}
+    <meta name="author" content="{{ config.site_author }}">
+  {% endif %}
+  {% if page.canonical_url %}
+    <link rel="canonical" href="{{ page.canonical_url }}">
+  {% endif %}
+  {% for rss in config.plugins.rss.config %}
+    {% if rss.config.enabled %}
+      {% if rss.config.rss_feed_enabled %}
+        <link rel="alternate" type="application/rss+xml" title="{{ lang.t('rss.created') | e }}" href="{{ rss.config.feeds_filenames.rss_created | url }}">
+        <link rel="alternate" type="application/rss+xml" title="{{ lang.t('rss.updated') | e }}" href="{{ rss.config.feeds_filenames.rss_updated | url }}">
+      {% endif %}
+      {% if rss.config.json_feed_enabled %}
+        <link rel="alternate" type="application/feed+json" title="JSON feed" href="{{ rss.config.feeds_filenames.json_created | url }}">
+        <link rel="alternate" type="application/feed+json" title="JSON feed of updated content" href="{{ rss.config.feeds_filenames.json_updated | url }}">
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+  {% if config.plugins.llmstxt and config.plugins.llmstxt.config.enabled %}
+    <link rel="describedby" href="{{ 'llms.txt' | url }}">
+    {% if page.markdown_url %}
+      <link rel="alternate" type="text/markdown" href="{{ page.markdown_url | url }}">
+    {% endif %}
+  {% endif %}
+  {% if page.previous_page %}
+    <link rel="prev" href="{{ page.previous_page.url | url }}">
+  {% endif %}
+  {% if page.next_page %}
+    <link rel="next" href="{{ page.next_page.url | url }}">
+  {% endif %}
+  {% if config.extra.alternate is iterable %}
+    {% for alt in config.extra.alternate %}
+      <link rel="alternate" href="{{ alt.url ~ page.url }}" hreflang="{{ alt.lang | d(lang.t('language')) }}">
+    {% endfor %}
+  {% endif %}
+  {% set href = config.theme.favicon | d("assets/images/favicon.png") %}
+  <link rel="icon" href="{{ href | url }}">
+  <meta name="generator" content="{{ generator }}">
+{% endblock %}
