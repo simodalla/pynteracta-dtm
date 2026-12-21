@@ -21,7 +21,7 @@ from tables_helpers import (
     publish_source,
 )
 
-from pynteracta_dtm import materialize, tables
+from pynteracta_dtm import exceptions, materialize, tables
 from pynteracta_dtm.exceptions import (
     MaterializePlanError,
     MaterializeStoppedError,
@@ -204,3 +204,17 @@ def test_public_names():
     }
     for module in (tables, materialize):
         assert all(getattr(module, name).__doc__ for name in module.__all__)
+
+
+@pytest.mark.criterio("08-C20")
+def test_every_exception_of_the_package_is_public():
+    """Tutte le eccezioni del pacchetto stanno in ``__all__``, anche quelle delle tabelle."""
+    defined = {
+        name
+        for name, value in vars(exceptions).items()
+        if isinstance(value, type)
+        and issubclass(value, exceptions.DtmError)
+        and value.__module__ == exceptions.__name__
+    }
+
+    assert defined == set(exceptions.__all__)

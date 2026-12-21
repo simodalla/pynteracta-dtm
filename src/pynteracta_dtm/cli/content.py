@@ -9,7 +9,10 @@ from pynteracta_dtm import __version__, content
 from pynteracta_dtm.cli._common import OutputFormat, get_state, print_json, view_errors
 
 app = typer.Typer(
-    help="Manage the content repository, which keeps the custom views as files.",
+    help=(
+        "Manage the content repository, which keeps the custom views as files and the "
+        "declarations of the materialized tables and of the exports."
+    ),
     no_args_is_help=True,
 )
 
@@ -23,8 +26,8 @@ def _group() -> None:
 def init_command(ctx: typer.Context) -> None:
     """Prepare the content repository in the content_dir of the profile.
 
-    Creates the views directory, AGENTS.md (a template for your conventions) and CLAUDE.md.
-    Existing files are never overwritten.
+    Creates the views/, tables/ and exports/ directories, AGENTS.md (a template for your
+    conventions) and CLAUDE.md. Existing files are never overwritten.
     """
     state = get_state(ctx)
     with view_errors(state):
