@@ -161,7 +161,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   2. `uv run python scripts/docs_site.py build` a 0.
   3. Commit `docs: traduzione italiana di catalogo, lettura e task (11-T09)`.
 
-### [ ] T10 – Traduzione: viste, tabelle ed esportazioni
+### [x] T10 – Traduzione: viste, tabelle ed esportazioni
 
 - Criteri: come T08
 - Dipende da: T06
