@@ -210,6 +210,13 @@ def test_list_filters_become_parameters(two, catalog_config):
             "due_to",
             datetime(2030, 2, 1, 4, 59, 59, 999999),
         ),
+        # Anche scritto nella forma compatta di ISO 8601.
+        (
+            ["--due-to", "20300131"],
+            "due_to",
+            datetime(2030, 2, 1, 4, 59, 59, 999999),
+        ),
+        (["--due-from", "20300131"], "due_from", datetime(2030, 1, 31, 5, 0)),
         # Con --timezone le date senza fuso valgono lì.
         (
             ["--timezone", "Europe/Rome", "--modified-since", "2030-07-01T08:00"],
@@ -530,11 +537,12 @@ def test_get_leaves_out_hidden_fields(tasks_bigquery, catalog_config):
 
 
 @pytest.mark.criterio("10-C11")
+@pytest.mark.parametrize("separator", [[], ["--"]])
 @pytest.mark.parametrize("task_id", ["42", "0", "-1"])
-def test_get_of_a_missing_task_exits_1(tasks_bigquery, catalog_config, task_id):
+def test_get_of_a_missing_task_exits_1(tasks_bigquery, catalog_config, task_id, separator):
     tasks_bigquery.query_result = th.result([])
 
-    result = _cli(catalog_config, "tasks", "get", "--", task_id)
+    result = _cli(catalog_config, "tasks", "get", *separator, task_id)
 
     assert result.exit_code == 1
     assert f"task {task_id} not found" in result.stderr

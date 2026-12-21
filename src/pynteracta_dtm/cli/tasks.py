@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, time, tzinfo
@@ -10,6 +11,7 @@ from enum import StrEnum
 from typing import Annotated, Any
 
 import typer
+from typer.core import TyperCommand
 
 from pynteracta_dtm import _typed_views, export, tasks
 from pynteracta_dtm.cli._common import (
@@ -108,16 +110,19 @@ def _instant(
     if text is None:
         return None
     try:
-        if len(text) == len("2030-01-31"):
-            day = date.fromisoformat(text)
-            value = datetime.combine(day, time.max if end_of_day else time.min)
-        else:
-            value = datetime.fromisoformat(text)
+        # Prima il giorno, in ogni forma di ISO 8601 (2030-01-31 o 20300131): datetime lo
+        # leggerebbe come mezzanotte, e --due-to perderebbe il giorno.
+        day = date.fromisoformat(text)
     except ValueError:
-        raise typer.BadParameter(
-            "not an ISO 8601 date or date-time (such as 2030-01-31 or 2030-01-31T09:30)",
-            param_hint=option,
-        ) from None
+        try:
+            value = datetime.fromisoformat(text)
+        except ValueError:
+            raise typer.BadParameter(
+                "not an ISO 8601 date or date-time (such as 2030-01-31 or 2030-01-31T09:30)",
+                param_hint=option,
+            ) from None
+    else:
+        value = datetime.combine(day, time.max if end_of_day else time.min)
     return _typed_views.localize(value, zone)
 
 
@@ -265,5 +270,23 @@ def get_command(
         print_table(["Field", "Value"], [(name, export.text_value(row[name])) for name in shown])
 
 
+class _NegativeIdCommand(TyperCommand):
+    """Un comando in cui un numero negativo (``tasks get -1``) è un argomento, non un'opzione.
+
+    Click prenderebbe ``-1`` per un'opzione sconosciuta (uscita 2); la spec vuole che l'id si
+    legga e non si trovi (uscita 1), come gli altri. I numeri negativi passano in fondo, dopo
+    ``--``; le altre opzioni restano opzioni.
+    """
+
+    def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
+        if "--" not in args:
+            numbers = [arg for arg in args if _NEGATIVE.fullmatch(arg)]
+            if numbers:
+                args = [arg for arg in args if not _NEGATIVE.fullmatch(arg)] + ["--", *numbers]
+        return super().parse_args(ctx, args)
+
+
+_NEGATIVE = re.compile(r"-\d+")
+
 app.command("list")(list_command)
-app.command("get")(get_command)
+app.command("get", cls=_NegativeIdCommand)(get_command)

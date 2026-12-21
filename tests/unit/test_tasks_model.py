@@ -322,12 +322,22 @@ def test_filter_ids_lose_their_repetitions():
         ({"state": "example"}, "state"),
     ],
 )
-def test_invalid_filters_are_refused_without_the_value(values, name):
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda values: TaskFilter(**values),
+        TaskFilter.model_validate,
+        lambda values: TaskFilter().model_copy(update=values),
+    ],
+    ids=["constructor", "model_validate", "model_copy"],
+)
+def test_invalid_filters_are_refused_without_the_value(values, name, build):
     with pytest.raises(TaskFilterError) as raised:
-        TaskFilter(**values)
+        build(values)
 
     assert name in str(raised.value)
     assert "seven" not in str(raised.value)
+    assert str(raised.value).count("invalid task filter") == 1
     assert raised.value.__cause__ is None
 
 
@@ -335,3 +345,80 @@ def test_invalid_filters_are_refused_without_the_value(values, name):
 def test_public_names_of_the_tasks_module():
     for name in ("Task", "TaskFilter", "TaskState", "ColumnProblem"):
         assert name in tasks.__all__
+
+
+@pytest.mark.criterio("10-C12")
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"task_id": "42"},
+        {"task_id": 1.0},
+        {"task_id": True},
+        {"post_id": "7"},
+        {"type_id": False},
+        {"assignee_user_id": "3"},
+        {"assignee_group_id": 4.0},
+        {"community_id": "5"},
+        {"deleted": "true"},
+        {"deleted": 1.0},
+        {"due_at": "2030-01-31T09:30:00"},
+        {"modified_at": 1_900_000_000},
+    ],
+)
+def test_task_rejects_values_of_another_type_without_converting_them(data):
+    with pytest.raises(pydantic.ValidationError):
+        Task(**{"task_id": 1, "post_id": 2, **data})
+
+
+@pytest.mark.criterio("10-C12")
+def test_task_reads_the_deleted_flag_of_the_view_as_a_boolean():
+    assert Task(task_id=1, post_id=2, deleted=1).deleted is True
+    assert Task(task_id=1, post_id=2, deleted=0).deleted is False
+    assert Task(task_id=1, post_id=2, deleted=True).deleted is True
+
+
+@pytest.mark.criterio("10-C03")
+def test_an_invalid_filter_from_json_is_refused_without_the_value():
+    with pytest.raises(TaskFilterError) as raised:
+        TaskFilter.model_validate_json('{"community_ids": ["seven"]}')
+
+    assert "community_ids" in str(raised.value)
+    assert "seven" not in str(raised.value)
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.criterio("10-C03")
+def test_a_valid_filter_is_read_the_same_way_in_every_form():
+    values = {"community_ids": [3, 3, 1], "due_from": "2030-01-31T09:30:00+01:00"}
+
+    built = TaskFilter(**values)
+
+    assert TaskFilter.model_validate(values) == built
+    assert (
+        TaskFilter.model_validate_json(
+            '{"community_ids": [3, 3, 1], "due_from": "2030-01-31T09:30:00+01:00"}'
+        )
+        == built
+    )
+    assert TaskFilter().model_copy(update=values) == built
+    assert built.community_ids == (3, 1)
+
+
+@pytest.mark.criterio("10-C03")
+def test_a_filter_from_strings_is_checked_like_the_others():
+    built = TaskFilter.model_validate_strings(
+        {"state": "open", "due_from": "2030-01-31T09:30:00+01:00"}
+    )
+
+    assert built == TaskFilter(state="open", due_from=datetime(2030, 1, 31, 8, 30, tzinfo=UTC))
+    with pytest.raises(TaskFilterError) as raised:
+        TaskFilter.model_validate_strings({"due_from": "2030-01-31T09:30:00"})
+    assert "due_from" in str(raised.value)
+
+
+@pytest.mark.criterio("10-C03")
+def test_a_copy_without_changes_is_equal():
+    built = TaskFilter(post_ids=(4,))
+
+    assert built.model_copy() == built
+    assert built.model_copy(deep=True) == built

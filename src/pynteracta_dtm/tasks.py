@@ -19,9 +19,10 @@ Le date della vista sono in UTC senza fuso: i task le portano come istanti con i
 from __future__ import annotations
 
 from collections.abc import Generator, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 import pydantic
 import structlog
@@ -101,6 +102,9 @@ _DATE_FIELDS = ("due_at", "completed_at", "modified_at")
 class Task(pydantic.BaseModel):
     """Un task, letto dalle viste globali del datamart.
 
+    I tipi sono stretti: un valore di un altro tipo (un id come testo, una data come testo) si
+    rifiuta invece di convertirlo; solo ``deleted`` accetta anche ``0`` e ``1``, come nella vista.
+
     Un campo vuoto è ``None``: perché la vista non ha il valore, perché i nomi non sono stati
     chiesti o perché il campo è nascosto da ``hidden_columns`` (il risultato della lettura dice
     quali campi mancano per queste ragioni). ``task_id`` e ``post_id`` sono sempre presenti, salvo
@@ -126,7 +130,7 @@ class Task(pydantic.BaseModel):
         assignee_group_name: il nome del gruppo; solo con i nomi.
     """
 
-    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid", strict=True)
 
     task_id: int | None = None
     post_id: int | None = None
@@ -155,6 +159,14 @@ class Task(pydantic.BaseModel):
             return {**data, "state": "done" if done else "open"}
         return data
 
+    @pydantic.field_validator("deleted", mode="before")
+    @classmethod
+    def _deleted(cls, value: Any) -> Any:
+        """``0`` e ``1`` della vista come booleano; ogni altro valore va al tipo stretto."""
+        if type(value) is int and value in {0, 1}:
+            return bool(value)
+        return value
+
     @pydantic.field_validator(*_DATE_FIELDS, mode="after")
     @classmethod
     def _utc(cls, value: datetime | None) -> datetime | None:
@@ -169,6 +181,26 @@ def _unique(values: Any) -> Any:
     if isinstance(values, list | tuple):
         return tuple(dict.fromkeys(values))
     return values
+
+
+@contextmanager
+def _filter_errors() -> Generator[None]:
+    """Traduce l'errore di pydantic in ``TaskFilterError``, con il filtro ma senza il valore."""
+    try:
+        yield
+    except pydantic.ValidationError as exc:
+        errors = exc.errors(include_input=False, include_url=False)
+        # Il costruttore passa anche da model_validate: il suo errore torna com'era.
+        for error in errors:
+            inner = error.get("ctx", {}).get("error")
+            if isinstance(inner, TaskFilterError):
+                raise inner from None
+        reasons = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'][:1]) or 'filter'}: "
+            f"{error['msg'].removeprefix('Value error, ')}"
+            for error in errors
+        )
+        raise TaskFilterError(f"invalid task filter: {reasons}") from None
 
 
 class TaskFilter(pydantic.BaseModel):
@@ -202,16 +234,36 @@ class TaskFilter(pydantic.BaseModel):
     include_deleted: bool = False
 
     def __init__(self, **data: Any) -> None:
-        try:
+        with _filter_errors():
             super().__init__(**data)
-        except pydantic.ValidationError as exc:
-            errors = exc.errors(include_input=False, include_url=False)
-            reasons = "; ".join(
-                f"{'.'.join(str(part) for part in error['loc'][:1]) or 'filter'}: "
-                f"{error['msg'].removeprefix('Value error, ')}"
-                for error in errors
-            )
-            raise TaskFilterError(f"invalid task filter: {reasons}") from None
+
+    @classmethod
+    def model_validate(cls, obj: Any, *args: Any, **kwargs: Any) -> Self:
+        """Come il costruttore: un filtro non valido solleva ``TaskFilterError``."""
+        with _filter_errors():
+            return super().model_validate(obj, *args, **kwargs)
+
+    @classmethod
+    def model_validate_json(cls, json_data: Any, *args: Any, **kwargs: Any) -> Self:
+        """Come il costruttore: un filtro non valido solleva ``TaskFilterError``."""
+        with _filter_errors():
+            return super().model_validate_json(json_data, *args, **kwargs)
+
+    @classmethod
+    def model_validate_strings(cls, obj: Any, *args: Any, **kwargs: Any) -> Self:
+        """Come il costruttore: un filtro non valido solleva ``TaskFilterError``."""
+        with _filter_errors():
+            return super().model_validate_strings(obj, *args, **kwargs)
+
+    def model_copy(self, *, update: Mapping[str, Any] | None = None, deep: bool = False) -> Self:
+        """Una copia; con ``update`` il filtro nuovo si controlla come nel costruttore.
+
+        Il ``model_copy`` di pydantic non controlla i valori di ``update``: qui una data senza
+        fuso o un intervallo rovesciato sollevano ``TaskFilterError`` anche da questa via.
+        """
+        if not update:
+            return super().model_copy(deep=deep)
+        return type(self)(**{**self.model_dump(), **update})
 
     @pydantic.field_validator(
         "community_ids", "assignee_user_ids", "assignee_group_ids", "post_ids", mode="before"
