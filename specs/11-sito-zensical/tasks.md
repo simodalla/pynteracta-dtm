@@ -125,7 +125,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   4. Percorsi nuovi in `test_docs_site.py` e nei test `*_isolation.py`.
   5. Commit `build(docs): guide in sezioni con i redirect dai vecchi indirizzi (11-T06)`.
 
-### [ ] T07 – README in due lingue
+### [x] T07 – README in due lingue
 
 - Criteri: 11-C24; 11-C13 sul repository
 - Dipende da: T06

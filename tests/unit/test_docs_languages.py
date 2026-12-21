@@ -1030,3 +1030,49 @@ def test_moved_pages_point_to_their_twin(built_site, page: str, other_lang: str,
     assert selector_target(site, page, other_lang) == twin
     assert not is_redirect(site / twin / "index.html")
     assert head_alternate(site, page, other_lang) == _SITE_URL + twin
+
+
+# --- README in due lingue ---------------------------------------------------------------------
+
+_READMES = [("README.md", "", "README.it.md"), ("README.it.md", "it/", "README.md")]
+
+
+@pytest.mark.criterio("11-C24")
+@pytest.mark.parametrize(("name", "prefix", "other"), _READMES)
+def test_readme_links_reach_the_published_site(
+    built_site, name: str, prefix: str, other: str
+) -> None:
+    site = built_site.site
+    readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+    on_github = r"https://github\.com/simodalla/pynteracta-dtm/(?:blob|tree)/[^/\s)]+/docs/"
+    assert re.findall(on_github, readme) == []
+    assert re.findall(r"\]\((?:\./)?docs/[^)]*\)", readme) == []
+    links = re.findall(rf"{re.escape(_SITE_URL)}([^)\s#>\"]*)(?:#([^)\s>\"]+))?", readme)
+    assert [page for page, _ in links if page], "no link to a documentation page"
+    for page, anchor in links:
+        assert page.startswith(prefix), f"{name} links to the other language: {page}"
+        target = site / page / "index.html"
+        assert target.is_file(), f"{name} links to a missing page: {page}"
+        assert not is_redirect(target), f"{name} links to a redirect: {page}"
+        if anchor:
+            html = target.read_text(encoding="utf-8")
+            assert f'id="{anchor}"' in html, f"{name} links to a missing anchor: {page}#{anchor}"
+
+
+@pytest.mark.criterio("11-C24")
+@pytest.mark.parametrize(("name", "prefix", "other"), _READMES)
+def test_readmes_point_to_each_other_before_the_first_section(
+    name: str, prefix: str, other: str
+) -> None:
+    readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+    head, _, _ = readme.partition("\n## ")
+
+    assert f"]({other})" in head
+
+
+@pytest.mark.criterio("11-C13")
+def test_repository_readmes_match(docs_site: ModuleType) -> None:
+    config = docs_site.load_config(REPO_ROOT)
+
+    assert (REPO_ROOT / "README.it.md").is_file()
+    assert docs_site.readme_issues(REPO_ROOT, config) == []
