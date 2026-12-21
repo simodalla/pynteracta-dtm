@@ -21,7 +21,7 @@ istruzione, id dei job, byte e conteggi: mai il testo SQL né i valori delle rig
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Generator, Iterable, Iterator
+from collections.abc import Generator, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -117,9 +117,11 @@ class _Target:
     read_dataset: str
     limit: int
 
-    def config(self, **options: Any) -> QueryJobConfig:
+    def config(self, parameters: Sequence[Any] = (), **options: Any) -> QueryJobConfig:
         return QueryJobConfig(
-            default_dataset=DatasetReference(self.project, self.read_dataset), **options
+            default_dataset=DatasetReference(self.project, self.read_dataset),
+            query_parameters=list(parameters),
+            **options,
         )
 
 
@@ -130,8 +132,10 @@ def _target(resolved: ResolvedProfile) -> _Target:
     return _Target(project, read_dataset, resolved.settings.max_bytes_billed)
 
 
-def _dry_run(client: Any, sql: str, target: _Target, *, user_sql: bool) -> DryRun:
-    config = target.config(dry_run=True, use_query_cache=False)
+def _dry_run(
+    client: Any, sql: str, target: _Target, *, user_sql: bool, parameters: Sequence[Any] = ()
+) -> DryRun:
+    config = target.config(parameters, dry_run=True, use_query_cache=False)
     with bigquery_errors(_WHERE, report_reason=user_sql):
         job = client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
     statement_type = str(job.statement_type)
@@ -148,12 +152,18 @@ def _dry_run(client: Any, sql: str, target: _Target, *, user_sql: bool) -> DryRu
     return plan
 
 
-def _start(client: Any, sql: str, target: _Target, *, user_sql: bool) -> Any:
-    """Prova a secco, confronto con il tetto e job: restituisce il job avviato."""
-    plan = _dry_run(client, sql, target, user_sql=user_sql)
+def _start(
+    client: Any, sql: str, target: _Target, *, user_sql: bool, parameters: Sequence[Any] = ()
+) -> Any:
+    """Prova a secco, confronto con il tetto e job: restituisce il job avviato.
+
+    ``parameters`` sono i parametri della query (``ScalarQueryParameter`` e simili), gli stessi
+    per la prova a secco e per il job: i valori non entrano nel testo SQL.
+    """
+    plan = _dry_run(client, sql, target, user_sql=user_sql, parameters=parameters)
     if plan.over_limit:
         raise CostLimitError(plan.estimated_bytes, target.limit)
-    config = target.config(maximum_bytes_billed=target.limit)
+    config = target.config(parameters, maximum_bytes_billed=target.limit)
     with bigquery_errors(_WHERE, limit=target.limit):
         return client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
 
@@ -179,10 +189,16 @@ def _result(
     )
 
 
-def _run(
-    client: Any, sql: str, target: _Target, max_rows: int | None, *, user_sql: bool
+def _run(  # noqa: PLR0913  (i parametri della query si aggiungono a quelli della lettura)
+    client: Any,
+    sql: str,
+    target: _Target,
+    max_rows: int | None,
+    *,
+    user_sql: bool,
+    parameters: Sequence[Any] = (),
 ) -> ReadResult:
-    job = _start(client, sql, target, user_sql=user_sql)
+    job = _start(client, sql, target, user_sql=user_sql, parameters=parameters)
     with bigquery_errors(_WHERE, limit=target.limit):
         iterator = job.result(max_results=max_rows, retry=READ_RETRY)
         rows = _materialize(iterator)

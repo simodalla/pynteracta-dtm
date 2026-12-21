@@ -18,7 +18,7 @@ Nota sui controlli:
 
 ## Elenco
 
-### [ ] T01 – Parametri della query in `reading`, senza cambiare comportamento
+### [x] T01 – Parametri della query in `reading`, senza cambiare comportamento
 
 - Criteri: caratterizzazione prevista dal piano, prima di 10-C01 e 10-C02
 - Dipende da: nessuno

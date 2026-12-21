@@ -394,3 +394,25 @@ def test_query_warning_suggests_export(results, catalog_config):
     result = _cli(catalog_config, "query", "SELECT 1")
 
     assert "use --export to write them all" in result.stderr
+
+
+# --- Parametri della query (spec 10, T01) -------------------------------------------------------
+
+
+@pytest.mark.criterio("10-C01")
+@pytest.mark.criterio("10-C02")
+def test_query_and_view_preview_send_no_query_parameters(results, catalog_profile):
+    """Caratterizzazione: query e anteprima di una vista non hanno parametri di query."""
+    results.add(bf.READ_DATASET, "EXAMPLE_VIEW", bf.FakeObject("VIEW", columns=COLUMNS))
+
+    reading.run_query(catalog_profile(), "SELECT 1")
+    reading.preview(catalog_profile(), "EXAMPLE_VIEW")
+
+    jobs = ["dry_run", "query", "result", "close"]
+    assert results.methods() == [*jobs, "get_table", *jobs]
+    configs = [call.config for call in results.calls if call.method in {"dry_run", "query"}]
+    for config in configs:
+        assert config.query_parameters == []
+        dataset = config.default_dataset
+        assert (dataset.project, dataset.dataset_id) == (bf.PROJECT, bf.READ_DATASET)
+    assert [c.maximum_bytes_billed for c in configs if not c.dry_run] == [GIB, GIB]
