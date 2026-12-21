@@ -46,7 +46,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
      ignorate) che dice che dall'elenco non si toglie nulla.
   3. Commit `test: indirizzi pubblicati dal sito MkDocs (11-T01)`.
 
-### [ ] T02 – Confronto delle lingue e hook di pre-commit
+### [x] T02 – Confronto delle lingue e hook di pre-commit
 
 - Criteri: 11-C08, 11-C09, 11-C10, 11-C11 (parte `check`), 11-C12, 11-C13, 11-C14
 - Dipende da: nessuno

@@ -24,6 +24,18 @@ repos:
     hooks:
       - id: ty
 
+  # Confronto delle lingue del sito e dei README (titoli e ancore, blocchi di codice, link) e
+  # dei titoli italiani della navigazione, senza costruire il sito (spec 11). Usa le versioni
+  # del lock, le stesse della build.
+  - repo: local
+    hooks:
+      - id: docs-languages
+        name: docs languages
+        entry: uv run python scripts/docs_site.py check
+        language: system
+        pass_filenames: false
+        files: ^(docs/.*\.md|mkdocs\.yml|README(\.it)?\.md)$
+
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0
     hooks:
