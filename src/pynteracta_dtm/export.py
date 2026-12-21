@@ -216,7 +216,7 @@ def _write_yaml(path: Path, schema: Sequence[SchemaField], pages: Iterable[Page]
 _TEXT_TYPES = frozenset({"STRING", "GEOGRAPHY", "JSON", "INTERVAL", "RANGE"})
 
 
-def _arrow_scalar(pa: Any, field_type: str) -> Any:
+def _arrow_scalar(pa: Any, field_type: str, timezone: str = "UTC") -> Any:
     scalars = {
         "INTEGER": pa.int64(),
         "INT64": pa.int64(),
@@ -229,19 +229,24 @@ def _arrow_scalar(pa: Any, field_type: str) -> Any:
         "BYTES": pa.binary(),
         "DATE": pa.date32(),
         "DATETIME": pa.timestamp("us"),
-        "TIMESTAMP": pa.timestamp("us", tz="UTC"),
+        "TIMESTAMP": pa.timestamp("us", tz=timezone),
         "TIME": pa.time64("us"),
     }
     return scalars.get(field_type, pa.string())
 
 
-def _arrow_type(pa: Any, field: SchemaField) -> Any:
-    """Il tipo Arrow di una colonna di BigQuery: annidato per ``RECORD``, elenco se ripetuta."""
+def _arrow_type(pa: Any, field: SchemaField, timezone: str = "UTC") -> Any:
+    """Il tipo Arrow di una colonna di BigQuery: annidato per ``RECORD``, elenco se ripetuta.
+
+    Le colonne ``TIMESTAMP`` portano il fuso ``timezone`` (nome IANA), ``UTC`` di norma.
+    """
     field_type = str(field.field_type).upper()
     if field_type in {"RECORD", "STRUCT"}:
-        base = pa.struct([pa.field(sub.name, _arrow_type(pa, sub)) for sub in field.fields])
+        base = pa.struct(
+            [pa.field(sub.name, _arrow_type(pa, sub, timezone)) for sub in field.fields]
+        )
     else:
-        base = _arrow_scalar(pa, field_type)
+        base = _arrow_scalar(pa, field_type, timezone)
     return pa.list_(base) if field.mode == "REPEATED" else base
 
 
@@ -261,11 +266,13 @@ def _arrow_value(field: SchemaField, value: Any, *, item: bool = False) -> Any:
     return value
 
 
-def _write_parquet(path: Path, schema: Sequence[SchemaField], pages: Iterable[Page]) -> int:
+def _write_parquet(
+    path: Path, schema: Sequence[SchemaField], pages: Iterable[Page], timezone: str = "UTC"
+) -> int:
     import pyarrow as pa  # noqa: PLC0415  (libreria facoltativa)
     import pyarrow.parquet as pq  # noqa: PLC0415
 
-    arrow = pa.schema([pa.field(field.name, _arrow_type(pa, field)) for field in schema])
+    arrow = pa.schema([pa.field(f.name, _arrow_type(pa, f, timezone)) for f in schema])
     count = 0
     with pq.ParquetWriter(path, arrow) as writer:
         for page in pages:
@@ -291,15 +298,39 @@ _WRITERS: dict[str, Writer] = {
 }
 
 
+def write_file(
+    path: Path,
+    fmt: ExportFormat,
+    schema: Sequence[SchemaField],
+    pages: Iterable[Page],
+    *,
+    timezone: str | None = None,
+) -> int:
+    """Scrive le pagine direttamente in ``path``, senza file temporaneo.
+
+    Per chi gestisce da sé la scrittura atomica. ``timezone`` come in :func:`write_pages`.
+    """
+    if fmt == "parquet":
+        return _write_parquet(path, schema, pages, timezone or "UTC")
+    return _WRITERS[fmt](path, schema, pages)
+
+
 def write_pages(
-    path: Path, fmt: ExportFormat, schema: Sequence[SchemaField], pages: Iterable[Page]
+    path: Path,
+    fmt: ExportFormat,
+    schema: Sequence[SchemaField],
+    pages: Iterable[Page],
+    *,
+    timezone: str | None = None,
 ) -> int:
     """Scrive le pagine in ``path`` attraverso un file temporaneo (vedi :func:`atomic`).
 
     La usano anche gli altri moduli del pacchetto, che hanno già controllato formato e libreria.
+    ``timezone`` (nome IANA) è il fuso delle colonne ``TIMESTAMP`` del Parquet, ``UTC`` di norma;
+    negli altri formati le date restano come sono nelle righe.
     """
     with atomic(path) as temporary:
-        count = _WRITERS[fmt](temporary, schema, pages)
+        count = write_file(temporary, fmt, schema, pages, timezone=timezone)
     _log.info("export.written", format=fmt, rows=count)
     return count
 

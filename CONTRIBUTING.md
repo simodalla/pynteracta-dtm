@@ -120,6 +120,9 @@ DTM_IT_PROFILE=<name> DTM_IT_PROJECT=<project> DTM_IT_READ_DATASET=<dataset> \
 Without `DTM_IT_ALLOW_WRITES` the tests only read: they renew the session, look up the read
 dataset, read the catalog metadata, run small read-only queries (a dry run first, always under the bytes billed cap) and
 preview a few rows; the views test reads the metadata of the custom dataset and only makes dry runs.
+`tests/integration/test_tasks_live.py` checks the schemas of the global task views, lists a few
+tasks modified in the last 30 days and reads one of them by id, checking only types and time
+zones.
 The export and views tests write only to a temporary folder. Never commit identifiers, credentials
 or data of a real organisation, in tests, examples or documentation. Example values must be fake
 and recognisable as such.

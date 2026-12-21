@@ -196,3 +196,21 @@ def test_query_pages_without_a_client_translates_a_failing_page(reading_bigquery
         list(pages)
 
     assert "close" not in reading_bigquery.methods()
+
+
+@pytest.mark.criterio("10-C02")
+def test_run_sends_the_parameters_to_the_dry_run_and_the_job(reading_bigquery, catalog_profile):
+    from google.cloud.bigquery import ArrayQueryParameter, ScalarQueryParameter  # noqa: PLC0415
+
+    parameters = (
+        ScalarQueryParameter("example_id", "INT64", 7),
+        ArrayQueryParameter("example_ids", "INT64", [1, 2]),
+    )
+    target = reading._target(catalog_profile())
+
+    reading._run(reading_bigquery, "SELECT 1", target, None, user_sql=False, parameters=parameters)
+
+    assert reading_bigquery.methods() == ["dry_run", "query", "result"]
+    configs = [c.config for c in reading_bigquery.calls if c.method in {"dry_run", "query"}]
+    for config in configs:
+        assert config.query_parameters == list(parameters)

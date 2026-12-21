@@ -21,7 +21,9 @@ datasets, `catalog schema` shows the columns of one of them, `catalog fields` ma
 a per-community view to Interacta fields, with their labels on request, `query` runs read-only
 SQL queries under the cap on the bytes billed, and `preview` shows a few rows of a table or view
 without the columns the profile hides; both export rows to CSV, JSON, YAML (extra `[yaml]`) or
-Parquet (extra `[parquet]`, or `[export]` for both). Custom views can be kept as SQL files:
+Parquet (extra `[parquet]`, or `[export]` for both). `tasks list` lists the tasks of every
+community as typed records, with filters on state, community, assignee, post and dates, and
+`tasks get` shows one of them; the names of the assignees come only on request. Custom views can be kept as SQL files:
 `content init` prepares the directory, `views pull` imports the published views, `views check`
 checks at no cost that they work, `views diff` compares the files with what is published,
 `views deploy` publishes them after showing a plan and asking for confirmation, and `guide` prints a guide for coding agents.
@@ -34,6 +36,7 @@ and `export run` writes the files. The same features are available from Python. 
 [authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/), the
 [catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/), the
 [reading guide](https://simodalla.github.io/pynteracta-dtm/reading/), the
+[tasks guide](https://simodalla.github.io/pynteracta-dtm/tasks/), the
 [views guide](https://simodalla.github.io/pynteracta-dtm/views/), the
 [tables guide](https://simodalla.github.io/pynteracta-dtm/tables/) and the
 [exports guide](https://simodalla.github.io/pynteracta-dtm/exports/). The planned features arrive one

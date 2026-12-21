@@ -63,6 +63,41 @@ pynteracta-dtm query "SELECT status, COUNT(*) AS n FROM example_read.EXAMPLE_TAS
 Rows can contain personal data, and what a command prints reaches you. Read as few rows and columns
 as you can, and prefer counts to single rows.
 
+## Tasks
+
+To read the tasks of every community, use the typed commands instead of writing a query: they know
+the global views of the platform and give each task with the same fields.
+
+```bash
+pynteracta-dtm --output json tasks list --state open --due-to 2030-01-31
+pynteracta-dtm --output json tasks list --community 7 --modified-since 2030-01-01
+pynteracta-dtm --output json tasks get 42
+```
+
+- `tasks list` lists the tasks, ordered by id. Deleted tasks are left out; `--include-deleted`
+  adds them.
+- Filters: `--state` (`open`, `done` or `all`); `--community`, `--assignee-user`,
+  `--assignee-group` and `--post`, each followed by an id and repeatable (any of the ids matches);
+  `--due-from`, `--due-to` and `--modified-since`, each followed by a date. Different filters must
+  all match. A date is `2030-01-31` or `2030-01-31T09:30`; a day in `--due-to` includes the whole
+  day.
+- `due_at` is the due date of the task. `state` is `done` when the task has a completion date,
+  `open` when it has not. Task and post ids are the same as in Interacta.
+- `tasks get` shows one task by id, also a deleted one; an id that does not exist exits with 1.
+- Dates are shown with their offset, in the time zone of the machine or of `--timezone`
+  (an IANA name, for example `UTC`); dates without an offset in the filters are read in that zone.
+- `max_rows` limits the tasks on screen; `--export` followed by a path writes every matching task to a file
+  (csv, json, yaml or parquet), with dates in UTC unless `--timezone` is given.
+- Fields hidden by `hidden_columns`, by field name or by column name, are not read or shown.
+
+Names and emails of the assignees are personal data, and `tasks list` and `tasks get` leave them
+out. Use `--names` only when the person asks for names or emails, and prefer ids and counts
+otherwise.
+
+If the platform changes the columns of these views, the commands stop before reading any row: the
+command exits with 7 and names the view and the column. Tell the person you work with: a new
+version of `pynteracta-dtm` is needed. Do not work around it with `query`.
+
 ## Limits
 
 The profile sets these limits. Options and environment variables can make `max_rows` and
@@ -304,13 +339,13 @@ again writes the same files again.
 | Code | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | generic error, for example a file that cannot be written |
+| 1 | generic error, for example a file that cannot be written; `tasks get` of a task that does not exist |
 | 2 | wrong usage: unknown option or view name, SQL that is not a single read |
 | 3 | profile not valid or incomplete, or content repository missing |
 | 4 | Google session missing, expired or revoked |
 | 5 | error from BigQuery or from the network; in a deploy or materialization, also a write that BigQuery refused |
 | 6 | query refused because of its cost; in `tables materialize` and `export run`, also a copy or an export over the limit |
-| 7 | `views check`, `views deploy`, `tables check`, `tables materialize`, `export check` or `export run` found at least one view, table or export that is not valid |
+| 7 | `views check`, `views deploy`, `tables check`, `tables materialize`, `export check` or `export run` found at least one view, table or export that is not valid; `tasks list` or `tasks get` found a global view without the expected columns |
 | 8 | `views diff --exit-code` found at least one view that is not equal |
 | 9 | `views deploy` or `tables materialize` was refused, to protect what is there |
 | 10 | `views deploy` or `tables materialize`: it is not known whether a write happened |

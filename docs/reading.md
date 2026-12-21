@@ -8,6 +8,9 @@ Reading is the only thing these commands do. Every query is checked twice before
 every query runs under a cap on the bytes billed. They need a Google session for the profile; see
 [authentication](authentication.md).
 
+To read the tasks of every community there is no need to write a query: the
+[tasks](tasks.md) commands give them as typed records.
+
 The examples below use the fake profile values of the [configuration](configuration.md) page:
 project `example-project`, read dataset `example_read`, custom dataset `example_custom`.
 

@@ -736,3 +736,48 @@ def test_rejected_query_leaves_no_new_directories(streaming, catalog_profile, tm
 
     assert not (tmp_path / "new").exists()
     assert streaming.built == 0
+
+
+# --- Fuso delle colonne TIMESTAMP (spec 10, T02) ------------------------------------------------
+
+ROME = "Europe/Rome"
+
+
+@pytest.mark.criterio("10-C09")
+def test_parquet_timestamp_columns_take_the_given_timezone(tmp_path):
+    import pyarrow as pa  # noqa: PLC0415
+
+    path = tmp_path / "out.parquet"
+
+    export.write_pages(path, "parquet", bf.schema_fields(COLUMNS), [[ROW]], timezone=ROME)
+    table = _parquet(path)
+
+    assert table.schema.field("example_ts").type == pa.timestamp("us", tz=ROME)
+    assert table.schema.field("example_dt").type == pa.timestamp("us")
+    (read,) = table.to_pylist()
+    assert read["example_ts"] == ROW["example_ts"]
+    assert read["example_ts"].utcoffset() is not None
+
+
+@pytest.mark.criterio("10-C09")
+def test_parquet_timestamp_columns_default_to_utc(tmp_path):
+    import pyarrow as pa  # noqa: PLC0415
+
+    path = tmp_path / "out.parquet"
+
+    export.write_pages(path, "parquet", bf.schema_fields(COLUMNS), [[ROW]])
+
+    assert _parquet(path).schema.field("example_ts").type == pa.timestamp("us", tz="UTC")
+
+
+@pytest.mark.criterio("10-C09")
+@pytest.mark.parametrize("fmt", ["csv", "json", "yaml"])
+def test_the_timezone_does_not_change_text_formats(tmp_path, fmt):
+    schema = bf.schema_fields(COLUMNS)
+    plain = tmp_path / f"plain.{fmt}"
+    zoned = tmp_path / f"zoned.{fmt}"
+
+    export.write_pages(plain, fmt, schema, [[ROW]])
+    export.write_pages(zoned, fmt, schema, [[ROW]], timezone=ROME)
+
+    assert zoned.read_bytes() == plain.read_bytes()

@@ -743,3 +743,118 @@ def test_views_and_tables_pages_point_to_the_exports():
     assert "exports.md" in VIEWS_PAGE.read_text(encoding="utf-8")
     assert "exports.md" in TABLES_PAGE.read_text(encoding="utf-8")
     assert "export run" in TABLES_PAGE.read_text(encoding="utf-8")
+
+
+# --- Letture tipizzate dei task (spec 10) ----------------------------------------------------
+
+TASKS_PAGE = REPO_ROOT / "docs" / "tasks.md"
+
+
+@pytest.mark.criterio("10-C16")
+@pytest.mark.parametrize("page", ["tasks/index.html", "api/tasks/index.html"])
+def test_site_has_tasks_pages(site, page):
+    assert (site / page).is_file()
+
+
+@pytest.mark.criterio("10-C16")
+def test_tasks_pages_are_in_the_navigation():
+    config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
+    pages = yaml.safe_dump(config["nav"])
+
+    assert "- Tasks: tasks.md" in pages
+    assert "api/tasks.md" in pages
+
+
+@pytest.mark.criterio("10-C12")
+@pytest.mark.criterio("10-C16")
+def test_api_page_documents_the_tasks_module(site):
+    from pynteracta_dtm import tasks  # noqa: PLC0415
+
+    html = (site / "api" / "tasks" / "index.html").read_text(encoding="utf-8")
+
+    for name in tasks.__all__:
+        assert f'id="pynteracta_dtm.tasks.{name}"' in html, name
+    for name in ("ViewSchemaError", "TaskNotFoundError", "TaskFilterError", "HiddenFieldsError"):
+        assert name in html
+
+
+@pytest.mark.criterio("10-C16")
+def test_tasks_page_covers_fields_filters_zones_and_exit_codes():
+    text = TASKS_PAGE.read_text(encoding="utf-8")
+
+    for item in (
+        "tasks list",
+        "tasks get",
+        "FACT_TASK",
+        "DATAMART_STATI_ACTUAL_CORE",
+        "DIM_UTENTE",
+        "DIM_GROUP",
+        "`due_at`",
+        "`DATA_ASSEGNAZIONE`",
+        "`state`",
+        "`community_id`",
+        "--names",
+        "hidden_columns",
+        "max_rows",
+        "--timezone",
+        "UTC",
+        "--state",
+        "--community",
+        "--assignee-user",
+        "--assignee-group",
+        "--post",
+        "--due-from",
+        "--due-to",
+        "--modified-since",
+        "--include-deleted",
+        "--export",
+        "list_tasks",
+        "iter_tasks",
+        "get_task",
+        "export_tasks",
+        "| 1 |",
+        "| 2 |",
+        "| 3 |",
+        "| 4 |",
+        "| 5 |",
+        "| 6 |",
+        "| 7 |",
+    ):
+        assert item in text, item
+    assert "same ids as the Interacta API" in " ".join(text.split())
+
+
+TASKS_EXAMPLE_NAMES = [
+    re.compile(r"--profile\s+([\w.-]+)"),
+    re.compile(r'resolve_profile\("([^"]+)"\)'),
+    re.compile(r"--export\s+(\S+)"),
+    re.compile(r'"(?:title|community_name|assignee_\w+)":\s*"([^"]+)"'),
+]
+
+
+@pytest.mark.criterio("10-C16")
+def test_tasks_examples_use_only_fake_values():
+    blocks = FENCE.findall(TASKS_PAGE.read_text(encoding="utf-8"))
+    values = [
+        value
+        for block in blocks
+        for pattern in TASKS_EXAMPLE_NAMES
+        for value in pattern.findall(block)
+    ]
+
+    assert values
+    assert [value for value in values if "example" not in value.lower()] == []
+
+
+@pytest.mark.criterio("10-C16")
+@pytest.mark.parametrize("page", ["README.md", "docs/index.md"])
+def test_readme_and_home_mention_the_tasks(page):
+    text = (REPO_ROOT / page).read_text(encoding="utf-8")
+
+    assert "`tasks list`" in text
+    assert "`tasks get`" in text
+
+
+@pytest.mark.criterio("10-C16")
+def test_reading_page_points_to_the_tasks():
+    assert "tasks.md" in READING_PAGE.read_text(encoding="utf-8")

@@ -47,7 +47,8 @@ EXIT_CONFIG = 3
 EXIT_AUTH = 4  # login non riuscito, sessione assente, scaduta o revocata
 EXIT_BIGQUERY = 5  # errore di BigQuery o di rete verso Google e BigQuery
 EXIT_COST = 6  # query rifiutata per costo: stima o job oltre il tetto ai byte
-# `views`, `tables` ed `export`: almeno una vista, tabella o esportazione non è valida
+# `views`, `tables` ed `export`: almeno una vista, tabella o esportazione non è valida;
+# `tasks`: una vista globale non ha lo schema atteso
 EXIT_INVALID_VIEWS = 7
 EXIT_DIFFERENCES = 8  # `views diff --exit-code`: almeno una vista non è uguale
 EXIT_REFUSED = 9  # `views deploy`, `tables materialize`: rifiutata per proteggere ciò che c'è

@@ -21,6 +21,7 @@ from pynteracta_dtm.cli import content as _content_cli
 from pynteracta_dtm.cli import export as _export_cli
 from pynteracta_dtm.cli import reading as _reading_cli
 from pynteracta_dtm.cli import tables as _tables_cli
+from pynteracta_dtm.cli import tasks as _tasks_cli
 from pynteracta_dtm.cli import views as _views_cli
 from pynteracta_dtm.cli._common import EXIT_CONFIG, CliState, LogLevel, OutputFormat, fail
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
@@ -53,6 +54,7 @@ app.add_typer(_config_cli.app, name="config")
 app.add_typer(_content_cli.app, name="content")
 app.add_typer(_export_cli.app, name="export")
 app.add_typer(_tables_cli.app, name="tables")
+app.add_typer(_tasks_cli.app, name="tasks")
 app.add_typer(_views_cli.app, name="views")
 _reading_cli.register(app)
 _content_cli.register(app)

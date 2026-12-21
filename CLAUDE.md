@@ -32,6 +32,9 @@ Vincoli che nessuna spec può violare. Ognuna rimanda al requisito del PRD da cu
 - **Nulla di un ente nel repository.** Codice, test, esempi, documentazione e documenti del
   metodo (PRD, ADR, spec) non contengono credenziali, client OAuth, id di progetto, id di
   community, nomi di campi o indirizzi reali. I valori di esempio sono finti e riconoscibili.
+  I nomi delle viste globali fornite dalla piattaforma e delle loro colonne, uguali per ogni
+  cliente, si possono citare; nomi di progetto e dataset, colonne dei campi di un ente e valori
+  letti dal datamart no (ADR 0002).
   Unica eccezione: l'indirizzo del marketplace del plugin del metodo in `.claude/settings.json`,
   come in `pynteracta`. (RNF-003)
 - **Scritture su BigQuery chiuse.** Le sole scritture possibili sono creare o sostituire una
@@ -108,7 +111,7 @@ Plugin: `sddpa` 0.4.2. Regole del metodo in `riferimenti/metodo.md` del plugin.
   - la spec tocca le scritture su BigQuery? Restano dentro i limiti di RNF-004 (solo viste da file e tabelle dichiarate, solo nel dataset personalizzato, nessuna eliminazione)?
   - esposizione in CLI con le stesse opzioni di output ed export degli altri comandi (RF-013)?
   - pagine di `docs/` da aggiornare? Il sito è pubblico e `mkdocs build --strict` lo verifica
-  - test, esempi o documenti introducono dati di un ente reale (RNF-003)?
+  - test, esempi o documenti introducono dati di un ente reale (RNF-003)? Nomi di viste e colonne della piattaforma sono ammessi, valori no (ADR 0002)
   - serve una modifica all'interfaccia pubblica di `pynteracta` (RNF-012)? Allora va prima una spec lì
 
 ## Lingua
