@@ -85,7 +85,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `hidden_fields`, `to_models` (messaggi solo da `loc` e `type` di pydantic), `display_zone`, `in_zone` ed `export_schema` a `_typed_views.py`.
 
-### [ ] T05 – Modelli `Task` e `TaskFilter`
+### [x] T05 – Modelli `Task` e `TaskFilter`
 
 - Criteri: 10-C03 (filtro), 10-C09 (date UTC), 10-C10 (valori vuoti), 10-C12 (modello)
 - Dipende da: T04

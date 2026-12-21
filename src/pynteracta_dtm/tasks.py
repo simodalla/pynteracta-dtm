@@ -1,0 +1,207 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Lettura tipizzata dei task di tutte le community, dalle viste globali del datamart (spec 10).
+
+Ogni task arriva come :class:`Task`, con campi dai nomi chiari e tipi espliciti. La lettura si basa
+su viste fornite dalla piattaforma, uguali per ogni cliente, nel dataset di lettura del profilo:
+
+- ``FACT_TASK``, una riga per task;
+- ``DATAMART_STATI_ACTUAL_CORE``, una riga per post, per la community del post;
+- ``DIM_UTENTE`` e ``DIM_GROUP``, solo quando si chiedono i nomi di chi ha in carico il task.
+
+Prima di ogni query lo strumento controlla dai metadati che le viste abbiano le colonne attese:
+se la piattaforma le cambia, la lettura si ferma con
+:class:`~pynteracta_dtm.exceptions.ViewSchemaError` invece di restituire dati sbagliati.
+
+Le date della vista sono in UTC senza fuso: i task le portano come istanti con il fuso UTC.
+``task_id`` e ``post_id`` sono gli stessi id dell'API di Interacta.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+import pydantic
+from pydantic import StrictInt
+
+from pynteracta_dtm._typed_views import SourceColumn
+from pynteracta_dtm.exceptions import ColumnProblem, TaskFilterError
+
+__all__ = [
+    "ColumnProblem",
+    "Task",
+    "TaskFilter",
+    "TaskState",
+]
+
+type TaskState = Literal["open", "done"]
+"""Lo stato di un task: ``done`` se ha la data di evasione, ``open`` se non ce l'ha."""
+
+FACT = "FACT_TASK"
+STATES = "DATAMART_STATI_ACTUAL_CORE"
+USERS = "DIM_UTENTE"
+GROUPS = "DIM_GROUP"
+
+_COLUMNS: tuple[SourceColumn, ...] = (
+    SourceColumn(FACT, "t", "ID_TASK", "INTEGER", "task_id", required=True),
+    SourceColumn(FACT, "t", "ID_POST", "INTEGER", "post_id", required=True),
+    SourceColumn(FACT, "t", "NOME_TASK", "STRING", "title"),
+    SourceColumn(FACT, "t", "DATA_EVSIONE", "DATETIME", "state"),
+    SourceColumn(FACT, "t", "DATA_ASSEGNAZIONE", "DATETIME", "due_at"),
+    SourceColumn(FACT, "t", "DATA_EVSIONE", "DATETIME", "completed_at"),
+    SourceColumn(FACT, "t", "ULTIMA_MODIFICA", "DATETIME", "modified_at"),
+    SourceColumn(FACT, "t", "CANCELLATO", "INTEGER", "deleted"),
+    SourceColumn(FACT, "t", "TYPE_ID", "INTEGER", "type_id"),
+    SourceColumn(FACT, "t", "ID_USER", "INTEGER", "assignee_user_id"),
+    SourceColumn(FACT, "t", "ID_GROUP", "INTEGER", "assignee_group_id"),
+    SourceColumn(STATES, "s", "ID_POST", "INTEGER", None, group="community"),
+    SourceColumn(STATES, "s", "ID_COMMUNITY", "INTEGER", "community_id", group="community"),
+    SourceColumn(STATES, "s", "NOME_COMMUNITY", "STRING", "community_name", group="community"),
+    SourceColumn(USERS, "u", "ID_UTENTE", "INTEGER", None, group="users"),
+    SourceColumn(USERS, "u", "NOME_UTENTE", "STRING", "assignee_first_name", group="users"),
+    SourceColumn(USERS, "u", "COGNOME_UTENTE", "STRING", "assignee_last_name", group="users"),
+    SourceColumn(USERS, "u", "EMAIL", "STRING", "assignee_email", group="users"),
+    SourceColumn(GROUPS, "g", "ID_GROUP", "INTEGER", None, group="groups"),
+    SourceColumn(GROUPS, "g", "NOME_GROUP", "STRING", "assignee_group_name", group="groups"),
+)
+
+_NAME_FIELDS = frozenset(
+    {"assignee_first_name", "assignee_last_name", "assignee_email", "assignee_group_name"}
+)
+_DATE_FIELDS = ("due_at", "completed_at", "modified_at")
+
+
+class Task(pydantic.BaseModel):
+    """Un task, letto dalle viste globali del datamart.
+
+    Un campo vuoto è ``None``: perché la vista non ha il valore, perché i nomi non sono stati
+    chiesti o perché il campo è nascosto da ``hidden_columns`` (il risultato della lettura dice
+    quali campi mancano per queste ragioni). ``task_id`` e ``post_id`` sono sempre presenti, salvo
+    quando sono nascosti.
+
+    Attributes:
+        task_id: l'id del task, lo stesso dell'API di Interacta.
+        post_id: l'id del post del task, lo stesso dell'API.
+        title: il titolo.
+        state: ``done`` se il task ha la data di evasione, ``open`` se non ce l'ha.
+        due_at: la scadenza (nella vista, la colonna ``DATA_ASSEGNAZIONE``).
+        completed_at: quando il task è stato evaso.
+        modified_at: l'ultima modifica.
+        deleted: se il task è cancellato.
+        type_id: il tipo del task, come lo dà la vista.
+        assignee_user_id: l'utente che ha in carico il task, se è un utente.
+        assignee_group_id: il gruppo che ha in carico il task, se è un gruppo.
+        community_id: la community del post; vuota se il post non è nella vista degli stati.
+        community_name: il nome della community, alle stesse condizioni.
+        assignee_first_name: il nome dell'utente; solo con i nomi.
+        assignee_last_name: il cognome dell'utente; solo con i nomi.
+        assignee_email: l'email dell'utente; solo con i nomi.
+        assignee_group_name: il nome del gruppo; solo con i nomi.
+    """
+
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+
+    task_id: int | None = None
+    post_id: int | None = None
+    title: str | None = None
+    state: TaskState | None = None
+    due_at: datetime | None = None
+    completed_at: datetime | None = None
+    modified_at: datetime | None = None
+    deleted: bool | None = None
+    type_id: int | None = None
+    assignee_user_id: int | None = None
+    assignee_group_id: int | None = None
+    community_id: int | None = None
+    community_name: str | None = None
+    assignee_first_name: str | None = None
+    assignee_last_name: str | None = None
+    assignee_email: str | None = None
+    assignee_group_name: str | None = None
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _derive_state(cls, data: Any) -> Any:
+        """Lo stato dalla data di evasione, se c'è la data e lo stato non è dato."""
+        if isinstance(data, dict) and "state" not in data and "completed_at" in data:
+            done = data["completed_at"] is not None
+            return {**data, "state": "done" if done else "open"}
+        return data
+
+    @pydantic.field_validator(*_DATE_FIELDS, mode="after")
+    @classmethod
+    def _utc(cls, value: datetime | None) -> datetime | None:
+        """Una data senza fuso, come nella vista, è in UTC."""
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value
+
+
+def _unique(values: Any) -> Any:
+    """Gli id senza doppioni, nell'ordine dato."""
+    if isinstance(values, list | tuple):
+        return tuple(dict.fromkeys(values))
+    return values
+
+
+class TaskFilter(pydantic.BaseModel):
+    """Quali task leggere. Filtri diversi si combinano con "e", i valori di un elenco con "o".
+
+    Attributes:
+        state: ``open``, ``done`` o ``all`` (predefinito).
+        community_ids: le community; un task senza community non corrisponde.
+        assignee_user_ids: gli utenti che hanno in carico il task.
+        assignee_group_ids: i gruppi che hanno in carico il task.
+        post_ids: i post.
+        due_from: scadenza uguale o successiva; i task senza scadenza non corrispondono.
+        due_to: scadenza uguale o precedente; i task senza scadenza non corrispondono.
+        modified_since: ultima modifica uguale o successiva.
+        include_deleted: se includere i task cancellati, di norma esclusi.
+
+    Le date sono istanti con il fuso. Un filtro non valido solleva
+    :class:`~pynteracta_dtm.exceptions.TaskFilterError`.
+    """
+
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+
+    state: Literal["open", "done", "all"] = "all"
+    community_ids: tuple[StrictInt, ...] = ()
+    assignee_user_ids: tuple[StrictInt, ...] = ()
+    assignee_group_ids: tuple[StrictInt, ...] = ()
+    post_ids: tuple[StrictInt, ...] = ()
+    due_from: datetime | None = None
+    due_to: datetime | None = None
+    modified_since: datetime | None = None
+    include_deleted: bool = False
+
+    def __init__(self, **data: Any) -> None:
+        try:
+            super().__init__(**data)
+        except pydantic.ValidationError as exc:
+            errors = exc.errors(include_input=False, include_url=False)
+            reasons = "; ".join(
+                f"{'.'.join(str(part) for part in error['loc'][:1]) or 'filter'}: "
+                f"{error['msg'].removeprefix('Value error, ')}"
+                for error in errors
+            )
+            raise TaskFilterError(f"invalid task filter: {reasons}") from None
+
+    @pydantic.field_validator(
+        "community_ids", "assignee_user_ids", "assignee_group_ids", "post_ids", mode="before"
+    )
+    @classmethod
+    def _ids(cls, value: Any) -> Any:
+        return _unique(value)
+
+    @pydantic.field_validator("due_from", "due_to", "modified_since", mode="after")
+    @classmethod
+    def _aware(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("the date needs a time zone")
+        return value
+
+    @pydantic.model_validator(mode="after")
+    def _interval(self) -> TaskFilter:
+        if self.due_from is not None and self.due_to is not None and self.due_from > self.due_to:
+            raise ValueError("due_from is after due_to")
+        return self

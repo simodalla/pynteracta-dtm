@@ -13,9 +13,10 @@ import pydantic
 import pytest
 import tasks_helpers as th
 
-from pynteracta_dtm import _typed_views
+from pynteracta_dtm import _typed_views, tasks
 from pynteracta_dtm._typed_views import SourceColumn
-from pynteracta_dtm.exceptions import ViewSchemaError
+from pynteracta_dtm.exceptions import TaskFilterError, ViewSchemaError
+from pynteracta_dtm.tasks import Task, TaskFilter
 
 SECRET = "example-recognizable-value"
 ROME = ZoneInfo("Europe/Rome")
@@ -201,3 +202,136 @@ def test_export_schema_follows_the_field_types():
         ("example_flag", "BOOLEAN", "NULLABLE"),
         ("example_state", "STRING", "NULLABLE"),
     ]
+
+
+# --- Modelli dei task (T05) -------------------------------------------------------------------
+
+FIELDS = (
+    "task_id",
+    "post_id",
+    "title",
+    "state",
+    "due_at",
+    "completed_at",
+    "modified_at",
+    "deleted",
+    "type_id",
+    "assignee_user_id",
+    "assignee_group_id",
+    "community_id",
+    "community_name",
+    "assignee_first_name",
+    "assignee_last_name",
+    "assignee_email",
+    "assignee_group_name",
+)
+
+
+@pytest.mark.criterio("10-C12")
+def test_task_has_the_fields_of_the_spec_in_order():
+    assert tuple(Task.model_fields) == FIELDS
+
+
+@pytest.mark.criterio("10-C09")
+@pytest.mark.criterio("10-C10")
+def test_task_from_a_row_has_utc_dates_and_derived_values():
+    task = Task.model_validate(th.task_row(3))
+
+    assert task.task_id == 3  # noqa: PLR2004
+    assert task.due_at == th.DUE.replace(tzinfo=UTC)
+    assert task.completed_at == th.DONE.replace(tzinfo=UTC)
+    assert task.modified_at == th.MODIFIED.replace(tzinfo=UTC)
+    assert task.due_at.tzinfo is UTC
+    assert task.state == "done"
+    assert task.deleted is False
+
+
+@pytest.mark.criterio("10-C10")
+@pytest.mark.parametrize(("value", "expected"), [(0, False), (1, True), (None, None)])
+def test_deleted_comes_from_zero_and_one(value, expected):
+    assert Task.model_validate(th.task_row(deleted=value)).deleted is expected
+
+
+@pytest.mark.criterio("10-C10")
+def test_a_row_with_every_optional_value_empty():
+    optional = {name: None for name in FIELDS if name not in {"task_id", "post_id", "state"}}
+
+    task = Task.model_validate({"task_id": 1, "post_id": 2, **optional})
+
+    assert task.state == "open"
+    assert all(getattr(task, name) is None for name in optional)
+    assert task.model_dump()["community_id"] is None
+
+
+@pytest.mark.criterio("10-C10")
+def test_state_is_empty_when_the_completion_date_is_not_read():
+    assert Task(task_id=1, post_id=2).state is None
+    assert Task(task_id=1, post_id=2, completed_at=None).state == "open"
+    assert Task(task_id=1, post_id=2, completed_at=th.DONE, state=None).state is None
+
+
+@pytest.mark.criterio("10-C12")
+def test_task_is_frozen_and_strict_on_shape():
+    task = Task(task_id=1, post_id=2)
+
+    with pytest.raises(pydantic.ValidationError):
+        task.title = "changed"  # type: ignore[misc]
+    with pytest.raises(pydantic.ValidationError):
+        Task(task_id=1, post_id=2, example_extra=1)  # type: ignore[call-arg]
+    with pytest.raises(pydantic.ValidationError):
+        Task(task_id="one", post_id=2)  # type: ignore[arg-type]
+    with pytest.raises(pydantic.ValidationError):
+        Task(task_id=1, post_id=2, title=123)  # type: ignore[arg-type]
+    with pytest.raises(pydantic.ValidationError):
+        Task(task_id=1, post_id=2, deleted=2)  # type: ignore[arg-type]
+
+
+@pytest.mark.criterio("10-C03")
+def test_filter_defaults():
+    default = TaskFilter()
+
+    assert default.state == "all"
+    assert default.community_ids == ()
+    assert default.due_from is None
+    assert default.include_deleted is False
+
+
+@pytest.mark.criterio("10-C03")
+def test_filter_ids_lose_their_repetitions():
+    chosen = TaskFilter(community_ids=(7, 8, 7), post_ids=[3, 3])  # type: ignore[arg-type]
+
+    assert chosen.community_ids == (7, 8)
+    assert chosen.post_ids == (3,)
+
+
+@pytest.mark.criterio("10-C03")
+@pytest.mark.parametrize(
+    ("values", "name"),
+    [
+        ({"due_from": datetime(2030, 1, 1)}, "due_from"),
+        (
+            {
+                "due_from": datetime(2030, 2, 1, tzinfo=UTC),
+                "due_to": datetime(2030, 1, 1, tzinfo=UTC),
+            },
+            "due_from",
+        ),
+        ({"community_ids": ("seven",)}, "community_ids"),
+        ({"assignee_user_ids": (1.5,)}, "assignee_user_ids"),
+        ({"post_ids": (True,)}, "post_ids"),
+        ({"state": "example"}, "state"),
+    ],
+)
+def test_invalid_filters_are_refused_without_the_value(values, name):
+    with pytest.raises(TaskFilterError) as raised:
+        TaskFilter(**values)
+
+    assert name in str(raised.value)
+    assert "seven" not in str(raised.value)
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.criterio("10-C12")
+def test_public_names_of_the_tasks_module():
+    for name in ("Task", "TaskFilter", "TaskState", "ColumnProblem"):
+        assert name in tasks.__all__
