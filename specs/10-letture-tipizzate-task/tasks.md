@@ -155,7 +155,7 @@ Nota sui controlli:
   3. Scrivere `get_task`.
   4. Scrivere `export_tasks` con `_files.atomic`, `iter_tasks`, `export_schema` ed `export.write_pages(timezone=…)`.
 
-### [ ] T08 – Comando `tasks list`
+### [x] T08 – Comando `tasks list`
 
 - Criteri: 10-C01, 10-C03, 10-C04, 10-C05, 10-C07, 10-C08, 10-C09, 10-C13
 - Dipende da: T07
