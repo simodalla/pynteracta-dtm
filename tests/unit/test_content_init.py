@@ -285,3 +285,27 @@ def test_the_agents_template_has_a_section_on_exports(init, tmp_path):
     assert "export run --dry-run" in section
     for topic in ("written to files", "uses the files", "how long", "timer"):
         assert topic in section, topic
+
+
+@pytest.mark.criterio("08-C22")
+@pytest.mark.criterio("09-C23")
+def test_the_help_of_init_names_what_it_creates(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "200")
+
+    result = runner.invoke(app, ["content", "init", "--help"])
+
+    assert result.exit_code == EXIT_SUCCESS
+    for item in ALL:
+        assert item in result.stdout, item
+
+
+@pytest.mark.criterio("08-C22")
+@pytest.mark.criterio("09-C23")
+def test_the_help_of_the_group_names_views_tables_and_exports(monkeypatch):
+    monkeypatch.setenv("COLUMNS", "200")
+
+    result = runner.invoke(app, ["content", "--help"])
+
+    assert result.exit_code == EXIT_SUCCESS
+    for item in ("views", "tables", "exports"):
+        assert item in result.stdout, item
