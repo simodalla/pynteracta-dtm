@@ -85,7 +85,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
      fixture `built_site` in `tests/unit/conftest.py`.
   5. Commit `build(docs): sito costruito da Zensical in due lingue (11-T03)`.
 
-### [ ] T04 – CI e pubblicazione con il comando unico
+### [x] T04 – CI e pubblicazione con il comando unico
 
 - Criteri: 11-C16
 - Dipende da: T03

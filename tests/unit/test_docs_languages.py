@@ -729,3 +729,35 @@ def test_dependencies_and_site_config() -> None:
     assert config["theme"]["variant"] == "modern"
     navigation = {"navigation.tabs", "navigation.sections", "navigation.expand"}
     assert navigation.isdisjoint(config["theme"]["features"])
+
+
+# --- CI e pubblicazione -----------------------------------------------------------------------
+
+_BUILD_COMMAND = "uv run python scripts/docs_site.py build"
+
+
+def _workflow_steps(name: str, job: str) -> list[dict]:
+    path = REPO_ROOT / ".github" / "workflows" / name
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+
+
+@pytest.mark.criterio("11-C16")
+@pytest.mark.parametrize(("workflow", "job"), [("ci.yml", "docs"), ("docs.yml", "build")])
+def test_workflows_build_the_site_with_the_single_command(workflow: str, job: str) -> None:
+    steps = _workflow_steps(workflow, job)
+    runs = [str(step.get("run", "")) for step in steps]
+
+    assert _BUILD_COMMAND in runs
+    assert not [run for run in runs if "mkdocs" in run]
+
+
+@pytest.mark.criterio("11-C16")
+def test_docs_workflow_publishes_the_whole_site() -> None:
+    uploads = [
+        step
+        for step in _workflow_steps("docs.yml", "build")
+        if "upload-pages-artifact" in str(step.get("uses", ""))
+    ]
+
+    # `site/` contiene anche `it/`, scritto dalla build italiana
+    assert [step["with"]["path"] for step in uploads] == ["site/"]
