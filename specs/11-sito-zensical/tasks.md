@@ -97,7 +97,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
      due workflow, con un commento che rimanda alla spec 11.
   3. Commit `ci: sito costruito con il comando unico in CI e nella pubblicazione (11-T04)`.
 
-### [ ] T05 – Anteprima delle due lingue
+### [x] T05 – Anteprima delle due lingue
 
 - Criteri: 11-C17
 - Dipende da: T03

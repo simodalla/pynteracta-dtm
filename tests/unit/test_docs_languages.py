@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import re
 import textwrap
+import threading
 import tomllib
+import urllib.request
+from http import HTTPStatus
 from pathlib import Path
 from types import ModuleType
 
@@ -761,3 +764,43 @@ def test_docs_workflow_publishes_the_whole_site() -> None:
 
     # `site/` contiene anche `it/`, scritto dalla build italiana
     assert [step["with"]["path"] for step in uploads] == ["site/"]
+
+
+# --- Anteprima --------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("11-C17")
+def test_serve_builds_and_serves_both_languages(docs_site: ModuleType, tmp_path: Path) -> None:
+    root = make_build_site(
+        tmp_path,
+        {"index.md": "# Home\n\nWelcome.\n", "index.it.md": "# Home { #home }\n\nBenvenuti.\n"},
+    )
+    servers: list = []
+    ready = threading.Event()
+
+    def on_ready(server) -> None:
+        servers.append(server)
+        ready.set()
+
+    results: list[int] = []
+    worker = threading.Thread(
+        target=lambda: results.append(docs_site.serve(root, port=0, on_ready=on_ready))
+    )
+    worker.start()
+    try:
+        assert ready.wait(timeout=120)
+        host, port = servers[0].server_address[:2]
+        assert host == "127.0.0.1"
+        base = f"http://127.0.0.1:{port}"
+        with urllib.request.urlopen(f"{base}/", timeout=10) as response:
+            assert response.status == HTTPStatus.OK
+            assert "Welcome." in response.read().decode("utf-8")
+        with urllib.request.urlopen(f"{base}/it/", timeout=10) as response:
+            assert response.status == HTTPStatus.OK
+            assert "Benvenuti." in response.read().decode("utf-8")
+    finally:
+        if servers:
+            servers[0].shutdown()
+        worker.join(timeout=30)
+    assert not worker.is_alive()
+    assert results == [0]

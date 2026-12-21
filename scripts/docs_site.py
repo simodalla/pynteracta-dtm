@@ -15,14 +15,16 @@ Comandi:
 - `check`: confronta ogni pagina italiana con la sua pagina inglese, e `README.it.md` con
   `README.md` (titoli e ancore, blocchi di codice, link), e controlla i titoli italiani della
   navigazione, senza costruire il sito;
-- `build` (predefinito): `check` più le due build con `zensical build --strict`.
+- `build` (predefinito): `check` più le due build con `zensical build --strict`;
+- `serve`: `build`, poi il sito servito su `127.0.0.1`.
 
-Uso: `uv run python scripts/docs_site.py [check|build]`.
+Uso: `uv run python scripts/docs_site.py [check|build|serve]`.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import re
 import shutil
@@ -30,9 +32,11 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
 from html.parser import HTMLParser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +48,8 @@ DOCS_DIR = "docs"
 SITE_DIR = "site"
 IT_SUFFIX = ".it.md"
 IT_DIR = "it"
+SERVE_HOST = "127.0.0.1"
+SERVE_PORT = 8000
 README = "README.md"
 README_IT = "README.it.md"
 # Percorso di pagina negli errori di Zensical: `[ cli.md:58:10 ]`, relativo alle pagine.
@@ -443,6 +449,38 @@ def build(root: Path) -> int:
     return 0 if not issues and english_ok and italian_ok else 1
 
 
+# --- Anteprima ----------------------------------------------------------------------------
+
+
+class _QuietHandler(SimpleHTTPRequestHandler):
+    """Serve i file del sito senza una riga di log per ogni richiesta."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+
+def serve(
+    root: Path,
+    port: int = SERVE_PORT,
+    on_ready: Callable[[ThreadingHTTPServer], None] | None = None,
+) -> int:
+    """`build`, poi `site/` servito su `127.0.0.1` finché non lo si ferma (Ctrl+C).
+
+    Il sito è servito anche se la build ha trovato problemi, per guardarli; l'esito resta
+    quello della build. `on_ready` riceve il server appena è in ascolto.
+    """
+    outcome = build(root)
+    handler = partial(_QuietHandler, directory=str(root / SITE_DIR))
+    with ThreadingHTTPServer((SERVE_HOST, port), handler) as server:
+        host, bound_port = server.server_address[:2]
+        print(f"docs site: serving http://{host}:{bound_port}/ (Ctrl+C to stop)", file=sys.stderr)
+        if on_ready is not None:
+            on_ready(server)
+        with contextlib.suppress(KeyboardInterrupt):
+            server.serve_forever()
+    return outcome
+
+
 # --- Riga di comando ----------------------------------------------------------------------
 
 
@@ -460,12 +498,15 @@ def _cmd_check(root: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("command", nargs="?", default="build", choices=["check", "build"])
+    parser.add_argument("command", nargs="?", default="build", choices=["check", "build", "serve"])
     parser.add_argument("--root", type=Path, default=ROOT, help="project root (default: repo)")
+    parser.add_argument("--port", type=int, default=SERVE_PORT, help="port for serve")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     if args.command == "check":
         return _cmd_check(root)
+    if args.command == "serve":
+        return serve(root, args.port)
     return build(root)
 
 
