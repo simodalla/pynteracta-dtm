@@ -116,7 +116,7 @@ def task_row(task_id: int = 1, **values: Any) -> dict[str, Any]:
         "community_id": 7,
         "community_name": "Example community",
         "assignee_first_name": "Example",
-        "assignee_last_name": f"Person {task_id}",
+        "assignee_last_name": f"Example Person {task_id}",
         "assignee_email": f"person{task_id}@example.com",
         "assignee_group_name": None,
     }

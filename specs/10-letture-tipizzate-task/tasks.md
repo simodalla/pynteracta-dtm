@@ -187,7 +187,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `get` al gruppo `tasks`, con `TaskNotFoundError` → 1 in `task_errors()`.
 
-### [ ] T10 – Segreti, log e isolamento
+### [x] T10 – Segreti, log e isolamento
 
 - Criteri: 10-C14, 10-C15
 - Dipende da: T09
