@@ -393,7 +393,10 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   allentano senza un ADR.
 - RNF-011. Stesso stack e stesse convenzioni di `pynteracta`: Python ≥ 3.12, `uv`, `hatchling`,
   `pydantic` v2 e `pydantic-settings`, `typer` e `rich`, `structlog`, `platformdirs`, `tomlkit`,
-  `ruff`, `ty`, `pytest`. La libreria non configura il logging all'importazione.
+  `ruff`, `ty`, `pytest`. La libreria non configura il logging all'importazione. Le convenzioni
+  comuni comprendono il sito della documentazione: costruito da Zensical, in inglese alla radice e
+  in italiano sotto `/it/`, con il confronto delle lingue e le build `--strict` bloccanti e senza
+  indirizzi pubblicati che si rompono (ADR 0003, realizzato dalla spec 11).
 - RNF-012. Dipendenza pulita da `pynteracta`: solo dalla sua interfaccia pubblica, con una
   versione minima dichiarata; nessun modulo privato importato. La dipendenza va in un solo verso.
 
@@ -555,3 +558,6 @@ Da chiudere prima o durante le prime spec.
   e §6 (nomi ed email degli assegnatari solo su richiesta). Chiuso il fuso delle viste dei task
   (UTC) e precisata la stabilità dei nomi con il controllo dello schema. Nessun requisito nuovo.
   La prova sul datamart reale resta facoltativa.
+- 2026-12-21: ADR 0003. Il sito della documentazione passa da Material for MkDocs a Zensical, con
+  le pagine in inglese e in italiano e il README tradotto; precisato RNF-011. Lo realizza la
+  spec 11.

@@ -73,8 +73,11 @@ non ha il database dei fusi (dalla spec 08). Gestore delle dipendenze `uv` con
 `uv.lock` versionato, build `hatchling`, lint e formato con `ruff`, tipi con `ty` (fissato alla
 minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, `pre-commit`, sito
 con `mkdocs-material` e `mkdocstrings` (pubblica `docs/`: PRD, ADR e spec non vanno lì), CI su
-GitHub Actions. I comandi stanno nella Configurazione SDD; `CONTRIBUTING.md` li spiega a chi
-contribuisce.
+GitHub Actions. Con la spec 11 il sito passa a Zensical, in inglese e in italiano, con le due
+build lanciate da uno script come in `pynteracta`
+([ADR 0003](specs/adr/0003-sito-della-documentazione-con-zensical-bilingue.md)); fino alla sua
+chiusura il controllo del sito resta `uv run mkdocs build --strict`. I comandi stanno nella
+Configurazione SDD; `CONTRIBUTING.md` li spiega a chi contribuisce.
 
 Entrano con la spec che le usa, non prima: `pydantic-settings`.
 
@@ -101,7 +104,7 @@ Plugin: `sddpa` 0.4.2. Regole del metodo in `riferimenti/metodo.md` del plugin.
 - ADR: `specs/adr/`
 - Branch principale: `main`
 - Branch delle spec: `spec_<nn>_<nome>`
-- Deroghe al metodo: messaggi di commit: Conventional Commits, descrizione in italiano; lingua dell'interfaccia della CLI e della documentazione pubblicata: inglese
+- Deroghe al metodo: messaggi di commit: Conventional Commits, descrizione in italiano; lingua dell'interfaccia della CLI: inglese; lingua della documentazione pubblicata: inglese, e dalla spec 11 anche italiano (ADR 0003)
 - Ambiente dei controlli: nessuno
 - Controlli bloccanti: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pytest -m "not integration"`
 - Copertura: `uv run pytest -m "not integration" --cov --cov-report=term-missing`; soglie: totale ≥ 85 % (RNF-010), non si abbassa senza ADR
@@ -119,4 +122,6 @@ Plugin: `sddpa` 0.4.2. Regole del metodo in `riferimenti/metodo.md` del plugin.
 Italiano per comunicazione, documenti del metodo (PRD, ADR, spec), messaggi di commit, commenti e
 docstring. Nomi tecnici di classi, funzioni e variabili in inglese. Eccezione, come in
 `pynteracta`: l'interfaccia della CLI (help, prompt, messaggi) e la documentazione pubblicata
-(`README.md` e `docs/`) sono in inglese.
+(`README.md` e `docs/`) sono in inglese. Dalla spec 11 la documentazione pubblicata ha anche la
+versione italiana (`pagina.it.md` accanto a ogni pagina di `docs/`, `README.it.md`), con i termini
+tecnici in inglese; `CONTRIBUTING.md` resta solo in inglese (ADR 0003).
