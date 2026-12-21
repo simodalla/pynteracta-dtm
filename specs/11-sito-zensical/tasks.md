@@ -33,7 +33,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
 
 ## Elenco
 
-### [ ] T01 – Caratterizzazione degli indirizzi pubblicati
+### [x] T01 – Caratterizzazione degli indirizzi pubblicati
 
 - Criteri: prepara 11-C18
 - Dipende da: nessuno
