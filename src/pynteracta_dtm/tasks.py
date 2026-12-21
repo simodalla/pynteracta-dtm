@@ -18,21 +18,33 @@ Le date della vista sono in UTC senza fuso: i task le portano come istanti con i
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import pydantic
+import structlog
+from google.cloud.bigquery import ArrayQueryParameter, ScalarQueryParameter
 from pydantic import StrictInt
 
+from pynteracta_dtm import _sql, _typed_views, auth, reading
 from pynteracta_dtm._typed_views import SourceColumn
-from pynteracta_dtm.exceptions import ColumnProblem, TaskFilterError
+from pynteracta_dtm.exceptions import ColumnProblem, HiddenFieldsError, TaskFilterError
+
+if TYPE_CHECKING:
+    from pynteracta_dtm.config import ResolvedProfile
 
 __all__ = [
     "ColumnProblem",
     "Task",
     "TaskFilter",
+    "TaskList",
     "TaskState",
+    "list_tasks",
 ]
+
+_log = structlog.get_logger("pynteracta_dtm.tasks")
 
 type TaskState = Literal["open", "done"]
 """Lo stato di un task: ``done`` se ha la data di evasione, ``open`` se non ce l'ha."""
@@ -205,3 +217,279 @@ class TaskFilter(pydantic.BaseModel):
         if self.due_from is not None and self.due_to is not None and self.due_from > self.due_to:
             raise ValueError("due_from is after due_to")
         return self
+
+
+class TaskList(pydantic.BaseModel):
+    """I task letti da :func:`list_tasks`.
+
+    Attributes:
+        tasks: i task, in ordine di ``task_id``.
+        total_rows: quanti task corrispondono al filtro, o ``None`` se non si sa.
+        truncated: se ``tasks`` ne ha meno di ``total_rows``, per il limite dato.
+        hidden_fields: i campi vuoti perché nascosti da ``hidden_columns`` o perché i nomi non
+            sono stati chiesti, nell'ordine dei campi del task.
+        job_id: l'id del job BigQuery.
+        bytes_processed: i byte elaborati dal job.
+        bytes_billed: i byte fatturati dal job.
+    """
+
+    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+
+    tasks: tuple[Task, ...]
+    total_rows: int | None
+    truncated: bool
+    hidden_fields: tuple[str, ...]
+    job_id: str | None
+    bytes_processed: int | None
+    bytes_billed: int | None
+
+
+# --- Costruzione della query ------------------------------------------------------------------
+
+_JOINS: dict[str, tuple[str, str]] = {
+    # gruppo → (vista, condizione della join)
+    "community": (STATES, "s.ID_POST = t.ID_POST"),
+    "users": (USERS, "u.ID_UTENTE = t.ID_USER"),
+    "groups": (GROUPS, "g.ID_GROUP = t.ID_GROUP"),
+}
+_JOIN_KEYS: dict[str, tuple[tuple[str, str], ...]] = {
+    # gruppo → colonne (vista, colonna) che la join usa
+    "community": ((FACT, "ID_POST"), (STATES, "ID_POST")),
+    "users": ((FACT, "ID_USER"), (USERS, "ID_UTENTE")),
+    "groups": ((FACT, "ID_GROUP"), (GROUPS, "ID_GROUP")),
+}
+_ALIASES = {FACT: "t", STATES: "s", USERS: "u", GROUPS: "g"}
+_ID_FILTERS: tuple[tuple[str, str, str], ...] = (
+    # campo del filtro, vista, colonna
+    ("community_ids", STATES, "ID_COMMUNITY"),
+    ("assignee_user_ids", FACT, "ID_USER"),
+    ("assignee_group_ids", FACT, "ID_GROUP"),
+    ("post_ids", FACT, "ID_POST"),
+)
+_DATE_FILTERS: tuple[tuple[str, str, str], ...] = (
+    ("due_from", "DATA_ASSEGNAZIONE", ">="),
+    ("due_to", "DATA_ASSEGNAZIONE", "<="),
+    ("modified_since", "ULTIMA_MODIFICA", ">="),
+)
+_STATE_DONE = "state_done"
+_FIELDS: tuple[str, ...] = tuple(Task.model_fields)
+
+
+def _column(view: str, name: str) -> SourceColumn:
+    """La colonna attesa ``name`` della vista, con il suo tipo."""
+    return next(c for c in _COLUMNS if c.view == view and c.column == name)
+
+
+def _field_column(field: str) -> SourceColumn:
+    return next(c for c in _COLUMNS if c.field == field)
+
+
+@dataclass(frozen=True, slots=True)
+class _Plan:
+    """Che cosa legge una lettura dei task: campi, viste, SQL e parametri."""
+
+    read: frozenset[str]
+    missing: tuple[str, ...]
+    checked: tuple[SourceColumn, ...]
+    sql: str
+    parameters: tuple[Any, ...]
+    filters: tuple[str, ...]
+
+
+def _utc_datetime(value: datetime) -> datetime:
+    """Un istante come ``DATETIME`` della vista: UTC senza fuso."""
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def _conditions(
+    task_filter: TaskFilter, task_id: int | None
+) -> tuple[list[str], list[Any], list[tuple[str, str]], list[str]]:
+    """Condizioni, parametri, colonne usate e nomi dei filtri usati."""
+    conditions: list[str] = []
+    parameters: list[Any] = []
+    used: list[tuple[str, str]] = [(FACT, "ID_TASK")]
+    names: list[str] = []
+    if task_id is not None:
+        conditions.append("t.ID_TASK = @task_id")
+        parameters.append(ScalarQueryParameter("task_id", "INT64", task_id))
+        names.append("task_id")
+    elif not task_filter.include_deleted:
+        conditions.append("(t.CANCELLATO IS NULL OR t.CANCELLATO != 1)")
+        used.append((FACT, "CANCELLATO"))
+    else:
+        names.append("include_deleted")
+    if task_filter.state != "all":
+        test = "IS NULL" if task_filter.state == "open" else "IS NOT NULL"
+        conditions.append(f"t.DATA_EVSIONE {test}")
+        used.append((FACT, "DATA_EVSIONE"))
+        names.append("state")
+    for name, view, column in _ID_FILTERS:
+        values: tuple[int, ...] = getattr(task_filter, name)
+        if values:
+            conditions.append(f"{_ALIASES[view]}.{column} IN UNNEST(@{name})")
+            parameters.append(ArrayQueryParameter(name, "INT64", list(values)))
+            used.append((view, column))
+            names.append(name)
+    for name, column, operator in _DATE_FILTERS:
+        value: datetime | None = getattr(task_filter, name)
+        if value is not None:
+            conditions.append(f"t.{column} {operator} @{name}")
+            parameters.append(ScalarQueryParameter(name, "DATETIME", _utc_datetime(value)))
+            used.append((FACT, column))
+            names.append(name)
+    return conditions, parameters, used, names
+
+
+def _plan(
+    target: Any,
+    task_filter: TaskFilter,
+    *,
+    names: bool,
+    hidden_columns: Iterable[str],
+    task_id: int | None = None,
+) -> _Plan:
+    """Campi letti, join, colonne da controllare, SQL e parametri, senza rete.
+
+    Raises:
+        HiddenFieldsError: nessun campo resta da leggere.
+    """
+    wanted = [f for f in _FIELDS if names or f not in _NAME_FIELDS]
+    hidden = _typed_views.hidden_fields(_COLUMNS, hidden_columns)
+    read = frozenset(f for f in wanted if f not in hidden)
+    if not read:
+        raise HiddenFieldsError("all the task fields are hidden by hidden_columns")
+    conditions, parameters, used, filter_names = _conditions(task_filter, task_id)
+
+    groups = {_field_column(f).group for f in read} - {"base"}
+    if task_filter.community_ids:
+        groups.add("community")
+    selected: list[str] = []
+    for field in _FIELDS:
+        if field not in read or field == "state":
+            continue
+        column = _field_column(field)
+        selected.append(f"{column.alias}.{column.column} AS {field}")
+        used.append((column.view, column.column))
+    if "state" in read and "completed_at" not in read:
+        selected.append(f"(t.DATA_EVSIONE IS NOT NULL) AS {_STATE_DONE}")
+        used.append((FACT, "DATA_EVSIONE"))
+
+    q = _sql.quote_identifier
+    prefix = f"{q(target.project)}.{q(target.read_dataset)}"
+    lines = [f"SELECT {', '.join(selected)}", f"FROM {prefix}.{q(FACT)} AS t"]
+    for group in ("community", "users", "groups"):
+        if group in groups:
+            view, on = _JOINS[group]
+            lines.append(f"LEFT JOIN {prefix}.{q(view)} AS {_ALIASES[view]} ON {on}")
+            used.extend(_JOIN_KEYS[group])
+    if conditions:
+        lines.append(f"WHERE {' AND '.join(conditions)}")
+    lines.append("ORDER BY t.ID_TASK")
+
+    order = [FACT, STATES, USERS, GROUPS]
+    checked = sorted(
+        {_column(view, column) for view, column in used},
+        key=lambda c: (order.index(c.view), _COLUMNS.index(c)),
+    )
+    return _Plan(
+        read=read,
+        missing=tuple(f for f in _FIELDS if f not in read),
+        checked=tuple(checked),
+        sql="\n".join(lines),
+        parameters=tuple(parameters),
+        filters=tuple(filter_names),
+    )
+
+
+def _rows(plan: _Plan, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Le righe con i soli campi letti e lo stato già ricavato, pronte per il modello."""
+    prepared: list[dict[str, Any]] = []
+    for row in rows:
+        data = {f: row.get(f) for f in plan.read if f != "state"}
+        if "state" not in plan.read:
+            data["state"] = None
+        else:
+            done = (
+                row.get("completed_at") is not None
+                if "completed_at" in plan.read
+                else bool(row.get(_STATE_DONE))
+            )
+            data["state"] = "done" if done else "open"
+        prepared.append(data)
+    return prepared
+
+
+def _tasks(plan: _Plan, rows: Iterable[Mapping[str, Any]], seen: set[Any]) -> list[Task]:
+    unique = "task_id" if "task_id" in plan.read else None
+    return _typed_views.to_models(
+        Task, _rows(plan, rows), _COLUMNS, set(plan.read), unique=unique, seen=seen
+    )
+
+
+def _check(client: Any, target: Any, plan: _Plan) -> None:
+    _typed_views.check_schemas(client, target.project, target.read_dataset, plan.checked)
+
+
+def list_tasks(
+    resolved: ResolvedProfile,
+    task_filter: TaskFilter | None = None,
+    *,
+    names: bool = False,
+    limit: int | None = None,
+) -> TaskList:
+    """I task che corrispondono al filtro, in ordine di ``task_id``.
+
+    Prima della query controlla gli schemi delle viste che usa; la query passa dalla prova a
+    secco e dal tetto ai byte del profilo, e non scrive nulla. ``max_rows`` del profilo non si
+    applica: senza ``limit`` restituisce tutti i task.
+
+    Args:
+        resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
+        task_filter: quali task leggere; tutti i task non cancellati se manca.
+        names: se leggere nome, cognome ed email dell'utente e il nome del gruppo che hanno in
+            carico il task.
+        limit: quanti task restituire al massimo; ``None`` li restituisce tutti.
+
+    Raises:
+        ConfigurationError: manca ``project`` o ``read_dataset``, prima di ogni richiesta.
+        HiddenFieldsError: tutti i campi sono nascosti da ``hidden_columns``; nessuna richiesta.
+        ViewSchemaError: una vista non ha le colonne attese, o una riga non è valida.
+        CostLimitError: la query supera il tetto ai byte.
+        AuthenticationError: sessione Google assente o rifiutata.
+        BigQueryError: una vista assente o negata, errore di BigQuery o della rete.
+    """
+    target = reading._target(resolved)
+    plan = _plan(
+        target,
+        task_filter or TaskFilter(),
+        names=names,
+        hidden_columns=resolved.settings.hidden_columns,
+    )
+    client = auth.bigquery_client(resolved)
+    try:
+        _check(client, target, plan)
+        result = reading._run(
+            client, plan.sql, target, limit, user_sql=False, parameters=plan.parameters
+        )
+        found = _tasks(plan, result.rows, set())
+    finally:
+        client.close()
+    _log.info(
+        "tasks.listed",
+        job_id=result.job_id,
+        bytes_processed=result.bytes_processed,
+        bytes_billed=result.bytes_billed,
+        rows=len(found),
+        total_rows=result.total_rows,
+        filters=list(plan.filters),
+        names=names,
+    )
+    return TaskList(
+        tasks=tuple(found),
+        total_rows=result.total_rows,
+        truncated=result.truncated,
+        hidden_fields=plan.missing,
+        job_id=result.job_id,
+        bytes_processed=result.bytes_processed,
+        bytes_billed=result.bytes_billed,
+    )

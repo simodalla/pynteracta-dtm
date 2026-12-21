@@ -104,7 +104,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Creare `tasks.py` con `TaskState`, `Task` e `TaskFilter`, le colonne attese delle quattro viste (tabella del piano) e `__all__`.
 
-### [ ] T06 – `list_tasks`: SQL, parametri, join e campi nascosti
+### [x] T06 – `list_tasks`: SQL, parametri, join e campi nascosti
 
 - Criteri: 10-C01, 10-C02, 10-C04, 10-C05, 10-C06, 10-C10, 10-C12 (elenco)
 - Dipende da: T01, T05

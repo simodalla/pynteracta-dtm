@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import pydantic
 import pytest
+import tasks_helpers as th
 
-from pynteracta_dtm import exceptions
+from pynteracta_dtm import exceptions, tasks
 from pynteracta_dtm.exceptions import (
     ColumnProblem,
     DtmError,
@@ -14,6 +16,9 @@ from pynteracta_dtm.exceptions import (
     TaskNotFoundError,
     ViewSchemaError,
 )
+from pynteracta_dtm.logging import configure_logging
+
+ALL = 5
 
 # --- Eccezioni (T03) --------------------------------------------------------------------------
 
@@ -56,3 +61,56 @@ def test_task_not_found_error_carries_the_id():
 
     assert error.task_id == 42  # noqa: PLR2004
     assert str(error) == "task 42 not found"
+
+
+# --- list_tasks (T06) ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def programmed(tasks_bigquery):
+    tasks_bigquery.query_result = th.result([th.task_row(i) for i in range(1, 6)])
+    return tasks_bigquery
+
+
+@pytest.mark.criterio("10-C12")
+def test_list_returns_a_typed_result_with_job_and_bytes(programmed, catalog_profile, capsys):
+    # I log seguono la configurazione di chi chiama: qui vanno su stderr.
+    configure_logging("debug")
+    result = tasks.list_tasks(catalog_profile())
+
+    assert isinstance(result, tasks.TaskList)
+    assert all(isinstance(task, tasks.Task) for task in result.tasks)
+    assert len(result.tasks) == ALL
+    assert result.total_rows == ALL
+    assert result.truncated is False
+    assert result.job_id == "example-job-1"
+    assert result.bytes_processed == programmed.query_result.estimated_bytes
+    assert result.bytes_billed == programmed.query_result.bytes_billed
+    assert result.hidden_fields == th.NAME_FIELDS
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.criterio("10-C12")
+def test_a_limit_truncates_and_keeps_the_total(programmed, catalog_profile):
+    result = tasks.list_tasks(catalog_profile(), limit=2)
+
+    assert [task.task_id for task in result.tasks] == [1, 2]
+    assert result.total_rows == ALL
+    assert result.truncated is True
+    assert programmed.calls[-2].max_results == 2  # noqa: PLR2004
+
+
+@pytest.mark.criterio("10-C12")
+def test_without_a_limit_every_row_is_returned_whatever_max_rows(programmed, catalog_profile):
+    result = tasks.list_tasks(catalog_profile(max_rows=2))
+
+    assert len(result.tasks) == ALL
+    assert result.truncated is False
+
+
+@pytest.mark.criterio("10-C12")
+def test_task_list_is_frozen(programmed, catalog_profile):
+    result = tasks.list_tasks(catalog_profile())
+
+    with pytest.raises(pydantic.ValidationError):
+        result.truncated = True  # type: ignore[misc]
