@@ -64,7 +64,7 @@ Nota sui controlli:
   3. Aggiungere le quattro eccezioni a `exceptions.py`.
   4. Creare `_typed_views.py` con `SourceColumn`, la normalizzazione dei tipi e `check_schemas`.
 
-### [ ] T04 – Campi nascosti, conversione delle righe e fuso
+### [x] T04 – Campi nascosti, conversione delle righe e fuso
 
 - Criteri: 10-C05 (campi nascosti), 10-C06 (righe senza obbligatori), 10-C09 (fuso)
 - Dipende da: T03

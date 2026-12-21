@@ -13,11 +13,15 @@ riportare valori negli errori e il fuso in cui mostrare le date.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import types
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime, tzinfo
+from typing import Any, Literal, Union, get_args, get_origin
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from google.cloud.bigquery import DatasetReference, TableReference
+import pydantic
+from google.cloud.bigquery import DatasetReference, SchemaField, TableReference
 
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm.catalog import _where
@@ -102,6 +106,139 @@ def check_schemas(
         raise ViewSchemaError.from_problems(problems)
 
 
-def views_of(columns: Iterable[SourceColumn]) -> list[str]:
-    """Le viste delle colonne, senza doppioni, nell'ordine in cui compaiono."""
-    return list(dict.fromkeys(column.view for column in columns))
+def hidden_fields(columns: Sequence[SourceColumn], hidden_columns: Iterable[str]) -> set[str]:
+    """I campi nascosti da ``hidden_columns``: quelli il cui nome o la cui colonna è nell'elenco.
+
+    Il confronto non distingue maiuscole e minuscole; un nome che non corrisponde a nessun campo né
+    colonna si ignora. Le chiavi di join, che non hanno un campo, non si nascondono.
+    """
+    hidden = {name.casefold() for name in hidden_columns}
+    return {
+        column.field
+        for column in columns
+        if column.field is not None
+        and (column.field.casefold() in hidden or column.column.casefold() in hidden)
+    }
+
+
+def _source(columns: Sequence[SourceColumn], field: str) -> SourceColumn | None:
+    return next((column for column in columns if column.field == field), None)
+
+
+def _place(column: SourceColumn | None, field: str) -> str:
+    if column is None:
+        return f"the field '{field}'"
+    return f"the column '{column.column}' of the view '{column.view}'"
+
+
+def to_models[M: pydantic.BaseModel](  # noqa: PLR0913  (il controllo dei doppioni è facoltativo)
+    model: type[M],
+    rows: Iterable[Mapping[str, Any]],
+    columns: Sequence[SourceColumn],
+    read: set[str],
+    *,
+    unique: str | None = None,
+    seen: set[Any] | None = None,
+) -> list[M]:
+    """Le righe di una query con gli alias dei campi, convertite in modelli.
+
+    I campi non letti restano al valore predefinito del modello (``None``). Un campo obbligatorio
+    letto e vuoto, un valore che il modello rifiuta o, con ``unique``, un valore già visto (anche
+    nelle chiamate precedenti con lo stesso ``seen``) rendono la lettura non valida.
+
+    Raises:
+        ViewSchemaError: il messaggio nomina vista e colonna, mai il valore della riga.
+    """
+    required = [c for c in columns if c.required and c.field is not None and c.field in read]
+    known = seen if seen is not None else set()
+    models: list[M] = []
+    for row in rows:
+        for column in required:
+            if row.get(str(column.field)) is None:
+                raise ViewSchemaError(
+                    f"{_place(column, str(column.field))} is empty in a row: "
+                    "the view does not have the expected content"
+                )
+        try:
+            item = model.model_validate(dict(row))
+        except pydantic.ValidationError as exc:
+            # L'errore di pydantic riporta il valore: si usano solo il campo e il tipo dell'errore.
+            first = exc.errors(include_input=False, include_url=False)[0]
+            field = str(first["loc"][0]) if first["loc"] else "?"
+            raise ViewSchemaError(
+                f"{_place(_source(columns, field), field)} has a value of an unexpected kind "
+                f"({first['type']}): the view does not have the expected content"
+            ) from None
+        if unique is not None:
+            key = getattr(item, unique)
+            if key in known:
+                raise ViewSchemaError(
+                    f"{_place(_source(columns, unique), unique)} repeats a value in more rows: "
+                    "the view does not have the expected content"
+                )
+            known.add(key)
+        models.append(item)
+    return models
+
+
+def display_zone(name: str | None) -> tzinfo | None:
+    """Il fuso di nome ``name`` (IANA), o ``None`` per il fuso della macchina.
+
+    Raises:
+        ValueError: il nome non è un fuso conosciuto.
+    """
+    if name is None:
+        return None
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError(f"unknown time zone '{name}': use an IANA name such as UTC") from None
+
+
+def in_zone(value: datetime | None, zone: tzinfo | None) -> datetime | None:
+    """Lo stesso istante nel fuso ``zone``, o in quello della macchina se ``zone`` è ``None``."""
+    if value is None:
+        return None
+    return value.astimezone() if zone is None else value.astimezone(zone)
+
+
+def localize(value: datetime, zone: tzinfo | None) -> datetime:
+    """Un istante: ``value`` se ha già il fuso, altrimenti letto nel fuso ``zone`` o della macchina.
+
+    Un'ora che non esiste o è ripetuta nel fuso (ora legale) si legge come fa Python, con
+    ``fold=0``.
+    """
+    if value.tzinfo is not None:
+        return value
+    return value.astimezone() if zone is None else value.replace(tzinfo=zone)
+
+
+_EXPORT_TYPES: dict[type, str] = {
+    bool: "BOOLEAN",
+    int: "INTEGER",
+    str: "STRING",
+    datetime: "TIMESTAMP",
+}
+
+
+def _export_type(annotation: Any) -> str:
+    if get_origin(annotation) in {Union, types.UnionType}:
+        (inner,) = [arg for arg in get_args(annotation) if arg is not type(None)]
+        return _export_type(inner)
+    if get_origin(annotation) is Literal:
+        return "STRING"
+    return _EXPORT_TYPES[annotation]
+
+
+def export_schema(
+    model: type[pydantic.BaseModel], fields: Sequence[str]
+) -> tuple[SchemaField, ...]:
+    """Lo schema di BigQuery con cui esportare i campi ``fields`` del modello.
+
+    Interi, testo, booleani e istanti con fuso (``TIMESTAMP``); un valore fra pochi
+    (``Literal``) è testo. Tutti i campi ammettono il vuoto.
+    """
+    return tuple(
+        SchemaField(name, _export_type(model.model_fields[name].annotation), mode="NULLABLE")
+        for name in fields
+    )
