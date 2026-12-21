@@ -6,12 +6,12 @@ the screen.
 
 Reading is the only thing these commands do. Every query is checked twice before it runs, and
 every query runs under a cap on the bytes billed. They need a Google session for the profile; see
-[authentication](authentication.md).
+[authentication](../getting-started/authentication.md).
 
 To read the tasks of every community there is no need to write a query: the
 [tasks](tasks.md) commands give them as typed records.
 
-The examples below use the fake profile values of the [configuration](configuration.md) page:
+The examples below use the fake profile values of the [configuration](../getting-started/configuration.md) page:
 project `example-project`, read dataset `example_read`, custom dataset `example_custom`.
 
 ## Run a query
@@ -186,7 +186,7 @@ it was, and the directories created for the export are removed when empty.
 | `parquet` | typed columns, nested records and lists kept | the `parquet` extra (`pyarrow`) |
 
 Install the extras with `pip install 'pynteracta-dtm[yaml]'`, `[parquet]`, or `[export]` for
-both; see [installation](installation.md). Without the library, the export exits with 3 before
+both; see [installation](../getting-started/installation.md). Without the library, the export exits with 3 before
 any request to BigQuery and says what to install.
 
 Values are written as follows; `--output json` on the screen uses the JSON column:
@@ -209,8 +209,8 @@ stops the export with exit code 2 and leaves the old file as it was; use another
 
 ## From Python
 
-The same functions are available from the library; see the [reading API](api/reading.md) and
-the [export API](api/export.md):
+The same functions are available from the library; see the [reading API](../api/reading.md) and
+the [export API](../api/export.md):
 
 ```python
 from pathlib import Path
@@ -239,7 +239,7 @@ and the outcome. They never contain the SQL text, the rows or the export path.
 
 ## Exit codes
 
-On top of the [configuration exit codes](configuration.md#exit-codes):
+On top of the [configuration exit codes](../getting-started/configuration.md#exit-codes):
 
 | Code | Meaning |
 | --- | --- |

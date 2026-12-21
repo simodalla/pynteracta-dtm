@@ -63,7 +63,7 @@ The login asks Google for two scopes, and fails if either is not granted:
 
 | Scope | Why |
 |---|---|
-| `https://www.googleapis.com/auth/bigquery` | the narrowest scope that allows reading the datamart and publishing views in your custom dataset, with [`views deploy`](views.md#deploy-the-files). The read-only scope does not allow running queries |
+| `https://www.googleapis.com/auth/bigquery` | the narrowest scope that allows reading the datamart and publishing views in your custom dataset, with [`views deploy`](../usage/views.md#deploy-the-files). The read-only scope does not allow running queries |
 | `email` | to show which account the session belongs to |
 
 ## Signing in with a browser
@@ -239,7 +239,7 @@ addresses, or e-mail addresses.
 ## From Python
 
 The same operations are available from the library on a resolved profile; see the
-[authentication API reference](api/auth.md). The functions never read standard input nor write
+[authentication API reference](../api/auth.md). The functions never read standard input nor write
 standard output: errors are exceptions derived from `DtmError`.
 
 ```python

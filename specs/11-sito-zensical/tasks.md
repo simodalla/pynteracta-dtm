@@ -107,7 +107,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   2. Parte `serve` dello script da `pynteracta`.
   3. Commit `build(docs): anteprima locale delle due lingue, comando serve (11-T05)`.
 
-### [ ] T06 – Guide in sezioni, con i redirect
+### [x] T06 – Guide in sezioni, con i redirect
 
 - Criteri: 11-C01, 11-C18, 11-C19, 11-C21, 11-C22, 11-C23; 11-C05 sulle pagine spostate
 - Dipende da: T01, T03

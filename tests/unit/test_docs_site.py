@@ -35,7 +35,7 @@ def with_translation(page: Path) -> list[Path]:
 
 
 @pytest.mark.criterio("01-C10")
-@pytest.mark.parametrize("page", ["index.html", "installation/index.html"])
+@pytest.mark.parametrize("page", ["index.html", "getting-started/installation/index.html"])
 def test_site_has_home_and_installation(site, page):
     assert (site / page).is_file()
 
@@ -73,7 +73,7 @@ def test_site_pages_do_not_quote_requirements_or_criteria(site):
     assert quoting == []
 
 
-CONFIGURATION_PAGE = REPO_ROOT / "docs" / "configuration.md"
+CONFIGURATION_PAGE = REPO_ROOT / "docs" / "getting-started" / "configuration.md"
 FENCE = re.compile(r"```[a-z]*\n(.*?)```", re.DOTALL)
 _KEYS = r"(?:project|read_dataset|custom_dataset)"
 # Valori di progetto e dataset negli esempi: assegnazioni TOML o di shell, opzioni della CLI,
@@ -87,7 +87,9 @@ EXAMPLE_VALUES = [
 
 
 @pytest.mark.criterio("02-C16")
-@pytest.mark.parametrize("page", ["configuration/index.html", "api/config/index.html"])
+@pytest.mark.parametrize(
+    "page", ["getting-started/configuration/index.html", "api/config/index.html"]
+)
 def test_site_has_configuration_and_api_pages(site, page):
     assert (site / page).is_file()
 
@@ -112,7 +114,7 @@ def test_configuration_examples_use_only_fake_values(page):
     assert [value for value in values if not value.startswith("example")] == []
 
 
-AUTHENTICATION_PAGE = REPO_ROOT / "docs" / "authentication.md"
+AUTHENTICATION_PAGE = REPO_ROOT / "docs" / "getting-started" / "authentication.md"
 # Valori negli esempi della pagina di autenticazione: profili, percorsi delle sessioni, account,
 # id del client, oltre a progetto e dataset.
 AUTH_EXAMPLE_VALUES = [
@@ -124,7 +126,9 @@ AUTH_EXAMPLE_VALUES = [
 
 
 @pytest.mark.criterio("03-C18")
-@pytest.mark.parametrize("page", ["authentication/index.html", "api/auth/index.html"])
+@pytest.mark.parametrize(
+    "page", ["getting-started/authentication/index.html", "api/auth/index.html"]
+)
 def test_site_has_authentication_pages(site, page):
     assert (site / page).is_file()
 
@@ -159,7 +163,7 @@ def test_readme_and_home_mention_the_login(page):
     assert "auth login" in (REPO_ROOT / page).read_text(encoding="utf-8")
 
 
-CATALOG_PAGE = REPO_ROOT / "docs" / "catalog.md"
+CATALOG_PAGE = REPO_ROOT / "docs" / "usage" / "catalog.md"
 # Nomi negli esempi della pagina del catalogo: viste, colonne dei campi, oggetti, profili.
 CATALOG_EXAMPLE_NAMES = [
     *EXAMPLE_VALUES,
@@ -173,7 +177,7 @@ CATALOG_EXAMPLE_NAMES = [
 
 
 @pytest.mark.criterio("04-C13")
-@pytest.mark.parametrize("page", ["catalog/index.html", "api/catalog/index.html"])
+@pytest.mark.parametrize("page", ["usage/catalog/index.html", "api/catalog/index.html"])
 def test_site_has_catalog_pages(site, page):
     assert (site / page).is_file()
 
@@ -219,7 +223,7 @@ def test_readme_and_home_mention_the_catalog(page):
     assert "catalog" in (REPO_ROOT / page).read_text(encoding="utf-8")
 
 
-READING_PAGE = REPO_ROOT / "docs" / "reading.md"
+READING_PAGE = REPO_ROOT / "docs" / "usage" / "reading.md"
 # Nomi negli esempi della pagina della lettura: oggetti, colonne, profili, file, oltre a progetto
 # e dataset.
 READING_EXAMPLE_NAMES = [
@@ -235,7 +239,7 @@ READING_EXAMPLE_NAMES = [
 
 @pytest.mark.criterio("05-C19")
 @pytest.mark.parametrize(
-    "page", ["reading/index.html", "api/reading/index.html", "api/export/index.html"]
+    "page", ["usage/reading/index.html", "api/reading/index.html", "api/export/index.html"]
 )
 def test_site_has_reading_pages(site, page):
     assert (site / page).is_file()
@@ -319,7 +323,9 @@ def test_configuration_page_documents_the_reading_keys():
 
 
 @pytest.mark.criterio("05-C19")
-@pytest.mark.parametrize("page", ["README.md", "docs/index.md", "docs/installation.md"])
+@pytest.mark.parametrize(
+    "page", ["README.md", "docs/index.md", "docs/getting-started/installation.md"]
+)
 def test_readme_home_and_installation_mention_reading_and_extras(page):
     text = (REPO_ROOT / page).read_text(encoding="utf-8")
 
@@ -339,7 +345,7 @@ def test_pages_say_that_the_reading_limits_can_only_be_narrowed(page):
     assert "lowest" in text
 
 
-VIEWS_PAGE = REPO_ROOT / "docs" / "views.md"
+VIEWS_PAGE = REPO_ROOT / "docs" / "usage" / "views.md"
 # Nomi negli esempi della pagina delle viste: oggetti, viste e profili, oltre a progetto e dataset.
 VIEWS_EXAMPLE_NAMES = [
     *EXAMPLE_VALUES,
@@ -353,7 +359,7 @@ VIEWS_EXAMPLE_NAMES = [
 
 
 @pytest.mark.criterio("06-C18")
-@pytest.mark.parametrize("page", ["views/index.html", "api/views/index.html"])
+@pytest.mark.parametrize("page", ["usage/views/index.html", "api/views/index.html"])
 def test_site_has_views_pages(site, page):
     assert (site / page).is_file()
 
@@ -363,7 +369,7 @@ def test_views_pages_are_in_the_navigation():
     config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
     pages = yaml.safe_dump(config["nav"])
 
-    assert "- Views: views.md" in pages
+    assert "- Views: usage/views.md" in pages
     assert "api/views.md" in pages
 
 
@@ -501,7 +507,7 @@ def test_readme_and_home_mention_deploy(page):
 # --- Tabelle materializzate (spec 08) --------------------------------------------------------
 
 
-TABLES_PAGE = REPO_ROOT / "docs" / "tables.md"
+TABLES_PAGE = REPO_ROOT / "docs" / "usage" / "tables.md"
 TABLES_EXAMPLE_NAMES = [
     *EXAMPLE_VALUES,
     re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
@@ -515,7 +521,7 @@ TABLES_EXAMPLE_NAMES = [
 
 
 @pytest.mark.criterio("08-C23")
-@pytest.mark.parametrize("page", ["tables/index.html", "api/tables/index.html"])
+@pytest.mark.parametrize("page", ["usage/tables/index.html", "api/tables/index.html"])
 def test_site_has_tables_pages(site, page):
     assert (site / page).is_file()
 
@@ -525,7 +531,7 @@ def test_tables_pages_are_in_the_navigation():
     config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
     pages = yaml.safe_dump(config["nav"])
 
-    assert "- Tables: tables.md" in pages
+    assert "- Tables: usage/tables.md" in pages
     assert "api/tables.md" in pages
 
 
@@ -615,7 +621,7 @@ def test_configuration_page_says_that_tables_use_content_dir():
 # --- Esportazioni dichiarate (spec 09) -------------------------------------------------------
 
 
-EXPORTS_PAGE = REPO_ROOT / "docs" / "exports.md"
+EXPORTS_PAGE = REPO_ROOT / "docs" / "usage" / "exports.md"
 EXPORTS_EXAMPLE_NAMES = [
     *EXAMPLE_VALUES,
     re.compile(r"\bFROM\s+`?([\w.-]+)`?"),
@@ -630,7 +636,7 @@ EXPORTS_EXAMPLE_NAMES = [
 
 
 @pytest.mark.criterio("09-C24")
-@pytest.mark.parametrize("page", ["exports/index.html", "api/exports/index.html"])
+@pytest.mark.parametrize("page", ["usage/exports/index.html", "api/exports/index.html"])
 def test_site_has_exports_pages(site, page):
     assert (site / page).is_file()
 
@@ -640,7 +646,7 @@ def test_exports_pages_are_in_the_navigation():
     config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
     pages = yaml.safe_dump(config["nav"])
 
-    assert "- Exports: exports.md" in pages
+    assert "- Exports: usage/exports.md" in pages
     assert "api/exports.md" in pages
 
 
@@ -755,11 +761,11 @@ def test_views_and_tables_pages_point_to_the_exports():
 
 # --- Letture tipizzate dei task (spec 10) ----------------------------------------------------
 
-TASKS_PAGE = REPO_ROOT / "docs" / "tasks.md"
+TASKS_PAGE = REPO_ROOT / "docs" / "usage" / "tasks.md"
 
 
 @pytest.mark.criterio("10-C16")
-@pytest.mark.parametrize("page", ["tasks/index.html", "api/tasks/index.html"])
+@pytest.mark.parametrize("page", ["usage/tasks/index.html", "api/tasks/index.html"])
 def test_site_has_tasks_pages(site, page):
     assert (site / page).is_file()
 
@@ -769,7 +775,7 @@ def test_tasks_pages_are_in_the_navigation():
     config = yaml.safe_load(MKDOCS_CONFIG.read_text(encoding="utf-8"))
     pages = yaml.safe_dump(config["nav"])
 
-    assert "- Tasks: tasks.md" in pages
+    assert "- Tasks: usage/tasks.md" in pages
     assert "api/tasks.md" in pages
 
 

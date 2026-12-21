@@ -1,0 +1,22 @@
+Home
+Per iniziare
+Installazione
+Configurazione
+Autenticazione
+Uso
+Catalogo
+Lettura
+Task
+Viste
+Tabelle
+Esportazioni
+Riferimento API
+config
+auth
+catalog
+reading
+export
+tasks
+views
+tables
+exports

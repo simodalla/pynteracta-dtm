@@ -10,9 +10,9 @@ do and confirmed. The others read metadata and make dry runs, which cost nothing
 these commands write are in the content repository.
 
 The `views` commands need a Google session for the profile; see
-[authentication](authentication.md). `content init` and `guide` do not.
+[authentication](../getting-started/authentication.md). `content init` and `guide` do not.
 
-The examples below use the fake profile values of the [configuration](configuration.md) page:
+The examples below use the fake profile values of the [configuration](../getting-started/configuration.md) page:
 project `example-project`, read dataset `example_read`, custom dataset `example_custom`.
 
 ## Prepare the content repository
@@ -343,7 +343,7 @@ organisation.
 
 ## From Python
 
-The same functions are available from the library; see the [views API](api/views.md):
+The same functions are available from the library; see the [views API](../api/views.md):
 
 ```python
 from pynteracta_dtm import content, views
@@ -391,7 +391,7 @@ write of `views deploy` leaves an event with the dataset, the view, the action a
 
 ## Exit codes
 
-On top of the [configuration exit codes](configuration.md#exit-codes):
+On top of the [configuration exit codes](../getting-started/configuration.md#exit-codes):
 
 | Code | Meaning |
 | --- | --- |

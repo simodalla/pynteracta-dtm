@@ -311,8 +311,10 @@ SPEC_FILES = [
     *sorted((ROOT / "tests" / "unit").glob("test_exports_*.py")),
     ROOT / "tests" / "unit" / "exports_helpers.py",
     ROOT / "tests" / "integration" / "test_exports_live.py",
-    ROOT / "docs" / "exports.md",
+    ROOT / "docs" / "usage" / "exports.md",
     ROOT / "docs" / "api" / "exports.md",
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("exports.it.md")),
     ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
     ROOT / "src" / "pynteracta_dtm" / "resources" / "content_agents.md",
 ]

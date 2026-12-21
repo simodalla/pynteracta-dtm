@@ -31,6 +31,20 @@ exclude_docs: |
 
 plugins:
   - search
+  # Vecchi indirizzi delle guide spostate in sezioni (spec 11): valgono per le due lingue. Chi
+  # sposta una pagina aggiunge qui una riga e il nuovo indirizzo in
+  # `tests/fixtures/docs_site/published_urls.txt`, da cui non si toglie nulla.
+  - redirects:
+      redirect_maps:
+        installation.md: getting-started/installation.md
+        configuration.md: getting-started/configuration.md
+        authentication.md: getting-started/authentication.md
+        catalog.md: usage/catalog.md
+        reading.md: usage/reading.md
+        tasks.md: usage/tasks.md
+        views.md: usage/views.md
+        tables.md: usage/tables.md
+        exports.md: usage/exports.md
   # Le pagine API esistono in entrambe le lingue: un riferimento punta alla copia della
   # lingua della pagina che lo contiene (il sito italiano è una build a parte).
   - autorefs:
@@ -65,9 +79,11 @@ extra:
       # hanno il nome corto della pagina, uguale nelle due lingue.
       nav:
         Home: Home
+        Getting started: Per iniziare
         Installation: Installazione
         Configuration: Configurazione
         Authentication: Autenticazione
+        Usage: Uso
         Catalog: Catalogo
         Reading: Lettura
         Tasks: Task
@@ -87,15 +103,17 @@ extra:
 
 nav:
   - Home: index.md
-  - Installation: installation.md
-  - Configuration: configuration.md
-  - Authentication: authentication.md
-  - Catalog: catalog.md
-  - Reading: reading.md
-  - Tasks: tasks.md
-  - Views: views.md
-  - Tables: tables.md
-  - Exports: exports.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Configuration: getting-started/configuration.md
+      - Authentication: getting-started/authentication.md
+  - Usage:
+      - Catalog: usage/catalog.md
+      - Reading: usage/reading.md
+      - Tasks: usage/tasks.md
+      - Views: usage/views.md
+      - Tables: usage/tables.md
+      - Exports: usage/exports.md
   - API reference:
       - config: api/config.md
       - auth: api/auth.md

@@ -8,11 +8,13 @@ repository usano la build condivisa di ``built_site``.
 
 from __future__ import annotations
 
+import json
 import re
 import textwrap
 import threading
 import tomllib
 import urllib.request
+from html.parser import HTMLParser
 from http import HTTPStatus
 from pathlib import Path
 from types import ModuleType
@@ -804,3 +806,227 @@ def test_serve_builds_and_serves_both_languages(docs_site: ModuleType, tmp_path:
         worker.join(timeout=30)
     assert not worker.is_alive()
     assert results == [0]
+
+
+# --- Sezioni, redirect e indirizzi pubblicati -------------------------------------------------
+
+_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "docs_site"
+# Guide spostate in sezioni dalla spec 11: ogni vecchio indirizzo porta al nuovo, nelle due lingue.
+_MOVED_PAGES = {
+    "installation/": "getting-started/installation/",
+    "configuration/": "getting-started/configuration/",
+    "authentication/": "getting-started/authentication/",
+    "catalog/": "usage/catalog/",
+    "reading/": "usage/reading/",
+    "tasks/": "usage/tasks/",
+    "views/": "usage/views/",
+    "tables/": "usage/tables/",
+    "exports/": "usage/exports/",
+}
+_REDIRECTS = {
+    prefix + old: prefix + new for prefix in ("", "it/") for old, new in _MOVED_PAGES.items()
+}
+
+
+class _NavTitles(HTMLParser):
+    """Titoli del menu principale di una pagina, senza l'indice della pagina corrente."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stack: list[tuple[str, list[str]]] = []
+        self.titles: list[str] = []
+        self.current: list[str] | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        classes = (dict(attrs).get("class") or "").split()
+        self.stack.append((tag, classes))
+        if tag == "span" and "md-ellipsis" in classes:
+            self.current = []
+
+    def handle_endtag(self, tag: str) -> None:
+        while self.stack:
+            name, _ = self.stack.pop()
+            if name == tag:
+                break
+        if tag == "span" and self.current is not None:
+            navs = [classes for name, classes in self.stack if name == "nav"]
+            primary = any("md-nav--primary" in classes for classes in navs)
+            secondary = any("md-nav--secondary" in classes for classes in navs)
+            if primary and not secondary:
+                self.titles.append(" ".join("".join(self.current).split()))
+            self.current = None
+
+    def handle_data(self, data: str) -> None:
+        if self.current is not None:
+            self.current.append(data)
+
+
+def nav_titles_of(page: Path) -> list[str]:
+    """Titoli del menu, con le voci ripetute di fila contate una volta (la pagina attiva)."""
+    parser = _NavTitles()
+    parser.feed(page.read_text(encoding="utf-8"))
+    titles: list[str] = []
+    for title in parser.titles:
+        if not titles or titles[-1] != title:
+            titles.append(title)
+    return titles
+
+
+def open_sections(page: Path) -> list[str]:
+    """Titoli delle sezioni del menu aperte quando la pagina si carica."""
+    html = page.read_text(encoding="utf-8")
+    toggles = re.findall(
+        r'<input class="(md-nav__toggle[^"]*)"[^>]*id="(__nav_[\d_]+)"([^>]*)>', html
+    )
+    assert toggles, page
+    titles = []
+    for classes, toggle, state in toggles:
+        if "checked" in state or "indeterminate" in classes:
+            title = re.search(
+                rf'<label class="md-nav__title" for="{toggle}">.*?</span>([^<]+)</label>',
+                html,
+                flags=re.DOTALL,
+            )
+            assert title is not None, (page, toggle)
+            titles.append(title[1].strip())
+    return titles
+
+
+def html_pages(site: Path) -> list[str]:
+    return sorted(path.relative_to(site).as_posix() for path in site.rglob("*.html"))
+
+
+def redirect_target(site: Path, page: str) -> str:
+    """Pagina, relativa a `site/`, a cui porta il redirect all'indirizzo `page`."""
+    html = (site / page / "index.html").read_text(encoding="utf-8")
+    links = re.findall(r'<meta http-equiv="refresh" content="0; url=([^"]+)">', html)
+    assert len(links) == 1, (page, links)
+    return (site / page / links[0]).resolve().relative_to(site.resolve()).as_posix() + "/"
+
+
+def published_urls() -> list[str]:
+    """Pagine pubblicate, relative a `site/`: l'elenco cresce e non perde mai righe."""
+    lines = (_FIXTURES / "published_urls.txt").read_text(encoding="utf-8").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def missing_urls(site: Path, urls: list[str]) -> list[str]:
+    """Indirizzi pubblicati che il sito costruito non ha più, né come pagina né come redirect."""
+    return [url for url in urls if not (site / url).is_file()]
+
+
+@pytest.mark.criterio("11-C01")
+def test_site_has_exactly_the_published_pages(built_site) -> None:
+    site = built_site.site
+    pages = html_pages(site)
+
+    assert pages == published_urls()
+    redirects = [page for page in pages if is_redirect(site / page)]
+    assert redirects == sorted(f"{old}index.html" for old in _REDIRECTS)
+
+
+@pytest.mark.criterio("11-C01")
+def test_english_site_has_no_italian_source_pages(built_site) -> None:
+    site = built_site.site
+    assert not [path for path in site.rglob("*") if ".it/" in path.as_posix() + "/"]
+    for prefix in ("", "it/"):
+        sitemap = (site / prefix / "sitemap.xml").read_text(encoding="utf-8")
+        locations = re.findall(r"<loc>([^<]+)</loc>", sitemap)
+        assert locations
+        assert not [url for url in locations if ".it/" in url]
+        search = json.loads((site / prefix / "search.json").read_text(encoding="utf-8"))
+        items = [item["location"] for item in search["items"]]
+        assert items
+        assert not [location for location in items if ".it/" in location]
+
+
+@pytest.mark.criterio("11-C18")
+def test_published_urls_still_exist(built_site) -> None:
+    assert missing_urls(built_site.site, published_urls()) == []
+
+
+@pytest.mark.criterio("11-C18")
+def test_missing_published_url_is_named(tmp_path: Path) -> None:
+    (tmp_path / "views").mkdir()
+    (tmp_path / "views" / "index.html").write_text("<html></html>", encoding="utf-8")
+
+    missing = missing_urls(tmp_path, ["views/index.html", "it/views/index.html"])
+
+    assert missing == ["it/views/index.html"]
+
+
+@pytest.mark.criterio("11-C19")
+@pytest.mark.parametrize(("old", "new"), _REDIRECTS.items())
+def test_redirect_reaches_the_moved_page(built_site, old: str, new: str) -> None:
+    site = built_site.site
+    assert redirect_target(site, old) == new
+    assert not is_redirect(site / new / "index.html")
+    # con JavaScript il redirect porta con sé l'ancora richiesta
+    html = (site / old / "index.html").read_text(encoding="utf-8")
+    script = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+    assert len(script) == 1
+    assert "window.location.hash" in script[0]
+    links = re.findall(r'"((?:\.\./)+[^"]*)"', script[0])
+    assert links
+    for link in links:
+        target = (site / old / link).resolve().relative_to(site.resolve()).as_posix() + "/"
+        assert target == new
+
+
+@pytest.mark.criterio("11-C21")
+@pytest.mark.parametrize("prefix", ["", "it/"])
+def test_sitemap_and_search_have_only_the_new_addresses(built_site, prefix: str) -> None:
+    root = built_site.site / prefix
+    sitemap = re.findall(r"<loc>([^<]+)</loc>", (root / "sitemap.xml").read_text(encoding="utf-8"))
+    search = json.loads((root / "search.json").read_text(encoding="utf-8"))
+    locations = {item["location"].split("#")[0] for item in search["items"]}
+    for old, new in _MOVED_PAGES.items():
+        assert _SITE_URL + prefix + new in sitemap
+        assert _SITE_URL + prefix + old not in sitemap
+        assert new in locations
+        assert old not in locations
+
+
+@pytest.mark.criterio("11-C22")
+@pytest.mark.parametrize(
+    ("page", "fixture"), [("index.html", "nav_en.txt"), ("it/index.html", "nav_it.txt")]
+)
+def test_menu_has_the_sections_in_order(built_site, page: str, fixture: str) -> None:
+    expected = (_FIXTURES / fixture).read_text(encoding="utf-8").splitlines()
+
+    assert nav_titles_of(built_site.site / page) == expected
+
+
+@pytest.mark.criterio("11-C23")
+@pytest.mark.parametrize(
+    ("page", "section", "italian_section"),
+    [
+        ("getting-started/installation/", "Getting started", "Per iniziare"),
+        ("usage/views/", "Usage", "Uso"),
+        ("api/config/", "API reference", "Riferimento API"),
+        ("", None, None),
+    ],
+)
+def test_only_the_current_section_is_open(
+    built_site, page: str, section: str | None, italian_section: str | None
+) -> None:
+    site = built_site.site
+
+    assert open_sections(site / page / "index.html") == ([section] if section else [])
+    italian = [italian_section] if italian_section else []
+    assert open_sections(site / "it" / page / "index.html") == italian
+
+
+@pytest.mark.criterio("11-C05")
+@pytest.mark.parametrize(
+    ("page", "other_lang", "twin"),
+    [
+        ("getting-started/configuration/", "it", "it/getting-started/configuration/"),
+        ("it/usage/views/", "en", "usage/views/"),
+    ],
+)
+def test_moved_pages_point_to_their_twin(built_site, page: str, other_lang: str, twin: str) -> None:
+    site = built_site.site
+    assert selector_target(site, page, other_lang) == twin
+    assert not is_redirect(site / twin / "index.html")
+    assert head_alternate(site, page, other_lang) == _SITE_URL + twin

@@ -1,7 +1,7 @@
 # Tasks API
 
 The typed reading of the tasks, as used by the `tasks` commands; see the
-[tasks guide](../tasks.md). The docstrings are written in Italian, like the rest of the source
+[tasks guide](../usage/tasks.md). The docstrings are written in Italian, like the rest of the source
 code.
 
 The functions raise `ConfigurationError`, `AuthenticationError`, `BigQueryError` and

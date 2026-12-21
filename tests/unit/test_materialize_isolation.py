@@ -349,7 +349,9 @@ SPEC_FILES = [
     *sorted((ROOT / "tests" / "unit").glob("test_tables_*.py")),
     ROOT / "tests" / "unit" / "tables_helpers.py",
     ROOT / "tests" / "integration" / "test_materialize_live.py",
-    ROOT / "docs" / "tables.md",
+    ROOT / "docs" / "usage" / "tables.md",
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("tables.it.md")),
     ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
 ]
 
