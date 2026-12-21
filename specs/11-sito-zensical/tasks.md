@@ -138,7 +138,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   3. `README.it.md`: traduzione, link al sito sotto `/it/`, rimando a `README.md`.
   4. Commit `docs: README in italiano e link alle guide nelle sezioni (11-T07)`.
 
-### [ ] T08 – Traduzione: home e "Per iniziare"
+### [x] T08 – Traduzione: home e "Per iniziare"
 
 - Criteri: 11-C02, 11-C03 e 11-C08–C10 sulle pagine tradotte
 - Dipende da: T06

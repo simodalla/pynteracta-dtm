@@ -544,6 +544,10 @@ def test_italian_pages_are_italian(built_site) -> None:
         assert f'<meta name="description" content="{description}">' in html, page
 
 
+# Parole che il confronto del testo salta: articoli e preposizioni.
+_SHORT_WORD = 3
+
+
 @pytest.mark.criterio("11-C02")
 def test_italian_pages_have_the_text_of_their_translation(built_site) -> None:
     site = built_site.site
@@ -551,10 +555,16 @@ def test_italian_pages_have_the_text_of_their_translation(built_site) -> None:
         relative = italian.relative_to(REPO_ROOT / "docs").as_posix().removesuffix(".it.md")
         page = "" if relative == "index" else relative.removesuffix("/index") + "/"
         html = (site / "it" / page / "index.html").read_text(encoding="utf-8")
-        # la prima riga di testo dopo il titolo, così come la scrive la pagina italiana
-        lines = [line for line in italian.read_text(encoding="utf-8").splitlines()[1:] if line]
-        first_words = " ".join(lines[0].split()[:3])
-        assert first_words in " ".join(html.split()), (italian, first_words)
+        text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
+        # le prime parole della prima riga di testo dopo il titolo, senza il Markdown
+        lines = [
+            line
+            for line in italian.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith(("#", "`", "!", "|", ":::", " "))
+        ]
+        words = [word for word in re.findall(r"[^\W\d_]+", lines[0]) if len(word) > _SHORT_WORD][:4]
+        assert words, italian
+        assert [word for word in words if word not in text] == [], (italian, words)
 
 
 @pytest.mark.criterio("11-C03")
