@@ -31,7 +31,7 @@ Nota sui controlli:
   2. Scrivere il test dei parametri e vederlo fallire.
   3. Aggiungere `parameters` (vuoto di norma) a `_Target.config`, `_dry_run`, `_start` e `_run`.
 
-### [ ] T02 – Fuso delle colonne `TIMESTAMP` nel Parquet
+### [x] T02 – Fuso delle colonne `TIMESTAMP` nel Parquet
 
 - Criteri: 10-C09 (export, parte Parquet)
 - Dipende da: nessuno
