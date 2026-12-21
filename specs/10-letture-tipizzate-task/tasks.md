@@ -273,7 +273,7 @@ Nota sui controlli:
   Se un esito contraddice la spec o il piano, fermarsi prima di T15 e correggerli in un task aggiunto.
 - Esito: <compilato a mano>
 
-### [ ] T15 – Chiusura: PRD e documenti
+### [x] T15 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T10, T11, T12, T13; se T14 è stato fatto, dal suo esito

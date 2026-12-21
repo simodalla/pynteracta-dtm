@@ -57,7 +57,8 @@ Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintain
 02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
 spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, RF-015…RF-018, RF-023d e
 RF-024, confermati con la spec 06, RF-019, RF-020 e RF-023e, confermati con la spec 07, RF-021,
-confermato con la spec 08, e RF-022, confermato con la spec 09. Uno per funzione; il dettaglio
+confermato con la spec 08, RF-022, confermato con la spec 09, e RF-012, confermato con la spec 10.
+Uno per funzione; il dettaglio
 arriva con le spec che li toccano.
 
 ### Configurazione e autenticazione
@@ -163,7 +164,17 @@ arriva con le spec che li toccano.
   con 2 (spec 05).
 - RF-012. Letture tipizzate sulle viste globali del datamart, con modelli espliciti. La prima è
   la vista globale dei task; le altre (post, storico degli stati di workflow, e così via) arrivano
-  con le spec che le introducono.
+  con le spec che le introducono. Con la spec 10: `tasks list` elenca i task di tutte le community
+  in ordine di id, con filtri su stato, community, utente o gruppo assegnatario, post, scadenza e
+  ultima modifica (valori come parametri della query, mai nel testo SQL), esclusi i cancellati
+  salvo richiesta; `tasks get` ne mostra uno per id, anche cancellato, e un id inesistente esce
+  con 1. Si leggono `FACT_TASK` e, per la community del post, `DATAMART_STATI_ACTUAL_CORE`; i
+  campi hanno nomi inglesi e tipi espliciti, `due_at` viene da `DATA_ASSEGNAZIONE` e `state` dalla
+  data di evasione. Nomi ed email degli assegnatari (`DIM_UTENTE`, `DIM_GROUP`) si leggono solo
+  con `--names`. Le date della vista sono in UTC: da Python istanti con fuso UTC, a video nel fuso
+  della macchina o di `--timezone`, nei file in UTC salvo `--timezone`. Prima della query lo
+  strumento controlla dai metadati colonne e tipi delle viste usate. Da Python `list_tasks`,
+  `iter_tasks`, `get_task` ed `export_tasks`; i modelli di `pynteracta` non si riusano.
 - RF-013. Output ed esportazione: in tabella o JSON a video; su file in `csv`, `json`, `yaml` e
   `parquet`, con il formato dedotto dall'estensione e un'opzione per forzarlo, come in
   `pynteracta`. I valori annidati restano strutturati in JSON, YAML e Parquet e diventano una
@@ -288,7 +299,8 @@ arriva con le spec che li toccano.
   Il 7 vale anche per `views deploy` (spec 07), per `tables check` e `tables materialize` (spec
   08), per `export check` ed `export run` (spec 09). Dopo l'esecuzione `export run` esce con il
   codice della prima esportazione fallita in ordine di nome (5, 6, 1 o 2), o con 4 se la sessione
-  non vale più.
+  non vale più. Il 7 vale anche per `tasks list` e `tasks get` quando una vista globale non ha le
+  colonne o i tipi attesi, o una riga non è valida (spec 10).
 - RF-023e. Codici di uscita di `views deploy`: 9 pubblicazione rifiutata per proteggere ciò che è
   pubblicato; 10 scrittura dall'esito incerto. I codici successivi di RF-023 non riusano 0–10
   (spec 07). Valgono anche per `tables materialize`: 9 tabella rifiutata per proteggere ciò che
@@ -310,7 +322,8 @@ arriva con le spec che li toccano.
   (spec 07). La guida descrive anche le tabelle materializzate, con la stessa regola per il piano
   di `tables materialize` e `--yes` (spec 08). Descrive le esportazioni dichiarate: l'agente può
   sempre lanciare `export check` ed `export run --dry-run`, lancia `export run` solo su richiesta
-  e non legge i file esportati di sua iniziativa (spec 09).
+  e non legge i file esportati di sua iniziativa (spec 09). Descrive `tasks list` e `tasks get`:
+  l'agente usa `--names` solo quando la persona chiede nomi o email (spec 10).
 
 ### Ordine di realizzazione previsto
 
@@ -363,7 +376,9 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
 - RNF-008. Anteprima limitata: tetto alle righe e colonne escludibili, perché quando lo strumento
   è usato da un agente le righe mostrate arrivano al modello. Il tetto (`max_rows`) vale anche
   per le righe di `query` a video; le colonne escludibili (`hidden_columns`) valgono per
-  l'anteprima e il suo export, non per le query libere. Variabili d'ambiente e opzioni
+  l'anteprima e il suo export, non per le query libere. Per le letture tipizzate (spec 10)
+  `max_rows` vale per le righe a video e `hidden_columns` sui nomi dei campi e delle colonne
+  d'origine, a video e nell'export: un campo nascosto non si legge. Variabili d'ambiente e opzioni
   aggiungono colonne nascoste o abbassano il tetto, mai il contrario: i limiti si allentano solo
   nel file del profilo (ADR 0001).
 - RNF-009. Test senza rete: i test eseguiti normalmente e dai controlli bloccanti non chiamano
@@ -417,7 +432,9 @@ Da confermare.
   Quali dati copiare e per quanto tenerli lo decide l'ente che le dichiara, con `retention_days`.
   Confermato con la spec 08: lo strumento non mostra righe nel piano, nel resoconto o nei log.
 - **Dati che arrivano a un modello**: quando lo strumento è usato da un agente, le righe di
-  anteprime e query entrano nella conversazione con il modello. I limiti di RNF-008 riducono
+  anteprime, query e letture tipizzate entrano nella conversazione con il modello. Nomi ed email
+  degli assegnatari dei task si leggono solo su richiesta, con `--names`, e la guida dice
+  all'agente di chiederli solo quando la persona li vuole (spec 10). I limiti di RNF-008 riducono
   l'esposizione; la scelta delle colonne da escludere spetta all'ente. Le righe dei file
   esportati arriverebbero al modello solo se l'agente li aprisse: la guida gli dice di non farlo
   di sua iniziativa (RF-024), ed è una regola di comportamento, non una barriera.
@@ -448,12 +465,15 @@ Da confermare.
 
 Da chiudere prima o durante le prime spec.
 
-- Aggiornamento del datamart: orario del caricamento, momento fino a cui arrivano i dati e fuso
-  delle colonne di data. Sono da chiedere a chi fornisce il datamart, e decidono a che ora ha
-  senso pianificare i comandi.
+- Aggiornamento del datamart: orario del caricamento e momento fino a cui arrivano i dati. Sono da
+  chiedere a chi fornisce il datamart, e decidono a che ora ha senso pianificare i comandi. Il
+  fuso è chiuso per le viste dei task: le colonne `DATETIME` sono in UTC, verificato con l'API
+  (spec 10); per le altre viste si verifica con le spec che le introducono.
 - Stabilità dei nomi delle colonne dei campi: oggi derivano dalle etichette e possono cambiare.
   RF-008 e RF-017 ne tengono conto; un'eventuale forma stabile fornita dal datamart
-  semplificherebbe entrambi.
+  semplificherebbe entrambi. Per le viste globali delle letture tipizzate lo strumento controlla
+  colonne e tipi prima di ogni lettura, e un cambiamento esce con 7 invece di dare dati sbagliati
+  (spec 10).
 - Nomi e struttura dei due dataset presso altri enti: lo strumento li tratta come configurazione,
   ma la struttura osservata viene da un solo datamart.
 - Fonti della mappa dei campi nel datamart: il dataset di lettura osservato ha tabelle di
@@ -528,3 +548,10 @@ Da chiudere prima o durante le prime spec.
   all'ente). Nessun requisito nuovo. La prova sul datamart reale resta facoltativa.
 - 2026-12-21: ADR 0002. I nomi delle viste globali della piattaforma e delle loro colonne si
   possono citare in codice, test e documenti; precisato RNF-003.
+- 2026-12-21: spec 10 (letture tipizzate dei task). Confermato RF-012 e precisato con `tasks list`
+  e `tasks get`, le viste lette, i campi del task, i filtri, i nomi su richiesta, il fuso e il
+  controllo dello schema; precisati RF-023d (7 anche per i task), RNF-008 (`hidden_columns` e
+  `max_rows` sulle letture tipizzate), RF-024 (la guida descrive i task e la regola su `--names`)
+  e §6 (nomi ed email degli assegnatari solo su richiesta). Chiuso il fuso delle viste dei task
+  (UTC) e precisata la stabilità dei nomi con il controllo dello schema. Nessun requisito nuovo.
+  La prova sul datamart reale resta facoltativa.
