@@ -43,7 +43,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `timezone` a `write_pages` e passarlo allo scrittore Parquet, che lo usa in `_arrow_scalar` per `TIMESTAMP`.
 
-### [ ] T03 – Eccezioni nuove e controllo degli schemi
+### [x] T03 – Eccezioni nuove e controllo degli schemi
 
 - Criteri: 10-C06 (schema), 10-C12 (eccezioni)
 - Dipende da: nessuno

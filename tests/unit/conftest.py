@@ -252,6 +252,20 @@ def reading_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQ
 
 
 @pytest.fixture
+def tasks_bigquery(
+    reading_bigquery: bigquery_fakes.FakeBigQueryClient,
+) -> bigquery_fakes.FakeBigQueryClient:
+    """Il client delle letture (spec 05) con le quattro viste dei task nel dataset di lettura.
+
+    Gli schemi sono quelli attesi; il risultato della query si programma nel test (spec 10).
+    """
+    import tasks_helpers  # noqa: PLC0415
+
+    tasks_helpers.add_views(reading_bigquery)
+    return reading_bigquery
+
+
+@pytest.fixture
 def views_bigquery(monkeypatch: pytest.MonkeyPatch) -> bigquery_fakes.FakeBigQueryClient:
     """Il client BigQuery finto delle viste (spec 06): metadati e prove a secco, nient'altro.
 

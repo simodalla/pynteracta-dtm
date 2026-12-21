@@ -8,6 +8,7 @@ clausola ogni errore che viene da ``pynteracta-dtm``.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -29,10 +30,13 @@ __all__ = [
     "ExportFormatError",
     "ExportPlanError",
     "ExportStoppedError",
+    "HiddenFieldsError",
     "MaterializePlanError",
     "MaterializeStoppedError",
     "PreviewError",
     "QueryRejectedError",
+    "TaskFilterError",
+    "TaskNotFoundError",
     "UncertainMaterializeError",
     "UncertainWriteError",
     "UnknownExportError",
@@ -40,6 +44,7 @@ __all__ = [
     "UnknownViewError",
     "ViewFileError",
     "ViewNameError",
+    "ViewSchemaError",
 ]
 
 
@@ -322,3 +327,85 @@ class ExportStoppedError(DtmError):
     def __init__(self, message: str, report: ExportReport) -> None:
         super().__init__(message)
         self.report = report
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnProblem:
+    """Una colonna di una vista globale che non è come la lettura tipizzata la attende.
+
+    Non è un'eccezione: la riporta :class:`ViewSchemaError`. Il modulo :mod:`pynteracta_dtm.tasks`
+    la espone tra i suoi nomi pubblici.
+
+    Attributes:
+        view: il nome della vista.
+        column: il nome della colonna.
+        expected: il tipo atteso (``INTEGER``, ``STRING``, ``DATETIME``…).
+        found: il tipo trovato, o ``None`` se la colonna manca.
+    """
+
+    view: str
+    column: str
+    expected: str
+    found: str | None
+
+    def __str__(self) -> str:
+        if self.found is None:
+            return f"column '{self.column}' missing (expected {self.expected})"
+        return f"column '{self.column}' is {self.found} (expected {self.expected})"
+
+
+class ViewSchemaError(DtmError):
+    """Una vista globale letta con un modello tipizzato non ha lo schema atteso.
+
+    Lo dice il controllo degli schemi, prima di ogni query, o la conversione delle righe (una
+    colonna obbligatoria vuota, un valore del tipo sbagliato, un task ripetuto). Il messaggio nomina
+    viste e colonne, mai i valori. La CLI la traduce nel codice di uscita 7.
+
+    Attributes:
+        problems: le colonne in difetto trovate dal controllo degli schemi; vuoto per un problema
+            delle righe.
+    """
+
+    def __init__(self, message: str, problems: Iterable[ColumnProblem] = ()) -> None:
+        super().__init__(message)
+        self.problems = tuple(problems)
+
+    @classmethod
+    def from_problems(cls, problems: Iterable[ColumnProblem]) -> ViewSchemaError:
+        """L'errore per le colonne in difetto, raggruppate per vista nell'ordine dato."""
+        found = tuple(problems)
+        views: dict[str, list[str]] = {}
+        for problem in found:
+            views.setdefault(problem.view, []).append(str(problem))
+        parts = [
+            f"the view '{view}' does not have the expected schema: {'; '.join(items)}"
+            for view, items in views.items()
+        ]
+        return cls(". ".join(parts), found)
+
+
+class TaskNotFoundError(DtmError, LookupError):
+    """Nessun task ha l'id chiesto. La CLI la traduce nel codice di uscita 1.
+
+    Attributes:
+        task_id: l'id cercato.
+    """
+
+    def __init__(self, task_id: int) -> None:
+        super().__init__(f"task {task_id} not found")
+        self.task_id = task_id
+
+
+class TaskFilterError(DtmError, ValueError):
+    """Un filtro dei task non è valido: date senza fuso, intervallo rovesciato, id non intero.
+
+    Il messaggio nomina il filtro, mai il valore. Riconosciuto prima di ogni richiesta di rete: la
+    CLI la traduce nel codice di uscita 2.
+    """
+
+
+class HiddenFieldsError(DtmError, ValueError):
+    """Tutti i campi di una lettura tipizzata sono nascosti da ``hidden_columns``.
+
+    Nessuna riga viene letta. La CLI la traduce nel codice di uscita 2.
+    """
