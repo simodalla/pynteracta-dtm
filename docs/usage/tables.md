@@ -10,8 +10,8 @@ commands work on them:
 - `tables check` checks the declarations, with a dry run that costs nothing;
 - `tables materialize` writes the tables, after you have seen what it is going to do and confirmed.
 
-The commands need a Google session for the profile; see [authentication](authentication.md). The
-examples below use the fake profile values of the [configuration](configuration.md) page: project
+The commands need a Google session for the profile; see [authentication](../getting-started/authentication.md). The
+examples below use the fake profile values of the [configuration](../getting-started/configuration.md) page: project
 `example-project`, read dataset `example_read`, custom dataset `example_custom`.
 
 ## Declare a table
@@ -212,14 +212,14 @@ WantedBy=timers.target
 To write a table to a file after it is materialized, declare an [export](exports.md) and add
 `export run` to the same unit, after `tables materialize`.
 
-On a server the session of the profile lives in a file; see [authentication](authentication.md).
+On a server the session of the profile lives in a file; see [authentication](../getting-started/authentication.md).
 Standard output holds a single JSON object with `tables`, `warnings` and, after the writes,
 `stopped` (why the run stopped, or `null`). With `--dry-run`, or when nothing can be written, the
 object is the plan, and every `outcome` is `null`.
 
 ## From Python
 
-The same functions are available from the library; see the [tables API](api/tables.md):
+The same functions are available from the library; see the [tables API](../api/tables.md):
 
 ```python
 from pynteracta_dtm import materialize, tables
@@ -253,7 +253,7 @@ with the dataset, the table, the action, the day, the outcome, the job id, the r
 
 ## Exit codes
 
-On top of the [configuration exit codes](configuration.md#exit-codes):
+On top of the [configuration exit codes](../getting-started/configuration.md#exit-codes):
 
 | Code | Meaning |
 | --- | --- |

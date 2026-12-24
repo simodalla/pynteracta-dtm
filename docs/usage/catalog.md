@@ -1,13 +1,13 @@
 # Catalog
 
 The `catalog` commands show what the datamart contains: the tables and views of the datasets of
-a [profile](configuration.md), the columns of each of them and, for the per-community views,
+a [profile](../getting-started/configuration.md), the columns of each of them and, for the per-community views,
 which Interacta field each column belongs to.
 
 They only read metadata through the BigQuery API: no query runs, no job is created and nothing is
-billed. They need a Google session for the profile; see [authentication](authentication.md).
+billed. They need a Google session for the profile; see [authentication](../getting-started/authentication.md).
 
-The examples below use the fake profile values of the [configuration](configuration.md) page:
+The examples below use the fake profile values of the [configuration](../getting-started/configuration.md) page:
 project `example-project`, read dataset `example_read`, custom dataset `example_custom`.
 
 ## The two datasets
@@ -125,7 +125,7 @@ With `--output json` standard output stays a valid JSON document, with `labels` 
 
 ## From Python
 
-The same functions are available from the library; see the [catalog API](api/catalog.md):
+The same functions are available from the library; see the [catalog API](../api/catalog.md):
 
 ```python
 from pynteracta_dtm import catalog
@@ -144,7 +144,7 @@ The functions never print or read from the terminal; errors derive from `DtmErro
 
 ## Exit codes
 
-On top of the [configuration exit codes](configuration.md#exit-codes):
+On top of the [configuration exit codes](../getting-started/configuration.md#exit-codes):
 
 | Code | Meaning |
 | --- | --- |

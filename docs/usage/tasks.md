@@ -5,8 +5,8 @@ each task has the same fields, with clear names and types, whatever the columns 
 are called. They read the global views that the Interacta platform provides to every customer, in
 the read dataset of the profile, and never write anything.
 
-They need a Google session for the profile; see [authentication](authentication.md). The examples
-use the fake profile values of the [configuration](configuration.md) page.
+They need a Google session for the profile; see [authentication](../getting-started/authentication.md). The examples
+use the fake profile values of the [configuration](../getting-started/configuration.md) page.
 
 ## List the tasks
 
@@ -169,7 +169,7 @@ tasks.export_tasks(profile, Path("example_tasks.parquet"))
 `limit`, the hidden fields, the job id and the bytes. Without `limit` it returns every task:
 `max_rows` applies only on screen. Dates are timezone-aware, in UTC. The functions never print or
 read from the terminal. A wrong view schema raises `ViewSchemaError`, a missing task
-`TaskNotFoundError`, an invalid filter `TaskFilterError`; see the [tasks API](api/tasks.md).
+`TaskNotFoundError`, an invalid filter `TaskFilterError`; see the [tasks API](../api/tasks.md).
 
 ## Logs
 
@@ -178,7 +178,7 @@ never contain the SQL text, the filter values or the rows.
 
 ## Exit codes
 
-On top of the [configuration exit codes](configuration.md#exit-codes):
+On top of the [configuration exit codes](../getting-started/configuration.md#exit-codes):
 
 | Code | Meaning |
 | --- | --- |

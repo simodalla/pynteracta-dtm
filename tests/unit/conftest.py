@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture dei test unitari: portachiavi e Google (spec 03), BigQuery e Interacta (spec 04).
+"""Fixture dei test unitari: portachiavi e Google (spec 03), BigQuery e Interacta (spec 04), sito
+della documentazione (spec 11).
 
 Ogni test parte con un portachiavi che non si può usare: ``keyring`` ha come backend quello
 ``fail``, che ``pynteracta`` rifiuta. Così un test che dimentica di simulare il portachiavi non
@@ -9,13 +10,18 @@ legge né scrive mai quello vero di chi lancia i test. I test che servono un por
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
+import io
 import os
+import shutil
 import sys
 import webbrowser
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import bigquery_fakes
@@ -522,3 +528,57 @@ def labels_config(catalog_config: Path) -> Path:
     )
     catalog_config.write_text(text, encoding="utf-8")
     return catalog_config
+
+
+# --- Sito della documentazione (spec 11) ----------------------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DOCS_SITE_SCRIPT = REPO_ROOT / "scripts" / "docs_site.py"
+
+
+def load_docs_site_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Carica ``scripts/docs_site.py`` per nome di file: ``scripts/`` non è un pacchetto."""
+    spec = importlib.util.spec_from_file_location("docs_site_under_test", DOCS_SITE_SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # registrato solo per la durata del test: ``dataclass`` cerca il modulo in ``sys.modules``
+    monkeypatch.setitem(sys.modules, spec.name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def docs_site(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Lo script del sito della documentazione, caricato per il test."""
+    return load_docs_site_script(monkeypatch)
+
+
+@dataclass
+class BuiltSite:
+    """Copia del sito del repository costruita da ``docs_site.py build``."""
+
+    root: Path
+    exit_code: int
+    output: str
+
+    @property
+    def site(self) -> Path:
+        return self.root / "site"
+
+
+@pytest.fixture(scope="session")
+def built_site(tmp_path_factory: pytest.TempPathFactory) -> Iterator[BuiltSite]:
+    """Il sito del repository, costruito una volta per sessione con il comando unico."""
+    root = tmp_path_factory.mktemp("repo_site")
+    for name in ("docs", "overrides", "src"):
+        shutil.copytree(REPO_ROOT / name, root / name)
+    for name in ("mkdocs.yml", "README.md", "README.it.md"):
+        if (REPO_ROOT / name).exists():
+            shutil.copy(REPO_ROOT / name, root / name)
+    with pytest.MonkeyPatch.context() as patch:
+        module = load_docs_site_script(patch)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            exit_code = module.main(["build", "--root", str(root)])
+        yield BuiltSite(root=root, exit_code=exit_code, output=stderr.getvalue())

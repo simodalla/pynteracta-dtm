@@ -108,7 +108,9 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC_FILES = [
     *sorted((ROOT / "tests").rglob("test_views_*.py")),
     *sorted((ROOT / "tests" / "unit").glob("test_content_*.py")),
-    *(path for path in (ROOT / "docs" / "views.md", ROOT / "docs" / "api" / "views.md")),
+    *(path for path in (ROOT / "docs" / "usage" / "views.md", ROOT / "docs" / "api" / "views.md")),
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("views.it.md")),
 ]
 PROJECT = re.compile(r"`([a-z][a-z0-9-]{4,28}[a-z0-9])`?\.`?\w")
 DOMAIN = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")

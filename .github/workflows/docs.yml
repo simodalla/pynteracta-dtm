@@ -28,7 +28,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - run: uv run mkdocs build --strict
+      # Sito in due lingue con Zensical: confronto delle lingue e due build --strict (spec 11).
+      - run: uv run python scripts/docs_site.py build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

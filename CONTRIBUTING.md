@@ -22,8 +22,9 @@ the `commit-msg` hooks.
   `perf:`, `refactor:`, `docs:`, `test:`, `build:`, `ci:`, `chore:`. The `commit-msg` hook rejects
   a message that does not.
 - The description after the prefix is written in Italian, like comments, docstrings and the
-  project's internal documents. The command-line interface, `README.md` and the documentation
-  site under `docs/` are in English.
+  project's internal documents. The command-line interface is in English. `README.md` and the
+  pages under `docs/` are written in English and translated into Italian; see
+  [Documentation](#documentation).
 - Names of classes, functions and variables are in English.
 
 ## Checks
@@ -48,7 +49,7 @@ uv run pytest -m "not integration" --cov --cov-report=term-missing
 Two more checks cover the documentation site and the hooks on every file:
 
 ```bash
-uv run mkdocs build --strict
+uv run python scripts/docs_site.py build
 uv run pre-commit run --all-files
 ```
 
@@ -181,12 +182,63 @@ older builds from `dist/` first.
 
 ## Documentation
 
-The site is built with MkDocs from `docs/`, in English, and is published to GitHub Pages on every
-push to `main`. Preview it locally with:
+The site is built with [Zensical](https://zensical.org/) from `docs/` and `mkdocs.yml`, and is
+published to GitHub Pages on every push to `main`: in English at the root, in Italian under `/it/`.
+One command compares the two languages, then builds both sites in strict mode, so broken links and
+anchors fail. It reports every problem it finds before it stops:
 
 ```bash
-uv run mkdocs serve
+uv run python scripts/docs_site.py build
 ```
+
+### Previewing
+
+To see both languages, build and serve them on <http://127.0.0.1:8000/>. The pages do not reload
+by themselves: after a change run the `build` command above in another terminal, then reload the
+page.
+
+```bash
+uv run python scripts/docs_site.py serve
+```
+
+To write an English page with automatic reload, use Zensical directly. It uses the same port, does
+not show the Italian site and removes it from `site/`: run `build` again afterwards.
+
+```bash
+uv run zensical serve
+```
+
+### Translations
+
+The Italian version of `page.md` is `page.it.md`, in the same folder; the Italian version of
+`README.md` is `README.it.md`. When you change a page, change its translation in the same commit.
+This command compares the two languages without building the site, and runs as a pre-commit hook
+too:
+
+```bash
+uv run python scripts/docs_site.py check
+```
+
+- Headings have the same levels and order. In `docs/`, each Italian heading keeps the English
+  anchor: `## Colonne nascoste { #hidden-columns }`. In the README leave the anchor out, because
+  GitHub and PyPI would show it as text.
+- Code blocks have the same number, order and language. Translate only the comments inside them.
+- Links have the same addresses, each the same number of times. In `README.it.md` the links to the
+  site go to the pages under `/it/`.
+- Each entry of `nav` in `mkdocs.yml` has its Italian title in `extra.i18n.it.nav`, even when the
+  title does not change.
+- An `.it.md` file needs its English page. An English page without a translation is accepted, and
+  appears in English under `/it/`.
+- Technical terms, and names of commands, options, configuration keys and classes, stay in English.
+
+### Moving a page
+
+Published addresses must keep working. When you move or rename a page, move its translation too,
+add a line to `redirect_maps` in `mkdocs.yml` from the old path to the new one, and add the new
+addresses, in both languages, to `tests/fixtures/docs_site/published_urls.txt`. Do not remove
+anything from that list: a test checks that each address is still a page or a redirect.
+
+### Internal documents
 
 Specs, the requirements document and the decision records under `specs/` are internal working
 documents and are not part of the site.

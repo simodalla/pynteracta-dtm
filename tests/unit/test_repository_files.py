@@ -54,7 +54,7 @@ CI_COMMANDS = [
     'uv run pytest -m "not integration" --cov --cov-report=term-missing',
     "uv build",
     "uv run python scripts/check_dist.py dist",
-    "uv run mkdocs build --strict",
+    "uv run python scripts/docs_site.py build",
 ]
 
 
@@ -143,7 +143,7 @@ def test_docs_workflow_builds_strictly_and_deploys_to_pages():
         if "uses" in step
     ]
 
-    assert "uv run mkdocs build --strict" in _run_commands(workflow)
+    assert "uv run python scripts/docs_site.py build" in _run_commands(workflow)
     assert "actions/upload-pages-artifact" in actions
     assert "actions/deploy-pages" in actions
 

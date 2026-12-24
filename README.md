@@ -1,5 +1,7 @@
 # pynteracta-dtm
 
+*Read this in Italian: [README.it.md](README.it.md).*
+
 Unofficial, third-party Python library and command-line client for the BigQuery datamart that the
 Interacta™ platform makes available to its customers.
 
@@ -32,14 +34,14 @@ history: `tables check` checks the declarations and `tables materialize` writes 
 Views and tables can be written to CSV, JSON, YAML or Parquet files for the programs that do not
 read BigQuery, also with the day in the name of the file: `export check` checks the declarations
 and `export run` writes the files. The same features are available from Python. See the
-[configuration guide](https://simodalla.github.io/pynteracta-dtm/configuration/), the
-[authentication guide](https://simodalla.github.io/pynteracta-dtm/authentication/), the
-[catalog guide](https://simodalla.github.io/pynteracta-dtm/catalog/), the
-[reading guide](https://simodalla.github.io/pynteracta-dtm/reading/), the
-[tasks guide](https://simodalla.github.io/pynteracta-dtm/tasks/), the
-[views guide](https://simodalla.github.io/pynteracta-dtm/views/), the
-[tables guide](https://simodalla.github.io/pynteracta-dtm/tables/) and the
-[exports guide](https://simodalla.github.io/pynteracta-dtm/exports/). The planned features arrive one
+[configuration guide](https://simodalla.github.io/pynteracta-dtm/getting-started/configuration/), the
+[authentication guide](https://simodalla.github.io/pynteracta-dtm/getting-started/authentication/), the
+[catalog guide](https://simodalla.github.io/pynteracta-dtm/usage/catalog/), the
+[reading guide](https://simodalla.github.io/pynteracta-dtm/usage/reading/), the
+[tasks guide](https://simodalla.github.io/pynteracta-dtm/usage/tasks/), the
+[views guide](https://simodalla.github.io/pynteracta-dtm/usage/views/), the
+[tables guide](https://simodalla.github.io/pynteracta-dtm/usage/tables/) and the
+[exports guide](https://simodalla.github.io/pynteracta-dtm/usage/exports/). The planned features arrive one
 at a time.
 
 ## Documentation

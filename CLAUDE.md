@@ -72,9 +72,11 @@ extra facoltativi per l'export, `yaml` (`ruamel.yaml`) e `parquet` (`pyarrow`), 
 non ha il database dei fusi (dalla spec 08). Gestore delle dipendenze `uv` con
 `uv.lock` versionato, build `hatchling`, lint e formato con `ruff`, tipi con `ty` (fissato alla
 minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, `pre-commit`, sito
-con `mkdocs-material` e `mkdocstrings` (pubblica `docs/`: PRD, ADR e spec non vanno lì), CI su
-GitHub Actions. I comandi stanno nella Configurazione SDD; `CONTRIBUTING.md` li spiega a chi
-contribuisce.
+con Zensical (bloccato alla minore) e `mkdocstrings`, in inglese e in italiano, con le due build
+lanciate da `scripts/docs_site.py` come in `pynteracta`
+([ADR 0003](specs/adr/0003-sito-della-documentazione-con-zensical-bilingue.md), spec 11; pubblica
+`docs/`: PRD, ADR e spec non vanno lì), CI su GitHub Actions. I comandi stanno nella
+Configurazione SDD; `CONTRIBUTING.md` li spiega a chi contribuisce.
 
 Entrano con la spec che le usa, non prima: `pydantic-settings`.
 
@@ -101,16 +103,16 @@ Plugin: `sddpa` 0.5.0. Regole del metodo in `riferimenti/metodo.md` del plugin.
 - ADR: `specs/adr/`
 - Branch principale: `main`
 - Branch delle spec: `spec_<nn>_<nome>`
-- Deroghe al metodo: messaggi di commit: Conventional Commits, descrizione in italiano; lingua dell'interfaccia della CLI e della documentazione pubblicata: inglese
+- Deroghe al metodo: messaggi di commit: Conventional Commits, descrizione in italiano; lingua dell'interfaccia della CLI: inglese; lingua della documentazione pubblicata: inglese e italiano (ADR 0003)
 - Ambiente dei controlli: nessuno
 - Controlli bloccanti: `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `uv run pytest -m "not integration"`
 - Copertura: `uv run pytest -m "not integration" --cov --cov-report=term-missing`; soglie: totale ≥ 85 % (RNF-010), non si abbassa senza ADR
 - Marker dei criteri: `@pytest.mark.criterio("<id>")`
-- Controlli di verifica aggiuntivi: `uv run mkdocs build --strict`, `uv run pre-commit run --all-files`
+- Controlli di verifica aggiuntivi: `uv run python scripts/docs_site.py build`, `uv run pre-commit run --all-files`
 - Voci aggiuntive della checklist:
   - la spec tocca le scritture su BigQuery? Restano dentro i limiti di RNF-004 (solo viste da file e tabelle dichiarate, solo nel dataset personalizzato, nessuna eliminazione)?
   - esposizione in CLI con le stesse opzioni di output ed export degli altri comandi (RF-013)?
-  - pagine di `docs/` da aggiornare? Il sito è pubblico e `mkdocs build --strict` lo verifica
+  - pagine di `docs/` o README da aggiornare? Il sito è pubblico: ogni pagina si aggiorna con la sua traduzione `.it.md`; una pagina spostata vuole il redirect in `mkdocs.yml` e i nuovi indirizzi in `tests/fixtures/docs_site/published_urls.txt`, da cui non si toglie nulla. Lo verifica `scripts/docs_site.py build`, con i test
   - test, esempi o documenti introducono dati di un ente reale (RNF-003)? Nomi di viste e colonne della piattaforma sono ammessi, valori no (ADR 0002)
   - serve una modifica all'interfaccia pubblica di `pynteracta` (RNF-012)? Allora va prima una spec lì
 
@@ -118,5 +120,7 @@ Plugin: `sddpa` 0.5.0. Regole del metodo in `riferimenti/metodo.md` del plugin.
 
 Italiano per comunicazione, documenti del metodo (PRD, ADR, spec), messaggi di commit, commenti e
 docstring. Nomi tecnici di classi, funzioni e variabili in inglese. Eccezione, come in
-`pynteracta`: l'interfaccia della CLI (help, prompt, messaggi) e la documentazione pubblicata
-(`README.md` e `docs/`) sono in inglese.
+`pynteracta`: l'interfaccia della CLI (help, prompt, messaggi) è in inglese; la documentazione
+pubblicata (`README.md` e `docs/`) è in inglese e ha la versione italiana (`pagina.it.md` accanto a
+ogni pagina di `docs/`, `README.it.md`), con i termini tecnici in inglese; `CONTRIBUTING.md` è solo
+in inglese (ADR 0003).

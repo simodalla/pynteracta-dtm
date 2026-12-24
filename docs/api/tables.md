@@ -1,7 +1,7 @@
 # Tables API
 
 The declarations of the materialized tables and their materialization, as used by the `tables`
-commands; see the [tables guide](../tables.md). The docstrings are written in Italian, like the rest
+commands; see the [tables guide](../usage/tables.md). The docstrings are written in Italian, like the rest
 of the source code.
 
 The functions raise `ConfigurationError`, `AuthenticationError`, `BigQueryError` and

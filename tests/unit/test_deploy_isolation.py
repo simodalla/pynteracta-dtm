@@ -286,7 +286,9 @@ SPEC_FILES = [
     *sorted((ROOT / "tests" / "unit").glob("test_deploy_*.py")),
     ROOT / "tests" / "integration" / "test_deploy_live.py",
     ROOT / "tests" / "unit" / "test_views_columns.py",
-    ROOT / "docs" / "views.md",
+    ROOT / "docs" / "usage" / "views.md",
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("views.it.md")),
     ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
 ]
 

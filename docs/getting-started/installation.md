@@ -38,7 +38,7 @@ python -m pip install "pynteracta-dtm[parquet] @ git+https://github.com/simodall
 ```
 
 Without the extra, an export to that format stops before any query and says what to install;
-see [reading](reading.md#formats) for the `query` and `preview` commands.
+see [reading](../usage/reading.md#formats) for the `query` and `preview` commands.
 
 ## Check the installation
 

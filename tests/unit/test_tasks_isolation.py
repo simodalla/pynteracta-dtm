@@ -145,9 +145,11 @@ TASK_FILES = [
     *sorted((ROOT / "tests" / "integration").glob("test_tasks_*.py")),
     *[
         path
-        for path in (ROOT / "docs" / "tasks.md", ROOT / "docs" / "api" / "tasks.md")
+        for path in (ROOT / "docs" / "usage" / "tasks.md", ROOT / "docs" / "api" / "tasks.md")
         if path.exists()
     ],
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("tasks.it.md")),
 ]
 UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 EMAIL = re.compile(r"[A-Za-z0-9._-]+@([A-Za-z0-9.-]+)")

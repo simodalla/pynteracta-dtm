@@ -110,12 +110,15 @@ SPEC_FILES = [
     *[
         path
         for path in (
-            ROOT / "docs" / "reading.md",
+            ROOT / "docs" / "usage" / "reading.md",
             ROOT / "docs" / "api" / "reading.md",
             ROOT / "docs" / "api" / "export.md",
         )
         if path.exists()
     ],
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("reading.it.md")),
+    *sorted((ROOT / "docs").rglob("export.it.md")),
 ]
 UPPER_NAME = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")
 EMAIL = re.compile(r"[A-Za-z0-9._-]+@([A-Za-z0-9.-]+)")

@@ -11,8 +11,8 @@ tables. Two commands work on them:
 - `export run` writes the files, after showing what it is going to do.
 
 Nothing is written to BigQuery: both commands only read. The commands need a Google session for the
-profile; see [authentication](authentication.md). The examples below use the fake profile values of
-the [configuration](configuration.md) page: project `example-project`, read dataset `example_read`,
+profile; see [authentication](../getting-started/authentication.md). The examples below use the fake profile values of
+the [configuration](../getting-started/configuration.md) page: project `example-project`, read dataset `example_read`,
 custom dataset `example_custom`.
 
 ## Declare an export
@@ -70,7 +70,7 @@ stay as they are. There is no option to write the file of another day. Two expor
 same file: both are then not valid.
 
 The values are written as by [`query --export`](reading.md#formats). YAML and Parquet need the
-`yaml` and `parquet` extras (or `export`); see [installation](installation.md).
+`yaml` and `parquet` extras (or `export`); see [installation](../getting-started/installation.md).
 
 ## The export directory
 
@@ -81,7 +81,7 @@ pynteracta-dtm config set export_dir ~/example-exports
 ```
 
 As the other profile keys, it also comes from the environment variable `PYNTERACTA_DTM_EXPORT_DIR`
-and from the global option `--export-dir`; see [configuration](configuration.md). `export run`
+and from the global option `--export-dir`; see [configuration](../getting-started/configuration.md). `export run`
 creates the directory if it is missing, with the directories above it. `export check` does not use
 it.
 
@@ -208,7 +208,7 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-On a server the session of the profile lives in a file; see [authentication](authentication.md).
+On a server the session of the profile lives in a file; see [authentication](../getting-started/authentication.md).
 Standard output holds a single JSON object with `directory`, `exports` and, after the run,
 `stopped` (why the run stopped, or `null`). With `--dry-run`, or when nothing can be written, the
 object is the plan, and every `outcome` is `null`.
@@ -259,7 +259,7 @@ them: `hidden_columns` and `max_rows` do not apply.
 
 ## From Python
 
-The same functions are available from the library; see the [exports API](api/exports.md):
+The same functions are available from the library; see the [exports API](../api/exports.md):
 
 ```python
 from pynteracta_dtm import export_run, exports
@@ -294,7 +294,7 @@ leaves an event with its name, the format, the outcome, the job id, the rows and
 
 ## Exit codes
 
-On top of the [configuration exit codes](configuration.md#exit-codes):
+On top of the [configuration exit codes](../getting-started/configuration.md#exit-codes):
 
 | Code | Meaning |
 | --- | --- |

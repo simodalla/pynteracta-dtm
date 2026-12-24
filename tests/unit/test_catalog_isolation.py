@@ -104,9 +104,11 @@ SPEC_FILES = [
     *sorted((ROOT / "tests" / "integration").glob("test_catalog_*.py")),
     *[
         path
-        for path in (ROOT / "docs" / "catalog.md", ROOT / "docs" / "api" / "catalog.md")
+        for path in (ROOT / "docs" / "usage" / "catalog.md", ROOT / "docs" / "api" / "catalog.md")
         if path.exists()
     ],
+    # le traduzioni italiane delle pagine (spec 11)
+    *sorted((ROOT / "docs").rglob("catalog.it.md")),
 ]
 FIELD_COLUMN = re.compile(r"\b(?:id|wf)_[0-9]+_[A-Za-z0-9_]+")
 COMMUNITY = re.compile(r"\bDATAMART_COMM([0-9]+)_POST_M\b")

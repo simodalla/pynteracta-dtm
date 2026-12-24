@@ -1,7 +1,7 @@
 # Exports API
 
 The declarations of the exports and the writing of their files, as used by the `export` commands;
-see the [exports guide](../exports.md). The docstrings are written in Italian, like the rest of the
+see the [exports guide](../usage/exports.md). The docstrings are written in Italian, like the rest of the
 source code.
 
 The functions raise `ConfigurationError`, `AuthenticationError`, `BigQueryError` and
