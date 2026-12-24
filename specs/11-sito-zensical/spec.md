@@ -1,6 +1,6 @@
 # 11 – Sito della documentazione con Zensical, in inglese e in italiano
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_11_sito-zensical`
 Requisiti del PRD: RNF-011 (precisato dall'[ADR 0003](../adr/0003-sito-della-documentazione-con-zensical-bilingue.md)); toccati RNF-003 e RNF-010
 Dipende da: [ADR 0003](../adr/0003-sito-della-documentazione-con-zensical-bilingue.md) (accettato); nessuna spec
