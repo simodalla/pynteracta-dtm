@@ -93,7 +93,7 @@ del codice, approvazione che vale come commit, un commit per task) stanno nel pl
 
 ## Configurazione SDD
 
-Plugin: `sddpa` 0.4.2. Regole del metodo in `riferimenti/metodo.md` del plugin.
+Plugin: `sddpa` 0.5.0. Regole del metodo in `riferimenti/metodo.md` del plugin.
 
 - Modalità: nuovo
 - PRD: `specs/prd.md`; requisiti: RF-xxx, RNF-xxx

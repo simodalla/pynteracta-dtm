@@ -4,9 +4,17 @@
       "source": {
         "source": "git",
         "url": "git@gitlab.unionerenolavinosamoggia.bo.it:ucrls/claude-plugins.git",
-        "ref": "v0.5.2"
+        "ref": "v0.6.0"
       }
     }
   },
-  "enabledPlugins": { "sddpa@ucrls": true }
+  "enabledPlugins": { "sddpa@ucrls": true },
+  "permissions": {
+    "deny": [
+      "Bash(git push *--force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git reset *--hard*)"
+    ]
+  }
 }
