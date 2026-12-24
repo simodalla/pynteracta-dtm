@@ -110,7 +110,7 @@ pynteracta-dtm --profile example auth login --no-browser
    prompt, che non lo mostra.
 
 Un indirizzo che non appartiene a questo accesso viene rifiutato, senza contattare Google.
-L'opzione funziona con entrambi i modi di conservare la sessione.
+L'opzione funziona con entrambi i session store.
 
 ## Dove si conserva la sessione { #where-the-session-is-kept }
 
@@ -142,7 +142,7 @@ La sessione sta allora in `<session_dir>/<profile>.json`, insieme a client id e 
   parte del proprietario, o se uno dei due appartiene a un altro utente, il comando si ferma con un
   errore di configurazione che nomina il percorso, i permessi trovati e quelli attesi. Non legge il
   file e non corregge da sé i permessi.
-- Il file non è disponibile come modo di conservazione su Windows.
+- Il session store su file non è disponibile su Windows.
 
 ## Controllare la sessione { #checking-the-session }
 
@@ -150,7 +150,7 @@ La sessione sta allora in `<session_dir>/<profile>.json`, insieme a client id e 
 pynteracta-dtm auth status
 ```
 
-mostra, senza usare la rete, il profilo, il modo di conservazione e la sua posizione, se esiste una
+mostra, senza usare la rete, il profilo, il session store e la sua posizione, se esiste una
 sessione, l'account e quando è stato eseguito l'accesso. Segnala anche quando il portachiavi non si
 può leggere o il file di sessione ha permessi sbagliati, e quando la sessione salvata c'è ma non si
 può leggere, per cui occorre accedere di nuovo. Esce sempre con 0: descrive, non giudica.
@@ -178,8 +178,8 @@ Con `--output json` lo stato è un documento JSON:
 }
 ```
 
-`check` è `null` senza `--check`; `session` è `null` quando non si riesce a leggere dove è
-conservata la sessione, e allora `problem` dice perché.
+`check` è `null` senza `--check`; `session` è `null` quando non si riesce a leggere il session
+store, e allora `problem` dice perché.
 
 ## Sessioni scadute o revocate { #expired-or-revoked-sessions }
 

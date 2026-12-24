@@ -178,7 +178,7 @@ restano.
 ### Quando un'esecuzione si ferma { #when-a-run-stops }
 
 Ogni scrittura viene inviata una volta, e mai ritentata in automatico. Al primo problema il comando
-si ferma: le tabelle successive non vengono tentate, e quelle già scritte restano. Il resoconto
+si ferma: le tabelle successive non vengono tentate, e quelle già scritte restano. Il report
 finale riporta, per ogni tabella, l'esito, il giorno, le righe scritte, i byte fatturati e l'id del
 job di copia:
 

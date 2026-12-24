@@ -177,7 +177,7 @@ Se l'ente vuole la garanzia che si esporti solo SQL revisionato, si lancia
 ### Quando un'esportazione fallisce { #when-an-export-fails }
 
 Un'esportazione che fallisce non ferma le altre: sono letture indipendenti. Il suo file precedente
-resta com'era, senza un file scritto a metà accanto. Il resoconto finale riporta, per ogni
+resta com'era, senza un file scritto a metà accanto. Il report finale riporta, per ogni
 esportazione, l'esito, il file, le righe scritte, i byte fatturati e l'id del job di lettura:
 
 | Esito | Significato |
@@ -260,9 +260,9 @@ contenere dati personali**, e i limiti del profilo che proteggono lo schermo non
   i propri mezzi.
 - La cartella delle esportazioni va resa leggibile solo da chi deve leggere i file. Un file nuovo
   riceve i permessi abituali dati dalla umask; un file sostituito mantiene i propri.
-- Lo strumento non mostra alcuna riga nel piano, nel resoconto, nell'uscita JSON o nei log. Un
-  agente di programmazione vedrebbe le righe solo aprendo i file: la
-  [guida per gli agenti di programmazione](views.md#guide-for-coding-agents) gli dice di non farlo
+- Lo strumento non mostra alcuna riga nel piano, nel report, nell'uscita JSON o nei log. Un
+  coding agent vedrebbe le righe solo aprendo i file: la
+  [guida per i coding agent](views.md#guide-for-coding-agents) gli dice di non farlo
   di propria iniziativa.
 
 ## Da Python { #from-python }
@@ -290,7 +290,7 @@ if plan.executable and not plan.empty:
 
 `plan_exports` non esegue alcun job e non tocca il disco. `run_exports` solleva `ExportPlanError`,
 prima di qualsiasi job, per un piano che non si può eseguire, e `OSError` se la cartella delle
-esportazioni non si può creare o scrivere. Un'esportazione che fallisce è un esito del resoconto,
+esportazioni non si può creare o scrivere. Un'esportazione che fallisce è un esito del report,
 non un'eccezione; quando l'esecuzione si ferma solleva `ExportStoppedError`, che porta il `report`.
 Le funzioni non stampano né leggono mai dal terminale.
 

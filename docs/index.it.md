@@ -41,7 +41,7 @@ con i nomi degli assegnatari solo su richiesta; si veda [task](usage/tasks.md). 
 personalizzate si possono tenere come file SQL: `content init` prepara la cartella, `views pull`
 importa le viste pubblicate, `views check` controlla senza costi che funzionino, `views diff`
 confronta i file con ciò che è pubblicato, `views deploy` le pubblica dopo aver mostrato un piano e
-chiesto conferma, e `guide` stampa una guida per gli agenti di programmazione; si veda
+chiesto conferma, e `guide` stampa una guida per i coding agent; si veda
 [viste](usage/views.md). Una vista si può copiare in una tabella del dataset personalizzato,
 sostituita a ogni esecuzione o tenuta come storico giornaliero: `tables check` controlla le
 dichiarazioni e `tables materialize` scrive le tabelle dopo aver mostrato un piano; si veda

@@ -105,7 +105,7 @@ task viene elencato comunque.
 
 Nomi ed email degli assegnatari sono dati personali. Senza `--names` i comandi non leggono affatto
 le viste di utenti e gruppi, e i quattro campi dei nomi restano fuori. Vanno chiesti solo quando
-servono; a un agente di programmazione si indica di usare `--names` solo quando la persona lo
+servono; a un coding agent si indica di usare `--names` solo quando la persona lo
 chiede.
 
 Le colonne elencate in `hidden_columns` del profilo non vengono mai lette né mostrate. Un nome in

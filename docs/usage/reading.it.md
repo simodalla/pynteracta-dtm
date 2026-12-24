@@ -126,7 +126,7 @@ Un oggetto che manca dà codice di uscita 5 con il dataset e il nome; `--dataset
 
 ### Colonne nascoste { #hidden-columns }
 
-Quando lo strumento è usato da un agente di intelligenza artificiale, le righe che mostra arrivano
+Quando lo strumento è usato da un AI agent, le righe che mostra arrivano
 al modello. La chiave `hidden_columns` del profilo elenca le colonne che `preview` non mostra né
 esporta mai:
 

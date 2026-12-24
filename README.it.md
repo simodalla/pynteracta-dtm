@@ -31,7 +31,7 @@ degli assegnatari arrivano solo su richiesta. Le viste personalizzate si possono
 file SQL: `content init` prepara la cartella, `views pull` importa le viste pubblicate,
 `views check` controlla senza costi che funzionino, `views diff` confronta i file con ciò che è
 pubblicato, `views deploy` le pubblica dopo aver mostrato un piano e chiesto conferma, e `guide`
-stampa una guida per gli agenti di programmazione. Una vista si può copiare in una tabella del
+stampa una guida per i coding agent. Una vista si può copiare in una tabella del
 dataset personalizzato, sostituita a ogni esecuzione o tenuta come storico giornaliero:
 `tables check` controlla le dichiarazioni e `tables materialize` scrive le tabelle. Viste e
 tabelle si possono scrivere in file CSV, JSON, YAML o Parquet per i programmi che non leggono

@@ -182,14 +182,15 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
   2. Le 9 `docs/api/*.it.md`: testo introduttivo tradotto, direttive `:::` identiche.
   3. Commit `docs: traduzione italiana delle introduzioni API (11-T11)`.
 
-### [ ] T12 – Rilettura delle traduzioni (manuale)
+### [x] T12 – Rilettura delle traduzioni (manuale)
 
 - Criteri: verifica manuale della spec (correttezza dell'italiano, lessico, nessun dato di un ente)
 - Chi: maintainer
 - Cosa fare: rileggere le 19 `.it.md` e `README.it.md` sul sito in anteprima
   (`uv run python scripts/docs_site.py serve`), segnalare le correzioni; le correzioni le applica
   un commit `docs: correzioni alle traduzioni (11-T12)`.
-- Esito:
+- Esito: rilettura conclusa dal maintainer il 2026-12-24. Restano in inglese anche "session store",
+  "report", "coding agent" e "AI agent", prima tradotti; nessun'altra correzione richiesta.
 
 ### [ ] T13 – Chiusura
 

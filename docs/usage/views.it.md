@@ -302,7 +302,7 @@ affidamento.
 ### Quando una pubblicazione si ferma { #when-a-deploy-stops }
 
 Ogni scrittura viene inviata una volta, e mai ritentata in automatico. Al primo problema il comando
-si ferma: le viste successive non vengono tentate, e quelle già pubblicate restano. Il resoconto
+si ferma: le viste successive non vengono tentate, e quelle già pubblicate restano. Il report
 finale dice cosa è successo a ogni vista:
 
 | Esito | Significato |
@@ -337,13 +337,13 @@ scritture, `stopped` (perché la pubblicazione si è fermata, oppure `null`) e `
 Con `--dry-run`, o quando non si può pubblicare nulla, l'oggetto è il piano, e ogni `outcome` è
 `null`.
 
-## Guida per gli agenti di programmazione { #guide-for-coding-agents }
+## Guida per i coding agent { #guide-for-coding-agents }
 
 ```bash
 pynteracta-dtm guide
 ```
 
-`guide` stampa, in Markdown, come un agente di programmazione deve lavorare con questo strumento:
+`guide` stampa, in Markdown, come un coding agent deve lavorare con questo strumento:
 come esplorare il catalogo, scrivere un file di vista e controllarlo, quali limiti valgono e cosa
 significano i codici di uscita. Arriva con il pacchetto installato, quindi corrisponde sempre alla
 sua versione. L'`AGENTS.md` creato da `content init` dice all'agente di lanciarlo, ed è il posto per
