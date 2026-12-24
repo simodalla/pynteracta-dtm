@@ -561,3 +561,7 @@ Da chiudere prima o durante le prime spec.
 - 2026-12-21: ADR 0003. Il sito della documentazione passa da Material for MkDocs a Zensical, con
   le pagine in inglese e in italiano e il README tradotto; precisato RNF-011. Lo realizza la
   spec 11.
+- 2026-12-24: spec 11 (sito della documentazione con Zensical, in inglese e in italiano). Realizzata
+  la parte di RNF-011 precisata dall'ADR 0003: le due lingue costruite e confrontate da un solo
+  comando, le guide in sezioni con i redirect dai vecchi indirizzi, tutte le pagine e il README
+  tradotti. Nessun requisito nuovo.

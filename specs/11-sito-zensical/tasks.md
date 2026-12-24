@@ -192,7 +192,7 @@ Lessico del PRD, termini tecnici e nomi di codice in inglese, valori di esempio 
 - Esito: rilettura conclusa dal maintainer il 2026-12-24. Restano in inglese anche "session store",
   "report", "coding agent" e "AI agent", prima tradotti; nessun'altra correzione richiesta.
 
-### [ ] T13 – Chiusura
+### [x] T13 – Chiusura
 
 - Criteri: nessuno nuovo; aggiorna i documenti
 - Dipende da: T01–T12
