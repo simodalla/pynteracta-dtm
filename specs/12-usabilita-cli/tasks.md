@@ -167,7 +167,7 @@ Nota sui controlli:
   2. Dare `fields` a `reading.preview`, con i controlli prima e dopo i metadati e il riordino.
   3. Aggiungere `--fields` al comando.
 
-### [ ] T11 – Canale dell'avanzamento, con letture e catalogo
+### [x] T11 – Canale dell'avanzamento, con letture e catalogo
 
 - Criteri: 12-C15 (libreria), 12-C16
 - Dipende da: T08, T10

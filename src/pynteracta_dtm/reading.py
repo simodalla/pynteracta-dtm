@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import structlog
 from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
 
-from pynteracta_dtm import _fields, _sql, auth
+from pynteracta_dtm import _fields, _progress, _sql, auth
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm.catalog import Column, DatasetRole, _column, _dataset_id, _where
 from pynteracta_dtm.exceptions import (
@@ -138,6 +138,7 @@ def _dry_run(
     client: Any, sql: str, target: _Target, *, user_sql: bool, parameters: Sequence[Any] = ()
 ) -> DryRun:
     config = target.config(parameters, dry_run=True, use_query_cache=False)
+    _progress.report("Estimating the query")
     with bigquery_errors(_WHERE, report_reason=user_sql):
         job = client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
     statement_type = str(job.statement_type)
@@ -166,6 +167,7 @@ def _start(
     if plan.over_limit:
         raise CostLimitError(plan.estimated_bytes, target.limit)
     config = target.config(parameters, maximum_bytes_billed=target.limit)
+    _progress.report("Running the query")
     with bigquery_errors(_WHERE, limit=target.limit):
         return client.query(sql, job_config=config, retry=READ_RETRY, timeout=READ_TIMEOUT)
 
@@ -203,6 +205,7 @@ def _run(  # noqa: PLR0913  (i parametri della query si aggiungono a quelli dell
     job = _start(client, sql, target, user_sql=user_sql, parameters=parameters)
     with bigquery_errors(_WHERE, limit=target.limit):
         iterator = job.result(max_results=max_rows, retry=READ_RETRY)
+        _progress.report("Reading rows")
         rows = _materialize(iterator)
     total = iterator.total_rows
     return _result(job, iterator.schema, rows, None if total is None else int(total))
@@ -298,6 +301,7 @@ class QueryPages:
 
     def _read(self, job: Any, iterator: Any, limit: int) -> Generator[list[dict[str, Any]]]:
         count = 0
+        _progress.report("Reading rows")
         try:
             with bigquery_errors(_WHERE, limit=limit):
                 for page in iterator.pages:
@@ -442,6 +446,7 @@ def preview(
 
     client = auth.bigquery_client(resolved)
     try:
+        _progress.report("Reading metadata", name)
         with bigquery_errors(f"object '{name}' in {place}", not_found=not_found):
             table = client.get_table(
                 TableReference(DatasetReference(target.project, dataset_id), name),
@@ -456,6 +461,7 @@ def preview(
             chosen = _fields.choose(wanted, [f.name for f in visible], {})
             visible = [f for f in visible if f.name in chosen]
         if table.table_type == "TABLE":
+            _progress.report("Reading rows", name)
             with bigquery_errors(f"object '{name}' in {place}", not_found=not_found):
                 iterator = client.list_rows(
                     table,

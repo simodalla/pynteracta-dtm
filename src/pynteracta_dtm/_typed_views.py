@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import pydantic
 from google.cloud.bigquery import DatasetReference, SchemaField, TableReference
 
+from pynteracta_dtm import _progress
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm.catalog import _where
 from pynteracta_dtm.exceptions import ColumnProblem, ViewSchemaError
@@ -85,7 +86,8 @@ def check_schemas(
         views.setdefault(column.view, []).append(column)
     place = _where(project, dataset_id)
     problems: list[ColumnProblem] = []
-    for view, expected in views.items():
+    for position, (view, expected) in enumerate(views.items(), 1):
+        _progress.report("Checking schemas", view, position, len(views))
         not_found = f"BigQuery did not find the view '{view}' in {place}"
         with bigquery_errors(f"view '{view}' in {place}", not_found=not_found):
             table = client.get_table(
