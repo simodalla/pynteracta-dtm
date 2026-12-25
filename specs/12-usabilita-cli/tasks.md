@@ -74,7 +74,7 @@ Nota sui controlli:
   2. Aggiungere `help_option_names` alla radice, `-h` a `_RootGroup`, `-V` alla versione.
   3. Aggiungere `YesOption` con `-y` ai due comandi.
 
-### [ ] T05 – Tabelle e JSON fuori da un terminale
+### [x] T05 – Tabelle e JSON fuori da un terminale
 
 - Criteri: 12-C10, 12-C11
 - Dipende da: T01

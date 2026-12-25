@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 from collections.abc import Generator, Sequence
@@ -263,9 +264,34 @@ def export_errors(state: CliState, *, action: str = "read") -> Generator[None]:
         raise fail(f"cannot {action} '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
+def stdout_is_terminal() -> bool:
+    """Se lo standard output è un terminale, qualunque cosa dica ``FORCE_COLOR``."""
+    return bool(sys.stdout.isatty())
+
+
 def print_json(data: Any) -> None:
-    """Stampa ``data`` come documento JSON sullo standard output, senza Rich."""
-    typer.echo(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False))
+    """Stampa ``data`` come documento JSON sullo standard output, senza Rich.
+
+    A terminale è indentato; altrove sta su una sola riga, senza spazi superflui.
+    """
+    layout: dict[str, Any] = {"indent": 2} if stdout_is_terminal() else {"separators": (",", ":")}
+    typer.echo(json.dumps(data, ensure_ascii=False, allow_nan=False, **layout))
+
+
+_LINE_BREAK = re.compile(r"\r\n|\n|\r")
+# Più larga di ogni tabella: serve solo a misurare quanto spazio vogliono i valori interi.
+_ANY_WIDTH = 1_000_000_000
+
+
+def _literal(value: object, *, one_line: bool, style: str = "") -> Text:
+    """Il testo di una cella o del titolo, alla lettera; con ``one_line`` su una riga sola."""
+    text = "" if value is None else str(value)
+    if one_line:
+        text = _LINE_BREAK.sub(r"\\n", text)
+    found = Text(text, style=style)
+    if one_line:
+        found.expand_tabs(8)  # Rich lo farebbe dopo aver misurato, e la cella non basterebbe più
+    return found
 
 
 def print_table(
@@ -275,14 +301,26 @@ def print_table(
 
     Celle, intestazioni e titolo escono alla lettera: come ``Text``, Rich non vi cerca né markup
     (``[b]``) né emoji (``:smile:``). Chi chiama non deve usare ``rich.markup.escape``.
+
+    A terminale la tabella si adatta alla larghezza. Altrove è larga quanto serve: ogni riga di
+    dati sta su una riga di testo, con i valori interi e i ritorni a capo scritti ``\\n``.
     """
+    full = not stdout_is_terminal()
     # Lo stile predefinito del titolo Rich lo applica solo alle stringhe, non ai ``Text``.
-    table = Table(title=None if title is None else Text(title, style="table.title"))
+    heading = None if title is None else _literal(title, one_line=full, style="table.title")
+    table = Table(title=None if full else heading)
     for column in columns:
-        table.add_column(Text(column))
+        table.add_column(_literal(column, one_line=full))
     for row in rows:
-        table.add_row(*(Text("" if cell is None else str(cell)) for cell in row))
-    Console().print(table)
+        table.add_row(*(_literal(cell, one_line=full) for cell in row))
+    if not full:
+        Console().print(table)
+        return
+    if heading is not None:
+        # Dentro la tabella il titolo andrebbe a capo alla larghezza delle colonne.
+        typer.echo(heading.plain)
+    width = Console(width=_ANY_WIDTH).measure(table).maximum
+    Console(width=width).print(table)
 
 
 def interactive() -> bool:

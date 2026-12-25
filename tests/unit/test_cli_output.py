@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import sys
 
 import pytest
 import tasks_helpers
@@ -257,8 +259,14 @@ def test_capital_v_is_version():
 # --- Resa a terminale -------------------------------------------------------------------------
 
 
+@pytest.fixture
+def terminal(monkeypatch):
+    """Lo standard output visto come un terminale."""
+    monkeypatch.setattr(_common, "stdout_is_terminal", lambda: True)
+
+
 @pytest.mark.criterio("12-C11")
-def test_json_on_a_terminal_is_indented_and_readable(capsys):
+def test_json_on_a_terminal_is_indented_and_readable(capsys, terminal):
     print_json({"title": "Attività d'esempio", "rows": [1, None], "empty": []})
 
     assert capsys.readouterr().out == (
@@ -274,7 +282,7 @@ def test_json_on_a_terminal_is_indented_and_readable(capsys):
 
 
 @pytest.mark.criterio("12-C10")
-def test_a_long_value_wraps_in_its_cell_on_a_terminal(capsys, monkeypatch):
+def test_a_long_value_wraps_in_its_cell_on_a_terminal(capsys, monkeypatch, terminal):
     monkeypatch.setenv("COLUMNS", str(NARROW))
     value = "example " * 20
 
@@ -286,3 +294,75 @@ def test_a_long_value_wraps_in_its_cell_on_a_terminal(capsys, monkeypatch):
     assert [row[0] for row in rows] == ["1", *[""] * (len(rows) - 1)]
     assert " ".join(row[1] for row in rows) == value.strip()
     assert max(len(line) for line in out.splitlines()) <= NARROW
+
+
+# --- Resa fuori da un terminale ---------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C10")
+@pytest.mark.criterio("12-C11")
+@pytest.mark.parametrize("answer", [True, False])
+def test_the_terminal_is_the_one_of_standard_output(monkeypatch, answer):
+    stream = io.StringIO()
+    monkeypatch.setattr(stream, "isatty", lambda: answer, raising=False)
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setenv("FORCE_COLOR", "1")  # Rich direbbe che anche una pipe è un terminale
+
+    assert _common.stdout_is_terminal() is answer
+
+
+@pytest.mark.criterio("12-C10")
+def test_a_table_has_one_line_for_each_row(capsys, monkeypatch):
+    monkeypatch.setenv("COLUMNS", str(NARROW))
+    long = "example " * 37 + "last"
+    title = "Example title " * 12 + "end"
+
+    print_table(
+        ["Id", "Title", "Note"],
+        [[1, long, "a\nb\r\nc\rd"], [2, "x\ty", None]],
+        title=title,
+    )
+
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == title
+    assert table_rows(out) == [["1", long, r"a\nb\nc\nd"], ["2", "x       y", ""]]
+    assert len({len(line) for line in out.splitlines()[1:]}) == 1
+
+
+@pytest.mark.criterio("12-C10")
+def test_a_table_without_rows_has_only_the_header(capsys):
+    print_table(["Id", "Title"], [])
+
+    out = capsys.readouterr().out
+    assert "Id" in out
+    assert "Title" in out
+    assert table_rows(out) == []
+
+
+@pytest.mark.criterio("12-C10")
+def test_a_command_writes_whole_values_outside_a_terminal(cli, exports_bigquery, monkeypatch):
+    monkeypatch.setenv("COLUMNS", str(NARROW))
+    value = "Example value " * 20 + "end"
+    exports_bigquery.datasets[READ_DATASET][TABLE].rows = [{"example_id": 1, "example_name": value}]
+
+    result = cli("preview", TABLE)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert table_rows(result.stdout) == [["1", value]]
+
+
+@pytest.mark.criterio("12-C11")
+def test_json_is_one_compact_line_with_the_same_content(capsys, monkeypatch):
+    data = {"title": "Attività, d'esempio: 1", "rows": [1, None, {"a": "x\ny"}], "empty": []}
+
+    print_json(data)
+    compact = capsys.readouterr().out
+    monkeypatch.setattr(_common, "stdout_is_terminal", lambda: True)
+    print_json(data)
+    indented = capsys.readouterr().out
+
+    assert compact == (
+        '{"title":"Attività, d\'esempio: 1","rows":[1,null,{"a":"x\\ny"}],"empty":[]}\n'
+    )
+    assert json.loads(compact) == json.loads(indented) == data
+    assert len(indented.splitlines()) > 1
