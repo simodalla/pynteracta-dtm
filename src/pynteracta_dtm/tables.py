@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
-from pynteracta_dtm import _tables, _views, auth
+from pynteracta_dtm import _progress, _tables, _views, auth
 from pynteracta_dtm._tables import TableDeclaration
 from pynteracta_dtm._views import ColumnChanges
 from pynteracta_dtm.exceptions import UnknownTableError
@@ -146,7 +146,8 @@ def check_tables(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[T
         client = auth.bigquery_client(resolved)
         try:
             objects = _views.list_objects(client, target.views)
-            for declaration in to_try:
+            for position, declaration in enumerate(to_try, 1):
+                _progress.report("Checking tables", declaration.name, position, len(to_try))
                 results[declaration.name] = _check(client, target, declaration, objects)
         finally:
             client.close()

@@ -23,7 +23,7 @@ import structlog
 from google.api_core.exceptions import BadRequest, NotFound
 from google.cloud.bigquery import DatasetReference, QueryJobConfig, SchemaField, TableReference
 
-from pynteracta_dtm import _sql
+from pynteracta_dtm import _progress, _sql
 from pynteracta_dtm._bigquery import (
     READ_RETRY,
     READ_TIMEOUT,
@@ -186,6 +186,7 @@ def list_objects(client: Any, target: Target) -> Objects:
 
     Se due nomi differiscono solo per la forma degli accenti, il secondo resta com'è.
     """
+    _progress.report("Listing objects", target.dataset)
     with bigquery_errors(target.place):
         items = list(client.list_tables(target.reference, retry=READ_RETRY, timeout=READ_TIMEOUT))
     objects: Objects = {}

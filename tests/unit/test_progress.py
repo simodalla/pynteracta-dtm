@@ -7,8 +7,31 @@ import bigquery_fakes as bf
 import google_fakes as gf
 import pytest
 import tasks_helpers as th
+from exports_helpers import CSV, profile_of, program
+from tables_helpers import (
+    HISTORY,
+    REPLACE,
+    SOURCE,
+    SOURCE_SQL,
+    managed_table,
+    program_source,
+    publish_source,
+)
 
-from pynteracta_dtm import _progress, _session_store, auth, catalog, reading, tasks
+from pynteracta_dtm import (
+    _progress,
+    _session_store,
+    auth,
+    catalog,
+    deploy,
+    export_run,
+    exports,
+    materialize,
+    reading,
+    tables,
+    tasks,
+    views,
+)
 from pynteracta_dtm._progress import Step
 from pynteracta_dtm.logging import configure_logging
 
@@ -213,3 +236,169 @@ def test_the_library_writes_nothing_by_itself(catalog_profile, capsys):
     catalog.list_objects(resolved)
 
     assert capsys.readouterr() == ("", "")
+
+
+# --- Fasi di viste, tabelle ed esportazioni (T12) ---------------------------------------------
+
+listing = Step("Listing objects", bf.CUSTOM_DATASET)
+names_ab = ("example_a", "example_b")
+
+
+def _counted(phase, names=names_ab):
+    """Un passo per nome, con posizione e totale."""
+    return [Step(phase, name, position, len(names)) for position, name in enumerate(names, 1)]
+
+
+@pytest.fixture
+def published(views_bigquery, content_repo):
+    """Due viste pubblicate, con il loro file."""
+    for name in names_ab:
+        content_repo.write(name, SOURCE_SQL)
+        publish_source(views_bigquery, name)
+        views_bigquery.dry_runs[f"`{name}`"] = bf.FakeQuery()
+    return content_repo
+
+
+@pytest.mark.criterio("12-C14")
+@pytest.mark.parametrize("read", [views.pull_views, views.diff_views], ids=["pull", "diff"])
+def test_phases_of_pull_and_diff(published, steps, read):
+    read(published.profile())
+
+    assert steps == [listing, *_counted("Reading views")]
+
+
+@pytest.mark.criterio("12-C14")
+def test_phases_of_check(published, steps):
+    views.check_views(published.profile())
+    assert steps == [listing, *_counted("Checking views")]
+    steps.clear()
+
+    views.check_views(published.profile(), published=True)
+    assert steps == [listing, *_counted("Reading views"), *_counted("Checking views")]
+
+
+@pytest.mark.criterio("12-C14")
+def test_published_dependencies_add_to_the_count(views_bigquery, content_repo, steps):
+    publish_source(
+        views_bigquery,
+        "example_a",
+        f"SELECT 1 AS n FROM `{bf.PROJECT}.{bf.CUSTOM_DATASET}.example_b`",
+    )
+    publish_source(views_bigquery, "example_b")
+
+    views.check_views(content_repo.profile(), ["example_a"], published=True)
+
+    assert steps[1:3] == [
+        Step("Reading views", "example_a", 1, 1),
+        Step("Reading views", "example_b", 2, 2),
+    ]
+
+
+@pytest.mark.criterio("12-C14")
+def test_phases_of_deploy(deploy_bigquery, content_repo, steps):
+    old = "SELECT 0 AS example_id"
+    content_repo.write("example_a", SOURCE_SQL)
+    content_repo.write("example_b", SOURCE_SQL)
+    content_repo.write("example_c", SOURCE_SQL)
+    publish_source(deploy_bigquery, "example_b", old)
+    publish_source(deploy_bigquery, "example_c")
+    reader = f"SELECT 1 AS n FROM `{bf.PROJECT}.{bf.CUSTOM_DATASET}.example_b`"
+    publish_source(deploy_bigquery, "example_reader", reader)
+    resolved = content_repo.profile()
+
+    plan = deploy.plan_views(resolved)
+
+    considered = ("example_a", "example_b", "example_c")
+    assert steps == [
+        listing,
+        Step("Reading views", "example_reader", 1, 1),
+        *_counted("Checking views", considered),
+    ]
+    steps.clear()
+
+    deploy.deploy_views(resolved, plan)
+
+    # La vista già uguale non si scrive e non si conta.
+    assert steps == [
+        *_counted("Publishing"),
+        Step("Checking dependent views", "example_reader", 1, 1),
+    ]
+
+
+@pytest.fixture
+def declared(tables_bigquery, content_repo, clock):
+    """Due tabelle dichiarate sulla stessa vista d'origine."""
+    content_repo.write(SOURCE, SOURCE_SQL)
+    publish_source(tables_bigquery)
+    program_source(tables_bigquery)
+    content_repo.write_table("example_a", REPLACE)
+    content_repo.write_table("example_b", HISTORY)
+    return content_repo
+
+
+@pytest.mark.criterio("12-C14")
+def test_phases_of_tables(declared, steps):
+    resolved = declared.profile()
+
+    tables.check_tables(resolved)
+    assert steps == [listing, *_counted("Checking tables")]
+    steps.clear()
+
+    plan = materialize.plan_tables(resolved)
+    assert steps == [listing, *_counted("Checking tables")]
+    steps.clear()
+
+    materialize.materialize_tables(resolved, plan)
+    assert steps == _counted("Copying")
+
+
+@pytest.mark.criterio("12-C14")
+def test_phases_of_exports(exports_bigquery, content_repo, clock, tmp_path, steps):
+    content_repo.write(SOURCE, SOURCE_SQL)
+    publish_source(exports_bigquery)
+    program(exports_bigquery)
+    for name in names_ab:
+        content_repo.write_export(name, CSV)
+    resolved = profile_of(content_repo, tmp_path / "out")
+
+    exports.check_exports(resolved)
+    assert steps == [listing, *_counted("Checking exports")]
+    steps.clear()
+
+    plan = export_run.plan_exports(resolved)
+    assert steps == [listing, *_counted("Checking exports")]
+    steps.clear()
+
+    export_run.run_exports(resolved, plan)
+    assert steps == _counted("Exporting")
+
+
+@pytest.mark.criterio("12-C15")
+def test_a_broken_listener_does_not_change_the_outcome_of_a_write(
+    declared, tables_bigquery, monkeypatch
+):
+    def broken(step: Step) -> None:
+        raise RuntimeError(step.phase)
+
+    managed_table(tables_bigquery, "example_a", REPLACE)
+    resolved = declared.profile()
+
+    with _progress.listening(broken):
+        report = materialize.materialize_tables(resolved, materialize.plan_tables(resolved))
+
+    assert [table.outcome for table in report.tables] == ["updated", "created"]
+    assert report.stopped is None
+
+
+@pytest.mark.criterio("12-C15")
+def test_a_broken_listener_does_not_change_the_outcome_of_a_deploy(deploy_bigquery, content_repo):
+    def broken(step: Step) -> None:
+        raise RuntimeError(step.phase)
+
+    content_repo.write("example_a", SOURCE_SQL)
+    resolved = content_repo.profile()
+
+    with _progress.listening(broken):
+        report = deploy.deploy_views(resolved, deploy.plan_views(resolved))
+
+    assert [view.outcome for view in report.views] == ["created"]

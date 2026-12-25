@@ -301,7 +301,6 @@ class QueryPages:
 
     def _read(self, job: Any, iterator: Any, limit: int) -> Generator[list[dict[str, Any]]]:
         count = 0
-        _progress.report("Reading rows")
         try:
             with bigquery_errors(_WHERE, limit=limit):
                 for page in iterator.pages:
@@ -344,6 +343,7 @@ def iter_query(resolved: ResolvedProfile, sql: str) -> tuple[tuple[SchemaField, 
         job = _start(client, sql, target, user_sql=True)
         with bigquery_errors(_WHERE, limit=target.limit):
             iterator = job.result(retry=READ_RETRY)
+        _progress.report("Reading rows")
     except BaseException:
         client.close()
         raise

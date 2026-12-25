@@ -29,7 +29,7 @@ import structlog
 from google.cloud.bigquery import ArrayQueryParameter, ScalarQueryParameter
 from pydantic import StrictInt
 
-from pynteracta_dtm import _fields, _sql, _typed_views, auth, export, reading
+from pynteracta_dtm import _fields, _progress, _sql, _typed_views, auth, export, reading
 from pynteracta_dtm._bigquery import READ_RETRY, bigquery_errors
 from pynteracta_dtm._files import atomic
 from pynteracta_dtm._typed_views import SourceColumn
@@ -638,6 +638,7 @@ def _start_pages(plan: _Plan, client: Any, target: Any) -> reading.QueryPages:
         job = reading._start(client, plan.sql, target, user_sql=False, parameters=plan.parameters)
         with bigquery_errors("BigQuery", limit=target.limit):
             iterator = job.result(retry=READ_RETRY)
+        _progress.report("Reading rows")
     except BaseException:
         client.close()
         raise

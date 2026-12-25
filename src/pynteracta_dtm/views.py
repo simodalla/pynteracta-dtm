@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from pynteracta_dtm import _sql, _views, auth
+from pynteracta_dtm import _progress, _sql, _views, auth
 from pynteracta_dtm._files import atomic
 from pynteracta_dtm._views import Published, Target
 from pynteracta_dtm._views import view_paths as _paths
@@ -247,7 +247,9 @@ def pull_views(
         standard = _views.standard_views(objects)
         if unknown := [name for name in wanted if name not in standard]:
             raise UnknownViewError(unknown, _views.PUBLISHED)
-        for name in [n for n in objects if not wanted or n in wanted]:
+        chosen = [n for n in objects if not wanted or n in wanted]
+        for position, name in enumerate(chosen, 1):
+            _progress.report("Reading views", name, position, len(chosen))
             if objects[name].kind == _views.MATERIALIZED_VIEW:
                 skipped[name] = "it is a materialized view"
             elif name in standard:
@@ -388,12 +390,12 @@ def _check_files(resolved: ResolvedProfile, target: Target, wanted: list[str]) -
         unread = _add_unmanaged(read, standard, target, graph, shown)
         upstream = {name: _views.reachable(graph, name) for name in shown}
         needed = set(shown).union(*upstream.values())
-        for name, file in files.items():
-            if name in needed and name not in checked:
-                tried[name] = _views.dry_run(
-                    client, target, name, _views.definition_text(file), definition=True
-                )
-                checked[name] = as_check(name, tried[name])
+        to_try = [name for name in files if name in needed and name not in checked]
+        for position, name in enumerate(to_try, 1):
+            _progress.report("Checking views", name, position, len(to_try))
+            text = _views.definition_text(files[name])
+            tried[name] = _views.dry_run(client, target, name, text, definition=True)
+            checked[name] = as_check(name, tried[name])
         cited = set().union(*upstream.values())
         notes = _unpublished(read, standard, {n: file for n, file in files.items() if n in cited})
         notes |= unread
@@ -429,7 +431,9 @@ def _check_published(
         pending = wanted or sorted(standard)
         while pending:
             found: set[str] = set()
+            total = len(graph) + len(pending)
             for name in pending:
+                _progress.report("Reading views", name, len(graph) + 1, total)
                 view = _views.read_published(client, target, name, objects)
                 graph[name] = set()
                 if view.legacy:
@@ -443,15 +447,12 @@ def _check_published(
             pending = sorted(found - set(graph))
         if unknown := [name for name in wanted if name in legacy]:
             raise UnknownViewError(unknown, _views.PUBLISHED)
-        checked = {
-            name: as_check(
-                name,
-                _views.dry_run(
-                    client, target, name, _views.read_text(target, objects[name].raw_name)
-                ),
-            )
-            for name in sorted(set(graph) - legacy)
-        }
+        checked: dict[str, ViewCheck] = {}
+        to_try = sorted(set(graph) - legacy)
+        for position, name in enumerate(to_try, 1):
+            _progress.report("Checking views", name, position, len(to_try))
+            text = _views.read_text(target, objects[name].raw_name)
+            checked[name] = as_check(name, _views.dry_run(client, target, name, text))
     finally:
         client.close()
     return _finish(checked, graph, warnings, wanted or list(checked))
@@ -553,11 +554,13 @@ def diff_views(resolved: ResolvedProfile, names: Sequence[str] = ()) -> list[Vie
     client = auth.bigquery_client(resolved)
     try:
         objects = _views.list_objects(client, target)
-        published = {
-            name: _views.read_published(client, target, name, objects)
-            for name in _views.standard_views(objects)
-            if not wanted or name in wanted
-        }
+        published: dict[str, Published] = {}
+        to_read = [
+            name for name in sorted(_views.standard_views(objects)) if not wanted or name in wanted
+        ]
+        for position, name in enumerate(to_read, 1):
+            _progress.report("Reading views", name, position, len(to_read))
+            published[name] = _views.read_published(client, target, name, objects)
     finally:
         client.close()
     unmanaged = {n for n, view in published.items() if not view.legacy and n not in paths}

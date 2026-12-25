@@ -181,7 +181,7 @@ Nota sui controlli:
   2. Aggiungere `_progress.py`.
   3. Chiamare `report` in `auth`, `catalog`, `reading` e `_typed_views`.
 
-### [ ] T12 – Fasi di viste, tabelle ed esportazioni
+### [x] T12 – Fasi di viste, tabelle ed esportazioni
 
 - Criteri: 12-C14 (oggetto e conteggio), 12-C16
 - Dipende da: T11

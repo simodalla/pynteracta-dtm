@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import structlog
 from google.cloud.bigquery import Table, TableReference
 
-from pynteracta_dtm import _views, auth
+from pynteracta_dtm import _progress, _views, auth
 from pynteracta_dtm._bigquery import WRITE_TIMEOUT, write_failure
 from pynteracta_dtm._views import ColumnChanges
 from pynteracta_dtm.content import same_text
@@ -313,7 +313,9 @@ def _dependencies(
     known = standard | set(considered)
     graph: _views.Graph = {name: files.get(name, set()) & known for name in considered}
     unknown: dict[str, str] = {}
-    for name in sorted(standard - (set(considered) & set(files))):
+    others = sorted(standard - (set(considered) & set(files)))
+    for position, name in enumerate(others, 1):
+        _progress.report("Reading views", name, position, len(others))
         view = read(name)
         if view.legacy:
             unknown[name] = "it is written in legacy SQL"
@@ -529,7 +531,10 @@ def plan_views(
             adopt,
             force,
         )
-        views = [planner.plan(name) for name in _ordered(considered, dependencies.upstream)]
+        views: list[ViewDeploy] = []
+        for position, name in enumerate(_ordered(considered, dependencies.upstream), 1):
+            _progress.report("Checking views", name, position, len(considered))
+            views.append(planner.plan(name))
         contents = {
             name: _Content(
                 files[name],
@@ -624,8 +629,10 @@ class _Publisher:
             if view.action == "unchanged":
                 self.results[view.name] = replace(view, outcome="unchanged")
         try:
-            for view in self.plan.views:
-                if self.stopped is None and view.action in _WRITES:
+            to_write = [view for view in self.plan.views if view.action in _WRITES]
+            for position, view in enumerate(to_write, 1):
+                if self.stopped is None:
+                    _progress.report("Publishing", view.name, position, len(to_write))
                     self._publish(view)
         except KeyboardInterrupt as exc:
             if self.sending is None or self.sending.name in self.results:
@@ -740,7 +747,8 @@ class _Publisher:
         names = [name for name, found in self.plan._readers.items() if found.uses & replaced]
         cause = "interrupted"
         try:
-            for name in names:
+            for position, name in enumerate(names, 1):
+                _progress.report("Checking dependent views", name, position, len(names))
                 text = _views.read_text(self.target, self.plan._readers[name].raw_name)
                 self.downstream[name] = as_check(
                     name, _views.dry_run(self.client, self.target, name, text)

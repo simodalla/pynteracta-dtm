@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
-from pynteracta_dtm import _exports, _views, auth
+from pynteracta_dtm import _exports, _progress, _views, auth
 from pynteracta_dtm._exports import ExportDeclaration
 
 if TYPE_CHECKING:
@@ -114,7 +114,8 @@ def check_exports(
         client = auth.bigquery_client(resolved)
         try:
             objects = _views.list_objects(client, target.views)
-            for declaration in to_try:
+            for position, declaration in enumerate(to_try, 1):
+                _progress.report("Checking exports", declaration.name, position, len(to_try))
                 results[declaration.name] = _check(client, target, declaration, objects)
         finally:
             client.close()
