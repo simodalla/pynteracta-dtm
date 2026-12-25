@@ -3,9 +3,14 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+from dataclasses import dataclass
+
 import bigquery_fakes as bf
 import google_fakes as gf
 import pytest
+import structlog
 import tasks_helpers as th
 from exports_helpers import CSV, profile_of, program
 from tables_helpers import (
@@ -17,6 +22,7 @@ from tables_helpers import (
     program_source,
     publish_source,
 )
+from terminal_fakes import FakeTerminal
 
 from pynteracta_dtm import (
     _progress,
@@ -33,6 +39,7 @@ from pynteracta_dtm import (
     views,
 )
 from pynteracta_dtm._progress import Step
+from pynteracta_dtm.cli import _progress as line
 from pynteracta_dtm.logging import configure_logging
 
 TABLE = "EXAMPLE_TABLE"
@@ -402,3 +409,152 @@ def test_a_broken_listener_does_not_change_the_outcome_of_a_deploy(deploy_bigque
         report = deploy.deploy_views(resolved, deploy.plan_views(resolved))
 
     assert [view.outcome for view in report.views] == ["created"]
+
+
+# --- Riga sullo standard error (T13) ----------------------------------------------------------
+
+
+@dataclass
+class Seconds:
+    """Un orologio che avanza solo a mano."""
+
+    now: float = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def seconds():
+    return Seconds()
+
+
+@pytest.fixture
+def open_terminal(monkeypatch):
+    """Mette lo standard error su un terminale simulato di 60 colonne.
+
+    Lo fa il test e non la fixture: tra la preparazione e il test pytest rimette il suo.
+    """
+
+    def _open():
+        found = FakeTerminal()
+        monkeypatch.setattr(sys, "stderr", found)
+        monkeypatch.setenv("TERM", "xterm-256color")
+        monkeypatch.setenv("COLUMNS", "60")
+        return found
+
+    return _open
+
+
+@pytest.mark.criterio("12-C14")
+def test_the_line_shows_phase_item_count_and_time(open_terminal, seconds):
+    terminal = open_terminal()
+    with line.progress(clock=seconds):
+        assert terminal.screen() == []
+        _progress.report("Connecting")
+        assert terminal.screen() == ["Connecting 0s"]
+        seconds.now += 7.9
+        _progress.report("Copying", "example_table", 2, 5)
+        assert terminal.screen() == ["Copying example_table (2 of 5) 7s"]
+        seconds.now += 65
+        _progress.report("Listing objects", "example_read")
+        assert terminal.screen() == ["Listing objects example_read 1m12s"]
+    assert terminal.screen() == []
+    assert terminal.cursor_visible()
+
+
+@pytest.mark.criterio("12-C14")
+def test_the_time_moves_without_new_steps(open_terminal, seconds):
+    terminal = open_terminal()
+    with line.progress(clock=seconds) as live:
+        _progress.report("Copying", "example_table", 1, 1)
+        seconds.now += 3
+        live.refresh()
+        assert terminal.screen() == ["Copying example_table (1 of 1) 3s"]
+
+
+@pytest.mark.criterio("12-C14")
+def test_a_long_line_is_shortened_and_names_are_literal(open_terminal, seconds):
+    terminal = open_terminal()
+    with line.progress(clock=seconds):
+        _progress.report("Checking views", "[b]example[/b] :smile:", 1, 2)
+        assert terminal.screen() == ["Checking views [b]example[/b] :smile: (1 of 2) 0s"]
+        _progress.report("Checking views", "example_" + "x" * 100, 2, 2)
+        (shown,) = terminal.screen()
+        assert len(shown) <= 60  # noqa: PLR2004
+        assert shown.startswith("Checking views example_xxx")
+        assert shown.endswith("…")
+    assert terminal.screen() == []
+
+
+@pytest.mark.criterio("12-C14")
+@pytest.mark.parametrize("error", [ValueError, KeyboardInterrupt])
+def test_the_line_goes_away_after_an_error(open_terminal, seconds, error):
+    terminal = open_terminal()
+
+    def copy() -> None:
+        with line.progress(clock=seconds):
+            _progress.report("Copying", "example_table", 1, 2)
+            assert terminal.screen() != []
+            raise error
+
+    with pytest.raises(error):
+        copy()
+
+    assert terminal.screen() == []
+    assert terminal.cursor_visible()
+    assert sys.stderr is terminal
+    _progress.report("Copying")
+    assert terminal.screen() == []
+
+
+@pytest.mark.criterio("12-C14")
+def test_a_log_during_the_wait_is_whole(open_terminal, seconds):
+    terminal = open_terminal()
+    configure_logging("info")
+
+    with line.progress(clock=seconds):
+        _progress.report("Copying", "example_table", 1, 2)
+        logging.getLogger("example").warning("first [b]message[/b]")
+        structlog.get_logger("example").info("second.event", count=3)
+        shown = terminal.screen()
+        assert shown[0] == "WARNING example: first [b]message[/b]"
+        assert shown[-1] == "Copying example_table (1 of 2) 0s"
+        # Più largo del terminale: va a capo, senza perdere nulla.
+        assert "event='second.event' count=3" in " ".join(shown[1:-1])
+
+    assert terminal.screen() == shown[:-1]
+
+
+@pytest.mark.criterio("12-C15")
+def test_standard_output_stays_where_it_is(open_terminal, seconds, capsys):
+    terminal = open_terminal()
+    with line.progress(clock=seconds):
+        _progress.report("Copying")
+        print("example row")
+
+    assert capsys.readouterr().out == "example row\n"
+    assert "example row" not in terminal.getvalue()
+
+
+@pytest.mark.criterio("12-C15")
+@pytest.mark.parametrize("term", ["dumb", "unknown"])
+def test_nothing_on_a_dumb_terminal(open_terminal, seconds, monkeypatch, term):
+    terminal = open_terminal()
+    monkeypatch.setenv("TERM", term)
+
+    with line.progress(clock=seconds):
+        _progress.report("Copying")
+
+    assert terminal.getvalue() == ""
+
+
+@pytest.mark.criterio("12-C15")
+def test_nothing_without_a_terminal_whatever_the_environment(seconds, monkeypatch, capsys):
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("FORCE_COLOR", "1")
+
+    with line.progress(clock=seconds):
+        _progress.report("Copying")
+
+    assert capsys.readouterr() == ("", "")

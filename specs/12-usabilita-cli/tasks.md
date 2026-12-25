@@ -194,7 +194,7 @@ Nota sui controlli:
   2. Chiamare `report` in `views`, `deploy`, `tables`, `materialize`, `exports` ed `export_run`, prima
      di ogni invio.
 
-### [ ] T13 – Riga di avanzamento sullo standard error
+### [x] T13 – Riga di avanzamento sullo standard error
 
 - Criteri: 12-C14, 12-C15
 - Dipende da: T11
