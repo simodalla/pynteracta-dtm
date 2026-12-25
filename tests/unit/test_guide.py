@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""La guida per gli agenti: ``guide`` (spec 06, 07, 08, 09 e 10)."""
+"""La guida per gli agenti: ``guide`` (spec 06, 07, 08, 09, 10 e 12)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from pynteracta_dtm import __version__, _exports, _tables, content
 from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli._common import EXIT_SUCCESS
+from pynteracta_dtm.cli.tasks import SHORT_FIELDS
 
 # I comandi citati stanno in codice: "`views check …`" o "pynteracta-dtm views check …".
 GROUPS = {"auth", "catalog", "config", "content", "export", "tables", "tasks", "views"}
@@ -370,3 +371,48 @@ def test_the_guide_explains_the_exit_codes_of_the_tasks():
     assert "`tasks get`" in rows["1"]
     assert "`tasks list`" in rows["7"]
     assert "`tasks get`" in rows["7"]
+
+
+# --- Formato di uscita e scelta dei campi (spec 12) ------------------------------------------
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_guide_advises_the_variable_of_the_output():
+    text = section("What you work with")
+
+    assert "Set `PYNTERACTA_DTM_OUTPUT=json`" in text
+    assert "`--output json`, or `-o json`, before or after the command" in text
+    assert "after the command wins" in text
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_examples_put_the_output_in_the_two_positions():
+    text = content.guide_text()
+
+    assert "pynteracta-dtm --output json catalog list" in text
+    assert "pynteracta-dtm catalog list --output json" in text
+
+
+@pytest.mark.criterio("12-C18")
+@pytest.mark.parametrize("title", ["Explore", "Tasks", "Limits"])
+def test_the_guide_describes_the_choice_of_fields(title):
+    assert "`--fields`" in section(title)
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_examples_choose_the_fields_of_tasks_and_preview():
+    text = content.guide_text()
+
+    assert re.search(r"(?m)^pynteracta-dtm preview .*--fields ", text)
+    assert re.search(r"(?m)^pynteracta-dtm .*tasks list .*--fields ", text)
+    assert re.search(r"(?m)^pynteracta-dtm .*tasks get .*--fields ", text)
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_guide_lists_the_fields_of_the_table_of_tasks():
+    text = section("Tasks")
+    (listed,) = re.findall(r"the table of `tasks list` shows only (.*?);", text)
+
+    assert tuple(re.findall(r"`(\w+)`", listed)) == SHORT_FIELDS
+    assert "and with `--names` also" in listed
+    assert "JSON and exported files have all the fields" in text

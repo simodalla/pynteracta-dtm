@@ -25,8 +25,15 @@ dataset that have a file, the second only tables of the custom dataset that have
 commands need a profile and an open Google session: if one exits with 3 or 4, ask the person you work with to fix the profile or to run
 `pynteracta-dtm auth login`. Do not try to log in yourself.
 
-Add `--output json` right after `pynteracta-dtm` to get JSON on standard output. Warnings and logs
-go to standard error.
+Set `PYNTERACTA_DTM_OUTPUT=json` in your environment once, and every command that shows data prints
+JSON on standard output. For a single command use `--output json`, or `-o json`, before or after the
+command; when both positions are used, the one after the command wins. An option wins over the
+variable. Warnings, logs and errors are always text, on standard error.
+
+```bash
+export PYNTERACTA_DTM_OUTPUT=json
+pynteracta-dtm catalog list
+```
 
 ## Workflow
 
@@ -41,23 +48,25 @@ go to standard error.
 
 ```bash
 pynteracta-dtm --output json catalog list
+pynteracta-dtm catalog list --output json
 pynteracta-dtm --output json catalog schema EXAMPLE_TASKS
 pynteracta-dtm --output json catalog fields DATAMART_COMM1234_POST_M
 ```
 
-- `catalog list` lists the tables and views of the two datasets.
+- `catalog list` lists the tables and views of the two datasets. The first two lines do the same.
 - `catalog schema` shows the columns of one of them; add `--dataset custom` for a custom view.
 - `catalog fields` maps the columns of a community view to the Interacta fields.
 
 Prefer the catalog to the data: it costs nothing and shows no rows. When you need to see values:
 
 ```bash
-pynteracta-dtm preview EXAMPLE_TASKS --max-rows 3
+pynteracta-dtm preview EXAMPLE_TASKS --max-rows 3 --fields task_id,status
 pynteracta-dtm query --dry-run "SELECT task_id FROM example_read.EXAMPLE_TASKS"
 pynteracta-dtm query "SELECT status, COUNT(*) AS n FROM example_read.EXAMPLE_TASKS GROUP BY status"
 ```
 
-- `preview` shows a few rows of a table or view.
+- `preview` shows a few rows of a table or view. `--fields` takes the names of the columns you need,
+  separated by commas: only those are read and shown, in that order.
 - `query` runs a single read. `query --dry-run` only estimates its bytes.
 
 Rows can contain personal data, and what a command prints reaches you. Read as few rows and columns
@@ -71,7 +80,8 @@ the global views of the platform and give each task with the same fields.
 ```bash
 pynteracta-dtm --output json tasks list --state open --due-to 2030-01-31
 pynteracta-dtm --output json tasks list --community 7 --modified-since 2030-01-01
-pynteracta-dtm --output json tasks get 42
+pynteracta-dtm --output json tasks list --state open --fields task_id,title,due_at
+pynteracta-dtm --output json tasks get 42 --fields title,state
 ```
 
 - `tasks list` lists the tasks, ordered by id. Deleted tasks are left out; `--include-deleted`
@@ -88,6 +98,13 @@ pynteracta-dtm --output json tasks get 42
   (an IANA name, for example `UTC`); dates without an offset in the filters are read in that zone.
 - `max_rows` limits the tasks on screen; `--export` followed by a path writes every matching task to a file
   (csv, json, yaml or parquet), with dates in UTC unless `--timezone` is given.
+- Ask only for the fields you need with `--fields`, followed by their names separated by commas, on
+  `tasks list` and `tasks get`: only those are read, shown and exported, in that order. Filters also
+  work on fields you do not ask for.
+- Without `--fields`, the table of `tasks list` shows only `task_id`, `post_id`, `title`, `state`,
+  `due_at`, `assignee_user_id`, `assignee_group_id` and `community_id`, and with `--names` also
+  `assignee_first_name`, `assignee_last_name`, `assignee_email` and `assignee_group_name`; JSON and
+  exported files have all the fields.
 - Fields hidden by `hidden_columns`, by field name or by column name, are not read or shown.
 
 Names and emails of the assignees are personal data, and `tasks list` and `tasks get` leave them
@@ -106,6 +123,8 @@ The profile sets these limits. Options and environment variables can make `max_r
 - `max_rows`: the most rows shown on screen by `query` and `preview`.
 - `hidden_columns`: columns that `preview` never reads or shows. Do not select them with `query`,
   and do not put them in a view, unless you are asked to.
+- `--fields` never goes around a limit. A hidden field, a field that does not exist, or a name or
+  email of the assignees without `--names` exits with 2, and the message says which field and why.
 - `max_bytes_billed`: the most bytes a query can bill. A query over it does not run.
 
 ## View files
@@ -340,8 +359,8 @@ again writes the same files again.
 | --- | --- |
 | 0 | success |
 | 1 | generic error, for example a file that cannot be written; `tasks get` of a task that does not exist |
-| 2 | wrong usage: unknown option or view name, SQL that is not a single read |
-| 3 | profile not valid or incomplete, or content repository missing |
+| 2 | wrong usage: unknown option or view name, a field that `--fields` cannot read, SQL that is not a single read |
+| 3 | profile not valid or incomplete, `PYNTERACTA_DTM_OUTPUT` not valid, or content repository missing |
 | 4 | Google session missing, expired or revoked |
 | 5 | error from BigQuery or from the network; in a deploy or materialization, also a write that BigQuery refused |
 | 6 | query refused because of its cost; in `tables materialize` and `export run`, also a copy or an export over the limit |

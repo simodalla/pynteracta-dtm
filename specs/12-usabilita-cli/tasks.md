@@ -235,7 +235,7 @@ Nota sui controlli:
   1. Scrivere i test.
   2. Se uno fallisce, correggere il codice, non il test.
 
-### [ ] T16 – Guida per l'agente
+### [x] T16 – Guida per l'agente
 
 - Criteri: 12-C18 (guida)
 - Dipende da: T03, T09, T10
