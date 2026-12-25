@@ -10,9 +10,11 @@ import typer
 from pynteracta_dtm.cli._common import (
     EXIT_GENERIC,
     OutputFormat,
+    OutputOption,
     config_errors,
     fail,
     get_state,
+    output_state,
     print_json,
     print_table,
 )
@@ -33,9 +35,9 @@ app = typer.Typer(help="Manage configuration profiles.", no_args_is_help=True)
 
 
 @app.command("show")
-def show(ctx: typer.Context) -> None:
+def show(ctx: typer.Context, output: OutputOption = None) -> None:
     """Show the resolved profile: every field, its effective value and where it comes from."""
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with config_errors():
         resolved = state.resolve()
     values = resolved.settings.model_dump(mode="json")
@@ -69,9 +71,10 @@ def _as_text(value: object) -> object:
 def get(
     ctx: typer.Context,
     key: Annotated[str, typer.Argument(help="Profile key, e.g. project.")],
+    output: OutputOption = None,
 ) -> None:
     """Print the value of KEY as written in the profile of the config file."""
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with config_errors():
         if key not in Profile.model_fields:
             raise ConfigurationError(
@@ -92,9 +95,9 @@ def get(
 
 
 @app.command("list")
-def list_profiles(ctx: typer.Context) -> None:
+def list_profiles(ctx: typer.Context, output: OutputOption = None) -> None:
     """List the profiles of the config file and their keys; '*' marks the current one."""
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with config_errors():
         config, raw = read_file_values(state.config_file)
     profiles: dict[str, dict[str, object]] = raw.get("profiles", {})

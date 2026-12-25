@@ -23,7 +23,14 @@ from pynteracta_dtm.cli import reading as _reading_cli
 from pynteracta_dtm.cli import tables as _tables_cli
 from pynteracta_dtm.cli import tasks as _tasks_cli
 from pynteracta_dtm.cli import views as _views_cli
-from pynteracta_dtm.cli._common import EXIT_CONFIG, CliState, LogLevel, OutputFormat, fail
+from pynteracta_dtm.cli._common import (
+    EXIT_CONFIG,
+    OUTPUT_ENV,
+    CliState,
+    LogLevel,
+    OutputFormat,
+    fail,
+)
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
 _HELP = "--help"
@@ -108,8 +115,15 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
         Path | None, typer.Option("--config-file", help="Path of the config file.")
     ] = None,
     output: Annotated[
-        OutputFormat, typer.Option("--output", help="Output format on screen.")
-    ] = OutputFormat.TABLE,
+        OutputFormat | None,
+        typer.Option(
+            "--output",
+            "-o",
+            help="Output format on screen (default: table), also accepted after the command. "
+            f"The environment variable {OUTPUT_ENV} sets it when no option does.",
+            show_default=False,
+        ),
+    ] = None,
     log_level: Annotated[
         LogLevel | None,
         typer.Option(

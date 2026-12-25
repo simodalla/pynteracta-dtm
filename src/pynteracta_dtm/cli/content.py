@@ -6,7 +6,13 @@ from __future__ import annotations
 import typer
 
 from pynteracta_dtm import __version__, content
-from pynteracta_dtm.cli._common import OutputFormat, get_state, print_json, view_errors
+from pynteracta_dtm.cli._common import (
+    OutputFormat,
+    OutputOption,
+    output_state,
+    print_json,
+    view_errors,
+)
 
 app = typer.Typer(
     help=(
@@ -23,13 +29,13 @@ def _group() -> None:
 
 
 @app.command("init")
-def init_command(ctx: typer.Context) -> None:
+def init_command(ctx: typer.Context, output: OutputOption = None) -> None:
     """Prepare the content repository in the content_dir of the profile.
 
     Creates the views/, tables/ and exports/ directories, AGENTS.md (a template for your
     conventions) and CLAUDE.md. Existing files are never overwritten.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with view_errors(state):
         result = content.init_content(state.resolve())
     if state.output is OutputFormat.JSON:
@@ -42,10 +48,10 @@ def init_command(ctx: typer.Context) -> None:
         typer.echo(f"Skipped {name} (already exists)")
 
 
-def guide(ctx: typer.Context) -> None:
+def guide(ctx: typer.Context, output: OutputOption = None) -> None:
     """Print the guide for coding agents: commands, view files, limits and exit codes."""
     text = content.guide_text()
-    if get_state(ctx).output is OutputFormat.JSON:
+    if output_state(ctx, output).output is OutputFormat.JSON:
         print_json({"version": __version__, "guide": text})
         return
     typer.echo(text, nl=False)

@@ -3,12 +3,179 @@
 
 from __future__ import annotations
 
-import pytest
-from bigquery_fakes import table_rows
+import json
 
-from pynteracta_dtm.cli._common import print_json, print_table
+import pytest
+from bigquery_fakes import (
+    COMMUNITY_VIEW,
+    READ_DATASET,
+    FakeObject,
+    column,
+    table_rows,
+)
+from typer.testing import CliRunner
+
+from pynteracta_dtm.cli import app
+from pynteracta_dtm.cli._common import (
+    EXIT_CONFIG,
+    EXIT_SUCCESS,
+    EXIT_USAGE,
+    OUTPUT_ENV,
+    print_json,
+    print_table,
+)
 
 NARROW = 80
+TABLE = "EXAMPLE_TABLE"
+JSON_FORMS = (["--output", "json"], ["-o", "json"])
+
+# I comandi in cui il formato ha effetto, con gli argomenti di una chiamata che riesce.
+COMMANDS: dict[str, list[str]] = {
+    "config show": [],
+    "config get": ["project"],
+    "config list": [],
+    "auth status": [],
+    "catalog list": [],
+    "catalog schema": [TABLE],
+    "catalog fields": [COMMUNITY_VIEW],
+    "content init": [],
+    "guide": [],
+}
+
+runner = CliRunner()
+
+
+@pytest.fixture
+def cli(content_repo, exports_bigquery, memory_keychain):
+    """La CLI con un profilo, un repository e un datamart finti su cui ogni comando riesce."""
+    client = exports_bigquery
+    columns = [column("example_id", "INTEGER"), column("example_name")]
+    rows = [{"example_id": 1, "example_name": "Example Person"}]
+    client.add(READ_DATASET, TABLE, FakeObject("TABLE", columns=columns, rows=rows))
+    client.add(READ_DATASET, COMMUNITY_VIEW, FakeObject(columns=[column("id_7")]))
+
+    def run(*args, env=None):
+        return runner.invoke(app, ["--config-file", str(content_repo.config), *args], env=env)
+
+    run("content", "init")  # la prima volta crea i file, le altre li salta
+    client.calls.clear()
+    client.built = 0
+    return run
+
+
+@pytest.fixture(params=COMMANDS)
+def command(request):
+    return [*request.param.split(), *COMMANDS[request.param]]
+
+
+def is_json(result):
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    try:
+        json.loads(result.stdout)
+    except ValueError:
+        return False
+    return True
+
+
+# --- Posizioni dell'opzione -------------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C01")
+def test_the_option_works_before_and_after_the_command(cli, command):
+    expected = cli("--output", "json", *command)
+    assert is_json(expected)
+
+    found = [cli("-o", "json", *command), *(cli(*command, *form) for form in JSON_FORMS)]
+
+    for result in found:
+        assert (result.stdout, result.exit_code) == (expected.stdout, expected.exit_code)
+
+
+@pytest.mark.criterio("12-C01")
+def test_an_unknown_format_is_a_usage_error_in_both_positions(cli, command):
+    for args in (["--output", "xml", *command], [*command, "--output", "xml"]):
+        result = cli(*args)
+        assert result.exit_code == EXIT_USAGE
+        assert result.stdout == ""
+
+
+@pytest.mark.criterio("12-C01")
+def test_a_command_without_a_format_refuses_the_option_after_it(cli):
+    result = cli("config", "set", "max_rows", "5", "--output", "json")
+
+    assert result.exit_code == EXIT_USAGE
+    assert "No such option" in result.stderr
+
+
+@pytest.mark.criterio("12-C02")
+def test_the_option_after_the_command_wins(cli, command):
+    assert not is_json(cli("--output", "json", *command, "--output", "table"))
+    assert is_json(cli("--output", "table", *command, "--output", "json"))
+
+
+# --- Variabile d'ambiente ---------------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C03")
+@pytest.mark.parametrize("value", ["json", "JSON", " Json "])
+def test_the_variable_gives_the_format_without_options(cli, command, value):
+    assert is_json(cli(*command, env={OUTPUT_ENV: value}))
+
+
+@pytest.mark.criterio("12-C03")
+def test_an_option_wins_over_the_variable(cli, command):
+    env = {OUTPUT_ENV: "json"}
+
+    assert not is_json(cli("--output", "table", *command, env=env))
+    assert not is_json(cli(*command, "-o", "table", env=env))
+
+
+@pytest.mark.criterio("12-C03")
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_an_empty_or_missing_variable_means_table(cli, command, value):
+    assert not is_json(cli(*command, env={OUTPUT_ENV: value}))
+
+
+@pytest.mark.criterio("12-C04")
+def test_an_invalid_variable_is_a_configuration_error_before_the_network(
+    cli, command, exports_bigquery
+):
+    result = cli(*command, env={OUTPUT_ENV: "xml"})
+
+    assert result.exit_code == EXIT_CONFIG
+    assert result.stdout == ""
+    assert f"invalid value for {OUTPUT_ENV}: use one of table, json" in result.stderr
+    assert exports_bigquery.built == 0
+
+
+@pytest.mark.criterio("12-C04")
+def test_an_invalid_variable_does_not_matter_with_an_option(cli, command):
+    env = {OUTPUT_ENV: "xml"}
+
+    assert is_json(cli("--output", "json", *command, env=env))
+    assert is_json(cli(*command, "--output", "json", env=env))
+
+
+@pytest.mark.criterio("12-C04")
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--help"],
+        ["config", "--help"],
+        ["config", "show", "--help"],
+        ["--version"],
+        ["config", "set", "max_rows", "5"],
+    ],
+    ids=" ".join,
+)
+def test_an_invalid_variable_does_not_matter_where_the_format_is_not_used(cli, args):
+    assert cli(*args, env={OUTPUT_ENV: "xml"}).exit_code == EXIT_SUCCESS
+
+
+@pytest.mark.criterio("12-C04")
+def test_the_help_names_the_variable():
+    assert OUTPUT_ENV in runner.invoke(app, ["--help"]).stdout
+
 
 # --- Resa a terminale -------------------------------------------------------------------------
 

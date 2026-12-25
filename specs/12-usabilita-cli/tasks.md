@@ -32,7 +32,7 @@ Nota sui controlli:
   1. Scrivere i test che mancano, senza ripetere quelli che ci sono già.
   2. Vederli verdi senza toccare il codice.
 
-### [ ] T02 – Formato risolto, e `--output` dopo i comandi `config`, `auth`, `catalog` e `content`
+### [x] T02 – Formato risolto, e `--output` dopo i comandi `config`, `auth`, `catalog` e `content`
 
 - Criteri: 12-C01, 12-C02, 12-C03, 12-C04 (per questi comandi)
 - Dipende da: nessuno

@@ -9,10 +9,10 @@ import shlex
 import sys
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -55,6 +55,9 @@ EXIT_REFUSED = 9  # `views deploy`, `tables materialize`: rifiutata per protegge
 EXIT_UNCERTAIN = 10  # `views deploy`, `tables materialize`: non si sa se una scrittura è avvenuta
 
 
+OUTPUT_ENV = "PYNTERACTA_DTM_OUTPUT"
+
+
 class LogLevel(StrEnum):
     """Livello dei log della CLI, dall'opzione globale ``--log-level``."""
 
@@ -77,12 +80,13 @@ class CliState:
     """Opzioni globali della CLI, messe dal callback radice in ``ctx.obj``.
 
     ``fields`` contiene gli override dei campi del profilo dati con le opzioni globali, come
-    testo: la convalida la fa il profilo, così un valore sbagliato dà il codice 3.
+    testo: la convalida la fa il profilo, così un valore sbagliato dà il codice 3. ``output`` è
+    ``None`` se l'opzione globale non è data: il formato lo risolve :func:`output_state`.
     """
 
     profile: str | None = None
     config_file: Path | None = None
-    output: OutputFormat = OutputFormat.TABLE
+    output: OutputFormat | None = None
     fields: dict[str, str | None] = field(default_factory=dict)
 
     def overrides(self) -> dict[str, str]:
@@ -100,6 +104,40 @@ def get_state(ctx: typer.Context) -> CliState:
     """Lo stato globale del comando; vuoto se il comando è invocato senza il callback radice."""
     state = ctx.find_root().obj
     return state if isinstance(state, CliState) else CliState()
+
+
+OutputOption = Annotated[
+    OutputFormat | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help="Output format on screen; it wins over the global option.",
+        show_default=False,
+    ),
+]
+
+
+def _env_output() -> OutputFormat:
+    """Il formato della variabile d'ambiente, o ``table`` se è assente o vuota; non valido → 3."""
+    text = os.environ.get(OUTPUT_ENV, "").strip().lower()
+    if not text:
+        return OutputFormat.TABLE
+    try:
+        return OutputFormat(text)
+    except ValueError:
+        message = f"invalid value for {OUTPUT_ENV}: use one of {', '.join(OutputFormat)}"
+        raise fail(message, EXIT_CONFIG) from None
+
+
+def output_state(ctx: typer.Context, option: OutputFormat | None) -> CliState:
+    """Lo stato del comando con il formato risolto.
+
+    Vale l'opzione dopo il comando (``option``), poi quella globale, poi la variabile d'ambiente,
+    poi ``table``. La variabile si legge solo se decide: una non valida non impedisce di usare
+    un'opzione. Va chiamata per prima dai comandi che usano il formato.
+    """
+    state = get_state(ctx)
+    return replace(state, output=option or state.output or _env_output())
 
 
 def fail(message: str, code: int) -> typer.Exit:
