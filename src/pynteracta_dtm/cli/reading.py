@@ -16,8 +16,9 @@ from pynteracta_dtm.cli._common import (
     EXIT_GENERIC,
     CliState,
     OutputFormat,
+    OutputOption,
     fail,
-    get_state,
+    output_state,
     print_json,
     print_table,
     read_errors,
@@ -119,13 +120,14 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ] = None,
     export_path: ExportOption = None,
     export_format: ExportFormatOption = None,
+    output: OutputOption = None,
 ) -> None:
     """Run a read-only SQL query on the datamart, within the bytes billed cap.
 
     Unqualified table names are in the read dataset of the profile. With --export every row
     is written to the file, page by page.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     if dry_run and export_path is not None:
         raise typer.BadParameter("cannot be used with --dry-run", param_hint="--export")
     text = _sql_text(sql, file)
@@ -179,12 +181,13 @@ def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ] = None,
     export_path: ExportOption = None,
     export_format: ExportFormatOption = None,
+    output: OutputOption = None,
 ) -> None:
     """Show a few rows of a table or view, without the hidden columns of the profile.
 
     Tables are read directly, at no cost; views with a capped query.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     fmt = _export_format(state, export_path, export_format)
     with read_errors(state):
         resolved = state.resolve()

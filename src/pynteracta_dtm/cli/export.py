@@ -18,10 +18,11 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
     export_errors,
     fail,
-    get_state,
     login_command,
+    output_state,
     print_json,
     print_table,
 )
@@ -50,12 +51,13 @@ def check_command(
         list[str] | None,
         typer.Argument(help="Exports to check. Default: all of them.", show_default=False),
     ] = None,
+    output: OutputOption = None,
 ) -> None:
     """Check the export declarations, with a free dry run of their sources.
 
     Exits with 7 if at least one declaration is not valid.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with export_errors(state):
         results = exports.check_exports(state.resolve(), names or ())
     for result in results:
@@ -194,6 +196,7 @@ def run_command(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and write nothing.")
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Write the declared exports to files in the export directory of the profile.
 
@@ -202,7 +205,7 @@ def run_command(
     valid (7) or is over the limit of bytes (6). An export that fails does not stop the others:
     the command exits with the code of the first one that failed, in name order.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     as_json = state.output is OutputFormat.JSON
     with export_errors(state):
         resolved = state.resolve()

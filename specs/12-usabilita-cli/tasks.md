@@ -48,7 +48,7 @@ Nota sui controlli:
   3. Dare `-o` all'opzione globale, senza predefinito, con la variabile nell'aiuto.
   4. Applicare l'opzione a `config show|get|list`, `auth status`, `catalog`, `content init` e `guide`.
 
-### [ ] T03 – `--output` dopo gli altri comandi
+### [x] T03 – `--output` dopo gli altri comandi
 
 - Criteri: 12-C01, 12-C02, 12-C03, 12-C04
 - Dipende da: T02

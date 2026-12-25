@@ -6,16 +6,21 @@ from __future__ import annotations
 import json
 
 import pytest
+import tasks_helpers
 from bigquery_fakes import (
     COMMUNITY_VIEW,
     READ_DATASET,
     FakeObject,
+    FakeQuery,
     column,
     table_rows,
 )
+from exports_helpers import declaration, view_source
+from tables_helpers import REPLACE
+from typer.main import get_command
 from typer.testing import CliRunner
 
-from pynteracta_dtm.cli import app
+from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli._common import (
     EXIT_CONFIG,
     EXIT_SUCCESS,
@@ -40,19 +45,41 @@ COMMANDS: dict[str, list[str]] = {
     "catalog fields": [COMMUNITY_VIEW],
     "content init": [],
     "guide": [],
+    "query": ["SELECT 1"],
+    "preview": [TABLE],
+    "tasks list": [],
+    "tasks get": ["1"],
+    "views pull": [],
+    "views check": [],
+    "views diff": [],
+    "views deploy": ["--dry-run"],
+    "tables check": [],
+    "tables materialize": ["--dry-run"],
+    "export check": [],
+    "export run": ["--dry-run"],
 }
 
 runner = CliRunner()
 
 
 @pytest.fixture
-def cli(content_repo, exports_bigquery, memory_keychain):
+def cli(content_repo, exports_bigquery, memory_keychain, clock, tmp_path):
     """La CLI con un profilo, un repository e un datamart finti su cui ogni comando riesce."""
     client = exports_bigquery
     columns = [column("example_id", "INTEGER"), column("example_name")]
     rows = [{"example_id": 1, "example_name": "Example Person"}]
     client.add(READ_DATASET, TABLE, FakeObject("TABLE", columns=columns, rows=rows))
     client.add(READ_DATASET, COMMUNITY_VIEW, FakeObject(columns=[column("id_7")]))
+    client.query_result = FakeQuery(columns=columns, rows=rows)
+    tasks_helpers.add_views(client)
+    client.dry_runs[tasks_helpers.FACT] = tasks_helpers.result([tasks_helpers.task_row(1)])
+    view_source(content_repo, client)
+    content_repo.write_table("example_table", REPLACE)
+    content_repo.write_export("example_export", declaration())
+    text = content_repo.config.read_text(encoding="utf-8")
+    export_dir = f"[profiles.example]\nexport_dir = '{tmp_path / 'out'}'\n"
+    text = text.replace("[profiles.example]\n", export_dir, 1)
+    content_repo.config.write_text(text, encoding="utf-8")
 
     def run(*args, env=None):
         return runner.invoke(app, ["--config-file", str(content_repo.config), *args], env=env)
@@ -105,6 +132,19 @@ def test_a_command_without_a_format_refuses_the_option_after_it(cli):
 
     assert result.exit_code == EXIT_USAGE
     assert "No such option" in result.stderr
+
+
+@pytest.mark.criterio("12-C01")
+def test_the_option_is_exactly_where_the_format_has_an_effect():
+    found = set()
+    for name, command in get_command(app).commands.items():
+        nested = {f"{name} {n}": c for n, c in getattr(command, "commands", {}).items()}
+        for path, leaf in (nested or {name: command}).items():
+            options = {option for parameter in leaf.params for option in parameter.opts}
+            if {"--output", "-o"} <= options:
+                found.add(path)
+
+    assert found == set(COMMANDS)
 
 
 @pytest.mark.criterio("12-C02")
@@ -170,6 +210,17 @@ def test_an_invalid_variable_does_not_matter_with_an_option(cli, command):
 )
 def test_an_invalid_variable_does_not_matter_where_the_format_is_not_used(cli, args):
     assert cli(*args, env={OUTPUT_ENV: "xml"}).exit_code == EXIT_SUCCESS
+
+
+@pytest.mark.criterio("12-C03")
+@pytest.mark.parametrize("args", [["views", "deploy"], ["tables", "materialize"]], ids=" ".join)
+def test_a_write_cannot_ask_when_the_variable_says_json(cli, args, monkeypatch):
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+
+    result = cli(*args, env={OUTPUT_ENV: "json"})
+
+    assert result.exit_code == EXIT_USAGE
+    assert "confirmation is not possible here" in result.stderr
 
 
 @pytest.mark.criterio("12-C04")

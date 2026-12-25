@@ -21,9 +21,10 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
     fail,
-    get_state,
     login_command,
+    output_state,
     print_json,
     print_table,
     view_errors,
@@ -57,12 +58,13 @@ def pull_command(
         bool,
         typer.Option("--force", help="Replace the files that differ from the published view."),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Import the published views of the custom dataset into the content repository.
 
     Files that differ from the published view are kept, unless --force is given.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with view_errors(state):
         results = views.pull_views(state.resolve(), names or (), force=force)
     for result in results:
@@ -103,12 +105,13 @@ def check_command(
             "--published", help="Check the views published in the custom dataset, not the files."
         ),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Check with a free dry run that the views are valid.
 
     Exits with 7 if at least one view is not valid.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with view_errors(state, action="read"):
         results = views.check_views(state.resolve(), names or (), published=published)
     for result in results:
@@ -141,12 +144,13 @@ def diff_command(
         bool,
         typer.Option("--exit-code", help="Exit with 8 if at least one view is not equal."),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Compare the files with the views published in the custom dataset.
 
     Differences go from the published view (-) to the file (+).
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with view_errors(state, action="read"):
         results = views.diff_views(state.resolve(), names or ())
     if state.output is OutputFormat.JSON:
@@ -334,6 +338,7 @@ def deploy_command(  # noqa: PLR0913
             help="Replace the named views even if they were changed by hand after the last deploy.",
         ),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Publish the files as views of the custom dataset.
 
@@ -341,7 +346,7 @@ def deploy_command(  # noqa: PLR0913
     not valid (7) or is refused to protect what is published (9). Exits with 10 if it is not known
     whether a write happened.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     if dry_run and yes:
         raise fail("--dry-run and --yes cannot be used together", EXIT_USAGE)
     as_json = state.output is OutputFormat.JSON

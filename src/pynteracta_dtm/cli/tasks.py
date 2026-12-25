@@ -20,8 +20,9 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
     fail,
-    get_state,
+    output_state,
     print_json,
     print_table,
     read_errors,
@@ -196,13 +197,14 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ] = None,
     export_path: ExportOption = None,
     export_format: ExportFormatOption = None,
+    output: OutputOption = None,
 ) -> None:
     """List the tasks, ordered by id; deleted tasks are left out unless asked.
 
     Filters of different kinds must all match; repeated values of one filter match any.
     With --export every matching task is written to the file.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     zone = _zone(timezone)
     start = _instant(due_from, zone, "--due-from")
     end = _instant(due_to, zone, "--due-to", end_of_day=True)
@@ -255,9 +257,10 @@ def get_command(
     task_id: Annotated[int, typer.Argument(metavar="ID", help="The task id, as in Interacta.")],
     names: NamesOption = False,
     timezone: TimezoneOption = None,
+    output: OutputOption = None,
 ) -> None:
     """Show one task by id, also when it is deleted."""
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     zone = _zone(timezone)
     with task_errors(state):
         resolved = state.resolve()

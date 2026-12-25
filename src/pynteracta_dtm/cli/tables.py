@@ -21,9 +21,10 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
     fail,
-    get_state,
     login_command,
+    output_state,
     print_json,
     print_table,
     table_errors,
@@ -53,12 +54,13 @@ def check_command(
         list[str] | None,
         typer.Argument(help="Tables to check. Default: all of them.", show_default=False),
     ] = None,
+    output: OutputOption = None,
 ) -> None:
     """Check the table declarations, with a free dry run of their source views.
 
     Exits with 7 if at least one declaration is not valid.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with table_errors(state):
         results = tables.check_tables(state.resolve(), names or ())
     for result in results:
@@ -222,6 +224,7 @@ def materialize_command(
     yes: Annotated[
         bool, typer.Option("--yes", help="Do not ask for confirmation. Checks still apply.")
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Copy the source views into the declared tables of the custom dataset.
 
@@ -229,7 +232,7 @@ def materialize_command(
     is not valid (7), is refused to protect what is there (9) or is over the limit of bytes (6).
     Exits with 10 if it is not known whether a write happened.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     if dry_run and yes:
         raise fail("--dry-run and --yes cannot be used together", EXIT_USAGE)
     as_json = state.output is OutputFormat.JSON
