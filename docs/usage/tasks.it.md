@@ -101,6 +101,34 @@ task viene elencato comunque.
 }
 ```
 
+## Scegliere i campi { #choose-the-fields }
+
+`--fields` accetta i nomi dei campi da mostrare, separati da virgole, su `tasks list` e `tasks get`:
+
+```bash
+pynteracta-dtm tasks list --state open --fields title,due_at
+pynteracta-dtm tasks get 42 --fields title,state --output json
+pynteracta-dtm tasks list --names --fields task_id,assignee_email --export example_tasks.csv
+```
+
+Da BigQuery si leggono solo le colonne che servono a quei campi, ai filtri e all'ordinamento. I campi
+escono nell'ordine in cui sono chiesti, nella tabella, in JSON e nel file esportato. Maiuscole e
+minuscole, spazi attorno ai nomi, nomi vuoti e ripetizioni non contano. I task restano ordinati per
+`task_id`, e i filtri funzionano anche su campi non chiesti.
+
+Senza `--fields`, la tabella di `tasks list` mostra solo questi campi, per restare leggibile:
+
+`task_id`, `post_id`, `title`, `state`, `due_at`, `assignee_user_id`, `assignee_group_id`,
+`community_id`
+
+e, con `--names`, anche i quattro campi dei nomi. JSON, file esportati e `tasks get` hanno tutti i
+campi.
+
+`--fields` non mostra mai più di quanto si potrebbe vedere senza. Il comando esce con 2 prima di ogni
+richiesta, e dice quale campo e perché, quando un campo non esiste, è
+[nascosto](#names-only-on-request) dal profilo, o è un campo dei nomi e manca `--names`; anche quando
+l'elenco non contiene nessun nome.
+
 ## Nomi solo su richiesta { #names-only-on-request }
 
 Nomi ed email degli assegnatari sono dati personali. Senza `--names` i comandi non leggono affatto
@@ -167,16 +195,19 @@ for task in result.tasks:
     print(task.task_id, task.due_at)
 
 task = tasks.get_task(profile, 42)
+due = tasks.list_tasks(profile, fields=("task_id", "due_at"))
 for page in tasks.iter_tasks(profile, tasks.TaskFilter(modified_since=datetime(2030, 1, 1, tzinfo=UTC))):
     print(len(page))
 tasks.export_tasks(profile, Path("example_tasks.parquet"))
 ```
 
 `list_tasks` restituisce una `TaskList` con i task, il totale, se l'elenco è stato tagliato dal
-suo `limit`, i campi nascosti, l'id del job e i byte. Senza `limit` restituisce tutti i task:
+suo `limit`, i campi nascosti, l'id del job e i byte. L'argomento `fields` vale per
+tutte e quattro le funzioni. Senza `limit` restituisce tutti i task:
 `max_rows` vale solo sullo schermo. Le date sono con fuso orario, in UTC. Le funzioni non stampano
 né leggono mai dal terminale. Uno schema di vista sbagliato solleva `ViewSchemaError`, un task
-mancante `TaskNotFoundError`, un filtro non valido `TaskFilterError`; si veda
+mancante `TaskNotFoundError`, un filtro non valido `TaskFilterError`, una scelta di `fields` non
+ammessa `FieldSelectionError`; si veda
 l'[API dei task](../api/tasks.md).
 
 ## Log { #logs }
@@ -191,7 +222,7 @@ Oltre ai [codici di uscita della configurazione](../getting-started/configuratio
 | Codice | Significato |
 | --- | --- |
 | 1 | `tasks get`: il task non esiste; non si può scrivere il file dell'esportazione |
-| 2 | una data, un id, uno stato o un fuso orario che non si riesce a leggere; `--due-from` dopo `--due-to`; tutti i campi nascosti; formato di esportazione sconosciuto |
+| 2 | una data, un id, uno stato o un fuso orario che non si riesce a leggere; `--due-from` dopo `--due-to`; tutti i campi nascosti; un campo di `--fields` che non esiste, è nascosto o richiede `--names`, o nessun campo; formato di esportazione sconosciuto |
 | 3 | manca `project` o `read_dataset`; manca la libreria per l'esportazione |
 | 4 | sessione Google mancante, scaduta o revocata: eseguire `pynteracta-dtm auth login` |
 | 5 | una vista mancante o negata, errore di BigQuery o di rete |

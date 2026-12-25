@@ -33,7 +33,11 @@ A view can be copied into a table of the custom dataset, replaced at every run o
 history: `tables check` checks the declarations and `tables materialize` writes the tables.
 Views and tables can be written to CSV, JSON, YAML or Parquet files for the programs that do not
 read BigQuery, also with the day in the name of the file: `export check` checks the declarations
-and `export run` writes the files. The same features are available from Python. See the
+and `export run` writes the files.
+Every command that prints data writes a table or JSON: `--output` goes before or after the
+command, and `PYNTERACTA_DTM_OUTPUT` sets the format once. `--fields` chooses the fields of `tasks` and
+`preview`, and on a terminal a line shows the progress of the long operations.
+The same features are available from Python. See the
 [configuration guide](https://simodalla.github.io/pynteracta-dtm/getting-started/configuration/), the
 [authentication guide](https://simodalla.github.io/pynteracta-dtm/getting-started/authentication/), the
 [catalog guide](https://simodalla.github.io/pynteracta-dtm/usage/catalog/), the

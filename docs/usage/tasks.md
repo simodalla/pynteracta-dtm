@@ -98,6 +98,34 @@ task is listed anyway.
 }
 ```
 
+## Choose the fields
+
+`--fields` takes the names of the fields to show, separated by commas, on `tasks list` and `tasks get`:
+
+```bash
+pynteracta-dtm tasks list --state open --fields title,due_at
+pynteracta-dtm tasks get 42 --fields title,state --output json
+pynteracta-dtm tasks list --names --fields task_id,assignee_email --export example_tasks.csv
+```
+
+Only the columns that those fields, the filters and the order need are read from BigQuery. The fields
+come in the order you give, in the table, in JSON and in the exported file. Letter case, spaces around
+the names, empty names and repetitions do not matter. The tasks stay ordered by `task_id`, and the
+filters also work on fields you do not ask for.
+
+Without `--fields`, the table of `tasks list` shows only these fields, to stay readable:
+
+`task_id`, `post_id`, `title`, `state`, `due_at`, `assignee_user_id`, `assignee_group_id`,
+`community_id`
+
+and, with `--names`, also the four name fields. JSON, exported files and `tasks get` have all the
+fields.
+
+`--fields` never shows more than you could see without it. The command exits with 2 before any
+request, and says which field and why, when a field does not exist, is
+[hidden](#names-only-on-request) by the profile, or is a name field and `--names` is missing; also
+when the list has no name at all.
+
 ## Names only on request
 
 The names and emails of the assignees are personal data. Without `--names` the commands do not
@@ -160,16 +188,18 @@ for task in result.tasks:
     print(task.task_id, task.due_at)
 
 task = tasks.get_task(profile, 42)
+due = tasks.list_tasks(profile, fields=("task_id", "due_at"))
 for page in tasks.iter_tasks(profile, tasks.TaskFilter(modified_since=datetime(2030, 1, 1, tzinfo=UTC))):
     print(len(page))
 tasks.export_tasks(profile, Path("example_tasks.parquet"))
 ```
 
 `list_tasks` returns a `TaskList` with the tasks, the total, whether the list was cut by its
-`limit`, the hidden fields, the job id and the bytes. Without `limit` it returns every task:
+`limit`, the hidden fields, the job id and the bytes. The `fields` argument works in all four functions. Without `limit` it returns every task:
 `max_rows` applies only on screen. Dates are timezone-aware, in UTC. The functions never print or
 read from the terminal. A wrong view schema raises `ViewSchemaError`, a missing task
-`TaskNotFoundError`, an invalid filter `TaskFilterError`; see the [tasks API](../api/tasks.md).
+`TaskNotFoundError`, an invalid filter `TaskFilterError`, a choice of `fields` that is not allowed
+`FieldSelectionError`; see the [tasks API](../api/tasks.md).
 
 ## Logs
 
@@ -183,7 +213,7 @@ On top of the [configuration exit codes](../getting-started/configuration.md#exi
 | Code | Meaning |
 | --- | --- |
 | 1 | `tasks get`: the task does not exist; the export file cannot be written |
-| 2 | a date, id, state or time zone that cannot be read; `--due-from` after `--due-to`; every field hidden; unknown export format |
+| 2 | a date, id, state or time zone that cannot be read; `--due-from` after `--due-to`; every field hidden; a field in `--fields` that does not exist, is hidden or needs `--names`, or no field; unknown export format |
 | 3 | `project` or `read_dataset` missing; export library missing |
 | 4 | Google session missing, expired or revoked: run `pynteracta-dtm auth login` |
 | 5 | a view missing or denied, BigQuery or network error |

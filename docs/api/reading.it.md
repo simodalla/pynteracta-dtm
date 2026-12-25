@@ -5,7 +5,7 @@ veda la [guida alla lettura](../usage/reading.md). I docstring sono in italiano,
 del codice sorgente.
 
 Le funzioni sollevano `ConfigurationError`, `AuthenticationError`, `BigQueryError` e, per la
-lettura, `QueryRejectedError`, `CostLimitError` e `PreviewError`, tutte derivate da `DtmError` e
-documentate con l'[API della configurazione](config.md#pynteracta_dtm.exceptions).
+lettura, `QueryRejectedError`, `CostLimitError`, `PreviewError` e `FieldSelectionError`, tutte
+derivate da `DtmError` e documentate con l'[API della configurazione](config.md#pynteracta_dtm.exceptions).
 
 ::: pynteracta_dtm.reading

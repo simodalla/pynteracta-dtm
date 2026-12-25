@@ -117,6 +117,8 @@ valida è un errore di configurazione che nomina la variabile o l'opzione.
 |---|---|
 | `PYNTERACTA_DTM_CONFIG_FILE` | percorso del file di configurazione |
 | `PYNTERACTA_DTM_PROFILE` | profilo da usare |
+| `PYNTERACTA_DTM_OUTPUT` | [formato di uscita](#output-format) quando nessuna opzione lo indica: `table` o `json` |
+| `PYNTERACTA_DTM_LOG_LEVEL` | livello dei log, quando manca `--log-level` |
 | `PYNTERACTA_DTM_PROJECT`, `PYNTERACTA_DTM_READ_DATASET`, `PYNTERACTA_DTM_CUSTOM_DATASET`, `PYNTERACTA_DTM_GOOGLE_CLIENT_ID`, `PYNTERACTA_DTM_SESSION_STORE`, `PYNTERACTA_DTM_SESSION_DIR`, `PYNTERACTA_DTM_MAX_BYTES_BILLED`, `PYNTERACTA_DTM_MAX_ROWS`, `PYNTERACTA_DTM_HIDDEN_COLUMNS`, `PYNTERACTA_DTM_CONTENT_DIR`, `PYNTERACTA_DTM_EXPORT_DIR`, `PYNTERACTA_DTM_PYNTERACTA_PROFILE` | una per ogni chiave del profilo |
 
 ## Opzioni globali { #global-options }
@@ -128,11 +130,13 @@ pynteracta-dtm --profile example --output json config show
 ```
 
 - `--profile NAME` e `--config-file PATH`;
-- `--output table|json`: formato dei comandi che stampano dati (predefinito `table`);
+- `--output table|json`, o `-o`: formato dei comandi che stampano dati (predefinito `table`); si
+  accetta anche [dopo il comando](#output-format);
 - `--log-level LEVEL`: livello dei log sullo standard error, uno tra `debug`, `info`, `warning`
   (predefinito), `error`, `critical`; senza l'opzione lo imposta la variabile d'ambiente
   `PYNTERACTA_DTM_LOG_LEVEL`, e un valore non valido lì è un errore di configurazione (tranne con
   `--help`, che funziona comunque);
+- `--version`, o `-V`: stampa la versione ed esce;
 - un'opzione per ogni chiave del profilo: `--project`, `--read-dataset`, `--custom-dataset`,
   `--google-client-id`, `--session-store`, `--session-dir`, `--max-bytes-billed`,
   `--max-rows`, `--hidden-columns`, `--content-dir`, `--export-dir`, `--pynteracta-profile`.
@@ -141,6 +145,84 @@ pynteracta-dtm --profile example --output json config show
 opzioni globali possono solo renderli più stretti, come spiegato in
 [precedenza](#precedence); anche l'opzione `--max-rows` di `query` e `preview`, dopo il nome del
 comando, può solo ridurre le righe mostrate.
+
+`--help`, o `-h`, funziona su `pynteracta-dtm`, su ogni gruppo e su ogni comando. `-y` è la forma
+breve di `--yes` in `views deploy` e `tables materialize`.
+
+## Formato di uscita { #output-format }
+
+I comandi che stampano dati scrivono una tabella o, con `--output json`, un documento JSON.
+L'opzione, o la sua forma breve `-o`, si scrive prima o dopo il comando: queste righe fanno la stessa
+cosa.
+
+```bash
+pynteracta-dtm --output json config show
+pynteracta-dtm config show --output json
+pynteracta-dtm config show -o json
+```
+
+Per scegliere il formato una volta sola, per esempio per uno script o un coding agent, si imposta la
+variabile d'ambiente:
+
+```bash
+export PYNTERACTA_DTM_OUTPUT=json
+pynteracta-dtm config show
+```
+
+Il formato viene dal primo di questi che è indicato: l'opzione dopo il comando, l'opzione prima del
+comando, la variabile, `table`. Una variabile vuota vale come non impostata, e maiuscole e minuscole
+non contano. Il formato non cambia mai da solo: senza opzione né variabile è una tabella, anche quando
+l'uscita va in un file o a un altro programma.
+
+Un valore non valido della variabile è un errore di configurazione (3) per i comandi che lo userebbero;
+`--help`, `--version`, un'opzione esplicita e i comandi che non stampano dati funzionano comunque.
+
+Dopo il comando, `--output` si accetta solo dove ha effetto: non in `config set`,
+`config add-profile`, `config remove-profile`, `config use-profile`, `auth login` e `auth logout`, che
+stampano solo una conferma. Errori, avvisi e log sono sempre testo, sullo standard error.
+
+### Tabelle e JSON { #tables-and-json }
+
+L'aspetto di una tabella e di un documento JSON dipende da dove va lo standard output; i dati sono gli
+stessi.
+
+| | A terminale | In un file o a un altro programma |
+|---|---|---|
+| Tabella | si adatta alla larghezza del terminale, i valori lunghi vanno a capo | larga quanto serve: una linea di testo per riga, valori interi, ritorni a capo scritti `\n` |
+| JSON | indentato | su una sola linea |
+
+Nelle tabelle stime, tetti e byte fatturati hanno un'unità: `512 B`, `1.0 GiB`. In JSON sono numeri
+interi di byte, e i comandi `config` mostrano sempre `max_bytes_billed` come il numero da scrivere nel
+profilo.
+
+## Avanzamento { #progress }
+
+Quando lo standard error è un terminale, i comandi che attendono BigQuery (`auth status --check` e i
+comandi `catalog`, `query`, `preview`, `tasks`, `views`, `tables` ed `export`) mostrano lì una riga con
+ciò che stanno facendo e il tempo trascorso; quando lavorano su più oggetti, anche quale e quanti sono
+in tutto:
+
+```text
+Copying example_table (2 of 5) 1m12s
+```
+
+La riga sparisce alla fine, prima di una domanda, e dopo un errore o un'interruzione. Non mostra mai
+righe di dati, testo SQL o valori dei filtri. Quando lo standard error non è un terminale, come in un
+timer o sotto un coding agent, non si scrive nulla. Lo standard output non cambia mai, e le funzioni
+Python non scrivono mai l'avanzamento.
+
+## Che cosa è cambiato { #what-changed }
+
+Le versioni precedenti non avevano nulla di quanto descritto sopra, tranne `--output` prima del
+comando. Comandi, opzioni e codici di uscita di prima restano validi. Cambia aspetto solo questo:
+
+1. fuori da un terminale le tabelle sono larghe quanto serve, invece di avere una larghezza fissa;
+2. nelle tabelle i byte hanno un'unità;
+3. la tabella di `tasks list` mostra [meno campi](../usage/tasks.md#choose-the-fields); JSON e file
+   esportati li hanno ancora tutti;
+4. fuori da un terminale il JSON sta su una sola linea; il contenuto è lo stesso.
+
+Uno script che legge le tabelle dovrebbe leggere il JSON.
 
 ## I comandi `config` { #the-config-commands }
 
@@ -181,7 +263,7 @@ Nessun comando riscrive mai un file che non riesce a leggere: prima va corretto 
 ### Uscita JSON { #json-output }
 
 Con `--output json`, `list`, `get` e `show` stampano un solo documento JSON sullo standard output e
-nient'altro.
+nient'altro. Gli esempi di questa documentazione sono indentati come a terminale.
 
 `config list`:
 
@@ -222,8 +304,8 @@ L'uscita reale di `show` elenca tutte le chiavi.
 |---|---|
 | 0 | successo |
 | 1 | `config get` di una chiave non impostata nel file |
-| 2 | errore d'uso: comando o opzione sconosciuti, o un valore di `--output` diverso da `table` e `json` |
-| 3 | errore di configurazione: TOML illeggibile, chiave sconosciuta, valore non valido da qualunque fonte, profilo non trovato, profilo già esistente in `add-profile`; portachiavi inutilizzabile o permessi sbagliati del file di sessione |
+| 2 | errore d'uso: comando o opzione sconosciuti, un valore di `--output` diverso da `table` e `json`, o `--output` dopo un comando che non lo accetta |
+| 3 | errore di configurazione: TOML illeggibile, chiave sconosciuta, valore non valido da qualunque fonte, compresa `PYNTERACTA_DTM_OUTPUT`, profilo non trovato, profilo già esistente in `add-profile`; portachiavi inutilizzabile o permessi sbagliati del file di sessione |
 | 4 | sessione Google mancante, scaduta o revocata, oppure accesso non riuscito; si veda [autenticazione](authentication.md#exit-codes) |
 | 5 | errore di BigQuery o errore di rete verso Google o BigQuery |
 | 6 | query rifiutata perché fatturerebbe più byte di `max_bytes_billed`; si veda [lettura](../usage/reading.md#exit-codes) |

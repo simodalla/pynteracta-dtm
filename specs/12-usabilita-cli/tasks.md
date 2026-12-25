@@ -245,7 +245,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiornare `resources/guide.md`.
 
-### [ ] T17 – Documentazione nelle due lingue
+### [x] T17 – Documentazione nelle due lingue
 
 - Criteri: 12-C18
 - Dipende da: T03, T04, T05, T06, T09, T10, T14

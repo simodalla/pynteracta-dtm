@@ -39,7 +39,8 @@ Se uno dei dataset da elencare manca o l'accesso è negato, il comando fallisce 
 uscita 5 e non scrive nulla sullo standard output: un elenco parziale potrebbe essere scambiato
 per uno completo.
 
-Con `--output json` lo standard output è un array JSON:
+Con `--output json`, [prima o dopo il comando](../getting-started/configuration.md#output-format), lo
+standard output è un array JSON:
 
 ```json
 [

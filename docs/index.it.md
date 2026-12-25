@@ -48,7 +48,12 @@ dichiarazioni e `tables materialize` scrive le tabelle dopo aver mostrato un pia
 [tabelle](usage/tables.md). Viste e tabelle si possono scrivere su file per i programmi che non
 leggono BigQuery, in CSV, JSON, YAML o Parquet, anche con il giorno nel nome: `export check`
 controlla le dichiarazioni ed `export run` scrive i file; si veda
-[esportazioni](usage/exports.md). Da Python, la libreria fornisce un client BigQuery autenticato e
+[esportazioni](usage/exports.md).
+Ogni comando che stampa dati scrive una tabella o JSON, si veda
+[configurazione](getting-started/configuration.md#output-format): `--output` va prima o dopo il comando, e
+`PYNTERACTA_DTM_OUTPUT` sceglie il formato una volta sola. `--fields` sceglie i campi di `tasks` e
+`preview`, e a terminale una riga mostra l'avanzamento delle operazioni lunghe.
+Da Python, la libreria fornisce un client BigQuery autenticato e
 le stesse funzioni per catalogo, query, task, esportazioni e viste. Le funzionalità elencate sopra
 arrivano una alla volta; questa pagina si aggiorna man mano.
 

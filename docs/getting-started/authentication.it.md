@@ -161,9 +161,10 @@ pynteracta-dtm auth status --check
 
 rinnova inoltre la sessione con Google e legge di nuovo il dataset di lettura. Esce con 0 quando
 entrambe le cose funzionano, con 4 quando la sessione manca o Google la rifiuta, con 5 quando
-BigQuery nega l'accesso o la rete non risponde. Va messo all'inizio dei job pianificati.
+BigQuery nega l'accesso o la rete non risponde. Va messo all'inizio dei job pianificati. A terminale,
+una riga mostra l'[avanzamento](configuration.md#progress) durante l'attesa.
 
-Con `--output json` lo stato è un documento JSON:
+Con `--output json`, prima o dopo il comando, lo stato è un documento JSON:
 
 ```json
 {

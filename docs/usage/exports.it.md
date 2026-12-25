@@ -126,7 +126,9 @@ pynteracta-dtm export run example_open_tasks_daily
 `export run` scrive i file, tutti o solo quelli indicati. Prima prepara un piano, con soli metadati
 e dry run, e poi scrive. Non chiede conferma, e si comporta allo stesso modo con e senza un
 terminale interattivo: non scrive nulla su BigQuery, il costo è limitato dal tetto ai byte, e un
-file viene sostituito solo quando quello nuovo è completo.
+file viene sostituito solo quando quello nuovo è completo. A terminale, una riga mostra
+l'[avanzamento](../getting-started/configuration.md#progress), con il nome dell'esportazione e quante
+sono in tutto.
 
 | Opzione | Significato |
 | --- | --- |
@@ -153,7 +155,7 @@ Non serve alcun permesso di scrittura su BigQuery.
 
 Per ogni esportazione il piano mostra l'origine e il suo tipo (vista o tabella), il formato, il
 file, il giorno di un'esportazione datata, la stima dei byte e il tetto. Non mostra mai righe di
-dati.
+dati. Nella tabella i byte hanno un'unità, come `1.0 GiB`; in JSON sono numeri interi.
 
 **Se anche una sola esportazione non è `write`, non si scrive nulla**: il comando esce con 7 se una
 non è valida, altrimenti con 6. Per scrivere le altre, le si indica per nome.

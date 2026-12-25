@@ -74,6 +74,7 @@ pynteracta-dtm --output json query --dry-run "SELECT example_id FROM EXAMPLE_TAB
 }
 ```
 
+Nella tabella i byte hanno un'unità, come `100.0 MiB` e `1.0 GiB`; in JSON sono numeri interi.
 Una stima oltre il tetto compare con `over_limit` a `true` e codice di uscita 0: non è partito
 nulla. `--dry-run` non si può combinare con `--export` (codice di uscita 2).
 
@@ -123,6 +124,24 @@ usa `query --export`.
 
 Un oggetto che manca dà codice di uscita 5 con il dataset e il nome; `--dataset custom` senza
 `custom_dataset` nel profilo dà codice di uscita 3.
+
+### Scegliere le colonne { #choose-the-columns }
+
+`--fields` accetta i nomi delle colonne da mostrare, separati da virgole:
+
+```bash
+pynteracta-dtm preview EXAMPLE_TABLE --fields example_name,example_id
+pynteracta-dtm preview EXAMPLE_TABLE --fields example_name,example_id --export example_rows.csv
+```
+
+Da BigQuery si leggono solo quelle colonne, e solo quelle si mostrano e si esportano, nell'ordine in
+cui sono chieste. I nomi si confrontano senza badare a maiuscole e minuscole, e solo sulle colonne di
+primo livello: una colonna annidata arriva intera. Spazi attorno ai nomi, nomi vuoti e ripetizioni si
+ignorano.
+
+Una colonna che non esiste o che è [nascosta](#hidden-columns), e un elenco senza nessun nome, escono
+con 2: il messaggio dice quale colonna e perché, e nessuna riga viene letta. Per una colonna che non
+esiste elenca anche quelle che si possono chiedere, senza quelle nascoste.
 
 ### Colonne nascoste { #hidden-columns }
 
@@ -232,13 +251,13 @@ result = reading.run_query(profile, "SELECT example_id FROM EXAMPLE_TABLE", max_
 for row in result.rows:
     print(row["example_id"])
 
-rows = reading.preview(profile, "EXAMPLE_TABLE")
+rows = reading.preview(profile, "EXAMPLE_TABLE", fields=("example_name", "example_id"))
 export.export_query(profile, "SELECT * FROM EXAMPLE_TABLE", Path("example_rows.parquet"))
 ```
 
 `run_query` senza `max_rows` restituisce tutte le righe. Le funzioni non stampano né leggono mai
 dal terminale; gli errori derivano da `DtmError`: `QueryRejectedError`, `CostLimitError`,
-`PreviewError` ed `ExportFormatError`, oltre a quelli del [catalogo](catalog.md#from-python).
+`PreviewError`, `FieldSelectionError` per `fields` ed `ExportFormatError`, oltre a quelli del [catalogo](catalog.md#from-python).
 
 ## Log { #logs }
 
@@ -252,7 +271,7 @@ Oltre ai [codici di uscita della configurazione](../getting-started/configuratio
 | Codice | Significato |
 | --- | --- |
 | 1 | non si può scrivere il file dell'esportazione |
-| 2 | il SQL non è una sola lettura; SQL dato sia come argomento sia con `--file`, o in nessuno dei due modi; `--dry-run` con `--export`; formato di esportazione sconosciuto o valore che Parquet non può contenere; tutte le colonne nascoste |
+| 2 | il SQL non è una sola lettura; SQL dato sia come argomento sia con `--file`, o in nessuno dei due modi; `--dry-run` con `--export`; formato di esportazione sconosciuto o valore che Parquet non può contenere; tutte le colonne nascoste; una colonna di `--fields` nascosta o che non esiste, o nessuna colonna |
 | 3 | manca `project` o `read_dataset`; `--dataset custom` senza `custom_dataset`; manca la libreria per l'esportazione |
 | 4 | sessione Google mancante, scaduta o revocata: eseguire `pynteracta-dtm auth login` |
 | 5 | oggetto mancante o negato, query rifiutata da BigQuery, errore di BigQuery o di rete |

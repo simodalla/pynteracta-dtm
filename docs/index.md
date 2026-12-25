@@ -46,7 +46,12 @@ table of the custom dataset, replaced at every run or kept as a daily history: `
 checks the declarations and `tables materialize` writes the tables after showing a plan; see
 [tables](usage/tables.md). Views and tables can be written to files for the programs that do not read
 BigQuery, in CSV, JSON, YAML or Parquet, also with the day in the name: `export check` checks the
-declarations and `export run` writes the files; see [exports](usage/exports.md). From Python, the library gives an authenticated BigQuery client
+declarations and `export run` writes the files; see [exports](usage/exports.md).
+Every command that prints data writes a table or JSON, see
+[configuration](getting-started/configuration.md#output-format): `--output` goes before or after the
+command, and `PYNTERACTA_DTM_OUTPUT` sets the format once. `--fields` chooses the fields of `tasks` and
+`preview`, and on a terminal a line shows the progress of the long operations.
+From Python, the library gives an authenticated BigQuery client
 and the same catalog, query, task, export and view functions. The features
 listed above arrive one at a time; this page is updated as they land.
 

@@ -36,7 +36,8 @@ with exit code 3.
 If one of the datasets to list is missing or access to it is denied, the command fails with exit
 code 5 and prints nothing on standard output: a partial list could be mistaken for a complete one.
 
-With `--output json`, standard output is a JSON array:
+With `--output json`, [before or after the command](../getting-started/configuration.md#output-format),
+standard output is a JSON array:
 
 ```json
 [

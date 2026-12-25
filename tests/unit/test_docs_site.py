@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from pynteracta_dtm import content, deploy, export_run, exports, materialize, tables, views
+from pynteracta_dtm.cli.tasks import SHORT_FIELDS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MKDOCS_CONFIG = REPO_ROOT / "mkdocs.yml"
@@ -873,3 +874,68 @@ def test_readme_and_home_mention_the_tasks(page):
 @pytest.mark.criterio("10-C16")
 def test_reading_page_points_to_the_tasks():
     assert "tasks.md" in READING_PAGE.read_text(encoding="utf-8")
+
+
+# --- Opzioni, uscita e avanzamento (spec 12) -------------------------------------------------
+
+
+def _texts(*names: str) -> list[tuple[str, str]]:
+    """Ogni pagina con la sua traduzione, su una riga sola."""
+    pages = [page for name in names for page in with_translation(REPO_ROOT / name)]
+    assert len(pages) == 2 * len(names)
+    return [(page.name, " ".join(page.read_text(encoding="utf-8").split())) for page in pages]
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_configuration_page_describes_output_and_progress():
+    for name, text in _texts("docs/getting-started/configuration.md"):
+        for item in (
+            "`PYNTERACTA_DTM_OUTPUT`",
+            "pynteracta-dtm config show --output json",
+            "`-o`",
+            "`-h`",
+            "`-V`",
+            "`-y`",
+            "`1.0 GiB`",
+            "Copying example_table (2 of 5) 1m12s",
+        ):
+            assert item in text, (name, item)
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_configuration_page_says_what_changes(site):
+    for page in ("getting-started/configuration", "it/getting-started/configuration"):
+        html = (site / page / "index.html").read_text(encoding="utf-8")
+        for anchor in ("output-format", "tables-and-json", "progress", "what-changed"):
+            assert f'id="{anchor}"' in html, (page, anchor)
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_reading_and_tasks_pages_describe_the_fields():
+    for name, text in _texts("docs/usage/reading.md", "docs/usage/tasks.md"):
+        assert "`--fields`" in text, name
+        assert re.search(r"pynteracta-dtm [^`]*--fields \w+,\w+", text), name
+        assert 'fields=("' in text, name
+        assert "FieldSelectionError" in text, name
+
+
+@pytest.mark.criterio("12-C18")
+def test_the_tasks_page_lists_the_fields_of_the_table():
+    for name, text in _texts("docs/usage/tasks.md"):
+        listed = ", ".join(f"`{field}`" for field in SHORT_FIELDS[:8])
+        assert listed in text, name
+
+
+@pytest.mark.criterio("12-C18")
+@pytest.mark.parametrize("page", ["docs/usage/views.md", "docs/usage/tables.md"])
+def test_the_pages_of_the_writes_name_the_short_form_of_yes(page):
+    for name, text in _texts(page):
+        assert "`--yes`, `-y`" in text, name
+
+
+@pytest.mark.criterio("12-C18")
+@pytest.mark.parametrize("page", ["docs/index.md", "README.md"])
+def test_the_presentations_name_output_and_fields(page):
+    for name, text in _texts(page):
+        assert "`PYNTERACTA_DTM_OUTPUT`" in text, name
+        assert "`--fields`" in text, name
