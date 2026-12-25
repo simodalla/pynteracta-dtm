@@ -29,6 +29,7 @@ from pynteracta_dtm.cli._common import (
     print_table,
     read_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.cli.reading import (
     ExportFormatOption,
     ExportOption,
@@ -271,13 +272,14 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
             return
         if chosen is None and state.output is OutputFormat.TABLE:
             chosen = _short_fields(hidden, names=names)
-        result = tasks.list_tasks(
-            resolved,
-            task_filter,
-            names=names,
-            fields=chosen,
-            limit=rows_shown(resolved, max_rows),
-        )
+        with progress():
+            result = tasks.list_tasks(
+                resolved,
+                task_filter,
+                names=names,
+                fields=chosen,
+                limit=rows_shown(resolved, max_rows),
+            )
         shown = tasks.read_fields(hidden, names=names, fields=chosen)
     rows = [_row(task, shown, zone) for task in result.tasks]
     if state.output is OutputFormat.JSON:
@@ -306,7 +308,8 @@ def get_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     chosen = field_list(fields)
     with task_errors(state):
         resolved = state.resolve()
-        task = tasks.get_task(resolved, task_id, names=names, fields=chosen)
+        with progress():
+            task = tasks.get_task(resolved, task_id, names=names, fields=chosen)
         shown = tasks.read_fields(resolved.settings.hidden_columns, names=names, fields=chosen)
     row = _row(task, shown, zone)
     if state.output is OutputFormat.JSON:

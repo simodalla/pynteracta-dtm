@@ -8,17 +8,11 @@ import json
 import sys
 
 import pytest
-import tasks_helpers
 from bigquery_fakes import (
-    COMMUNITY_VIEW,
     READ_DATASET,
-    FakeObject,
-    FakeQuery,
-    column,
     table_rows,
 )
-from exports_helpers import declaration, view_source
-from tables_helpers import REPLACE
+from cli_helpers import COMMANDS, TABLE, prepare
 from typer.main import get_command
 from typer.testing import CliRunner
 
@@ -33,33 +27,7 @@ from pynteracta_dtm.cli._common import (
 )
 
 NARROW = 80
-TABLE = "EXAMPLE_TABLE"
 JSON_FORMS = (["--output", "json"], ["-o", "json"])
-
-# I comandi in cui il formato ha effetto, con gli argomenti di una chiamata che riesce.
-COMMANDS: dict[str, list[str]] = {
-    "config show": [],
-    "config get": ["project"],
-    "config list": [],
-    "auth status": [],
-    "catalog list": [],
-    "catalog schema": [TABLE],
-    "catalog fields": [COMMUNITY_VIEW],
-    "content init": [],
-    "guide": [],
-    "query": ["SELECT 1"],
-    "preview": [TABLE],
-    "tasks list": [],
-    "tasks get": ["1"],
-    "views pull": [],
-    "views check": [],
-    "views diff": [],
-    "views deploy": ["--dry-run"],
-    "tables check": [],
-    "tables materialize": ["--dry-run"],
-    "export check": [],
-    "export run": ["--dry-run"],
-}
 
 runner = CliRunner()
 
@@ -68,20 +36,7 @@ runner = CliRunner()
 def cli(content_repo, exports_bigquery, memory_keychain, clock, tmp_path):
     """La CLI con un profilo, un repository e un datamart finti su cui ogni comando riesce."""
     client = exports_bigquery
-    columns = [column("example_id", "INTEGER"), column("example_name")]
-    rows = [{"example_id": 1, "example_name": "Example Person"}]
-    client.add(READ_DATASET, TABLE, FakeObject("TABLE", columns=columns, rows=rows))
-    client.add(READ_DATASET, COMMUNITY_VIEW, FakeObject(columns=[column("id_7")]))
-    client.query_result = FakeQuery(columns=columns, rows=rows)
-    tasks_helpers.add_views(client)
-    client.dry_runs[tasks_helpers.FACT] = tasks_helpers.result([tasks_helpers.task_row(1)])
-    view_source(content_repo, client)
-    content_repo.write_table("example_table", REPLACE)
-    content_repo.write_export("example_export", declaration())
-    text = content_repo.config.read_text(encoding="utf-8")
-    export_dir = f"[profiles.example]\nexport_dir = '{tmp_path / 'out'}'\n"
-    text = text.replace("[profiles.example]\n", export_dir, 1)
-    content_repo.config.write_text(text, encoding="utf-8")
+    prepare(content_repo, client, tmp_path / "out")
 
     def run(*args, env=None):
         return runner.invoke(app, ["--config-file", str(content_repo.config), *args], env=env)

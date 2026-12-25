@@ -209,7 +209,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere `cli/_progress.py` con `Live`, `transient=True` e `redirect_stdout=False`.
 
-### [ ] T14 – Avanzamento nei comandi
+### [x] T14 – Avanzamento nei comandi
 
 - Criteri: 12-C14, 12-C15
 - Dipende da: T03, T12, T13

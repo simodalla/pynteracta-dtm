@@ -27,6 +27,7 @@ from pynteracta_dtm.cli._common import (
     print_json,
     print_table,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import ExportStoppedError
 
 app = typer.Typer(
@@ -59,7 +60,7 @@ def check_command(
     Exits with 7 if at least one declaration is not valid.
     """
     state = output_state(ctx, output)
-    with export_errors(state):
+    with export_errors(state), progress():
         results = exports.check_exports(state.resolve(), names or ())
     for result in results:
         for warning in result.warnings:
@@ -219,7 +220,8 @@ def run_command(
     as_json = state.output is OutputFormat.JSON
     with export_errors(state):
         resolved = state.resolve()
-        plan = export_run.plan_exports(resolved, names or ())
+        with progress():
+            plan = export_run.plan_exports(resolved, names or ())
     if as_json:
         _warn_plan(plan)
         if dry_run or plan.empty or not plan.executable:
@@ -233,7 +235,7 @@ def run_command(
     if dry_run or plan.empty:
         return
     stopped = None
-    with export_errors(state, action="write"):
+    with export_errors(state, action="write"), progress():
         try:
             report = export_run.run_exports(resolved, plan)
         except ExportStoppedError as exc:

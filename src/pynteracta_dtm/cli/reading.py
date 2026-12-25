@@ -26,6 +26,7 @@ from pynteracta_dtm.cli._common import (
     print_table,
     read_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.config import ResolvedProfile
 
 
@@ -99,7 +100,8 @@ def _export_format(state: CliState, path: Path | None, fmt: str | None) -> str |
 def _write(path: Path, fmt: str, write: Callable[[], int]) -> None:
     """Esegue la scrittura e stampa il riepilogo su stderr; un file non scrivibile dà 1."""
     try:
-        count = write()
+        with progress():
+            count = write()
     except OSError as exc:
         raise fail(f"cannot write '{path}' ({type(exc).__name__})", EXIT_GENERIC) from None
     typer.echo(f"Wrote {count} rows to {path} ({fmt})", err=True)
@@ -136,7 +138,7 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     text = _sql_text(sql, file)
     fmt = _export_format(state, export_path, export_format)
     if dry_run:
-        with read_errors(state):
+        with read_errors(state), progress():
             plan = reading.dry_run(state.resolve(), text)
         if state.output is OutputFormat.JSON:
             print_json(reading.to_json(plan))
@@ -156,7 +158,8 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
         if export_path is not None and fmt is not None:
             _write(export_path, fmt, lambda: export.export_query(resolved, text, export_path, fmt))
             return
-        result = reading.run_query(resolved, text, max_rows=rows_shown(resolved, max_rows))
+        with progress():
+            result = reading.run_query(resolved, text, max_rows=rows_shown(resolved, max_rows))
     print_result(state, result)
 
 
@@ -196,13 +199,14 @@ def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     fmt = _export_format(state, export_path, export_format)
     with read_errors(state):
         resolved = state.resolve()
-        result = reading.preview(
-            resolved,
-            name,
-            dataset=dataset.value,
-            max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
-            fields=field_list(fields),
-        )
+        with progress():
+            result = reading.preview(
+                resolved,
+                name,
+                dataset=dataset.value,
+                max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
+                fields=field_list(fields),
+            )
     if export_path is not None and fmt is not None:
         _write(export_path, fmt, lambda: export.export_result(result, export_path, fmt))
         return

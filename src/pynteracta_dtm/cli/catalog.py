@@ -18,6 +18,7 @@ from pynteracta_dtm.cli._common import (
     print_json,
     print_table,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import ViewNameError
 
 app = typer.Typer(
@@ -52,7 +53,7 @@ def list_command(
 ) -> None:
     """List the tables and views of the profile datasets."""
     state = output_state(ctx, output)
-    with auth_errors(state):
+    with auth_errors(state), progress():
         objects = catalog.list_objects(state.resolve(), None if dataset is None else dataset.value)
     if state.output is OutputFormat.JSON:
         print_json([catalog.to_json(o) for o in objects])
@@ -79,7 +80,8 @@ def schema_command(
     state = output_state(ctx, output)
     with auth_errors(state):
         resolved = state.resolve()
-        schema = catalog.table_schema(resolved, name, dataset=dataset.value)
+        with progress():
+            schema = catalog.table_schema(resolved, name, dataset=dataset.value)
     if state.output is OutputFormat.JSON:
         print_json(catalog.to_json(schema))
         return
@@ -123,7 +125,7 @@ def fields_command(
 ) -> None:
     """Map the Interacta fields of a community view to its columns."""
     state = output_state(ctx, output)
-    with auth_errors(state):
+    with auth_errors(state), progress():
         mapping = catalog.field_map(state.resolve(), view, dataset=dataset.value, labels=labels)
     if mapping.labels == "unavailable":
         typer.echo(f"Warning: labels not available: {mapping.labels_problem}", err=True)

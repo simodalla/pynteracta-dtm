@@ -31,6 +31,7 @@ from pynteracta_dtm.cli._common import (
     print_table,
     view_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import DeployStoppedError
 
 app = typer.Typer(
@@ -67,7 +68,7 @@ def pull_command(
     Files that differ from the published view are kept, unless --force is given.
     """
     state = output_state(ctx, output)
-    with view_errors(state):
+    with view_errors(state), progress():
         results = views.pull_views(state.resolve(), names or (), force=force)
     for result in results:
         if result.outcome == "skipped":
@@ -113,7 +114,7 @@ def check_command(
     Exits with 7 if at least one view is not valid.
     """
     state = output_state(ctx, output)
-    with view_errors(state, action="read"):
+    with view_errors(state, action="read"), progress():
         results = views.check_views(state.resolve(), names or (), published=published)
     for result in results:
         for warning in result.warnings:
@@ -152,7 +153,7 @@ def diff_command(
     Differences go from the published view (-) to the file (+).
     """
     state = output_state(ctx, output)
-    with view_errors(state, action="read"):
+    with view_errors(state, action="read"), progress():
         results = views.diff_views(state.resolve(), names or ())
     if state.output is OutputFormat.JSON:
         print_json([views.to_json(result) for result in results])
@@ -353,7 +354,8 @@ def deploy_command(  # noqa: PLR0913
         raise fail("confirmation is not possible here: use --yes or --dry-run", EXIT_USAGE)
     with view_errors(state, action="read"):
         resolved = state.resolve()
-        plan = deploy.plan_views(resolved, names or (), adopt=adopt, force=force)
+        with progress():
+            plan = deploy.plan_views(resolved, names or (), adopt=adopt, force=force)
     if not as_json:
         _print_plan(plan)
     else:
@@ -369,7 +371,7 @@ def deploy_command(  # noqa: PLR0913
     if not yes and not _common.confirm(_question(plan)):
         raise fail("Nothing was published", EXIT_GENERIC)
     stopped = None
-    with view_errors(state, action="read"):
+    with view_errors(state, action="read"), progress():
         try:
             report = deploy.deploy_views(resolved, plan)
         except DeployStoppedError as exc:

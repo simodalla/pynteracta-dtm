@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from pynteracta_dtm.cli._common import (
     print_json,
     print_table,
 )
+from pynteracta_dtm.cli._progress import progress
 
 app = typer.Typer(
     help="Sign in to Google for BigQuery, check and close the session.", no_args_is_help=True
@@ -144,7 +146,7 @@ def status(
     state = output_state(ctx, output)
     with config_errors():
         resolved = state.resolve()
-    with auth_errors(state):
+    with auth_errors(state), progress() if check else nullcontext():
         info = auth.session_status(resolved, check=check)
     if state.output is OutputFormat.JSON:
         print_json(dataclasses.asdict(info))

@@ -3,15 +3,20 @@
 
 from __future__ import annotations
 
+import io
+import json
 import logging
+import re
 import sys
 from dataclasses import dataclass
 
 import bigquery_fakes as bf
 import google_fakes as gf
 import pytest
+import requests
 import structlog
 import tasks_helpers as th
+from cli_helpers import COMMANDS, prepare
 from exports_helpers import CSV, profile_of, program
 from tables_helpers import (
     HISTORY,
@@ -39,7 +44,9 @@ from pynteracta_dtm import (
     views,
 )
 from pynteracta_dtm._progress import Step
+from pynteracta_dtm.cli import _common, app
 from pynteracta_dtm.cli import _progress as line
+from pynteracta_dtm.cli._common import EXIT_BIGQUERY, EXIT_GENERIC, EXIT_SUCCESS
 from pynteracta_dtm.logging import configure_logging
 
 TABLE = "EXAMPLE_TABLE"
@@ -203,6 +210,19 @@ def test_phases_of_the_labels(reading_bigquery, catalog_profile, steps, monkeypa
     assert steps == [Step("Reading metadata", name), Step("Reading the labels from Interacta")]
 
 
+class Probe:
+    """Il client della prova sulla sessione: risponde ai soli metadati del dataset."""
+
+    def __init__(self):
+        self.calls = []
+
+    def get_dataset(self, name, **_):
+        self.calls.append(bf.Call("get_dataset", name))
+
+    def close(self):
+        self.calls.append(bf.Call("close"))
+
+
 @pytest.fixture
 def session(resolve):
     """Un profilo con una sessione custodita."""
@@ -217,8 +237,7 @@ def session(resolve):
 
 @pytest.mark.criterio("12-C15")
 def test_phases_of_the_session(session, steps, google, monkeypatch):
-    client = bf.FakeBigQueryClient()
-    client.datasets[gf.READ_DATASET] = {}
+    client = Probe()
     monkeypatch.setattr(auth.bigquery, "Client", lambda **_: client)
 
     auth.bigquery_client(session)
@@ -228,7 +247,7 @@ def test_phases_of_the_session(session, steps, google, monkeypatch):
     auth.session_status(session)
     assert steps == []
 
-    auth.session_status(session, check=True)
+    assert auth.session_status(session, check=True).check == auth.CheckResult(ok=True)
     assert steps == [Step("Checking the session"), Step("Reading metadata", gf.READ_DATASET)]
 
 
@@ -558,3 +577,240 @@ def test_nothing_without_a_terminal_whatever_the_environment(seconds, monkeypatc
         _progress.report("Copying")
 
     assert capsys.readouterr() == ("", "")
+
+
+# --- Comandi (T14) ----------------------------------------------------------------------------
+
+shown_line = re.compile(r"(\S.*) (\d+m)?\d+s")
+waiting_commands = {
+    name: args
+    for name, args in COMMANDS.items()
+    if name.split()[0] not in {"config", "auth", "content", "guide"}
+}
+
+
+class Spy(io.StringIO):
+    """Lo standard output: a ogni testo annota che cosa c'è sullo standard error."""
+
+    def __init__(self, terminal):
+        super().__init__()
+        self.terminal = terminal
+        self.seen = []
+
+    def write(self, text):
+        self.seen += self.terminal.screen()
+        return super().write(text)
+
+
+class Typed(io.StringIO):
+    """Ciò che la persona scrive: il suo Invio va a capo anche a video, come in un terminale."""
+
+    def __init__(self, text, terminal):
+        super().__init__(text)
+        self.terminal = terminal
+
+    def readline(self, *args):
+        self.terminal.write("\n")
+        return super().readline(*args)
+
+
+class Watched(list):
+    """Le chiamate al client finto, con ciò che si vede a video al momento di ognuna."""
+
+    def __init__(self):
+        super().__init__()
+        self.terminal = None
+        self.seen = []
+
+    def append(self, call):
+        super().append(call)
+        if self.terminal is not None:
+            self.seen.append((call.method, self.terminal.screen()))
+
+
+@dataclass
+class Outcome:
+    exit_code: int
+    stdout: str
+    stderr: str
+    screen: list[str]
+    before_output: list[str]
+
+
+@pytest.fixture
+def launch(monkeypatch, content_repo):
+    """Lancia la CLI con lo standard error a terminale o no, senza ``CliRunner``.
+
+    ``CliRunner`` metterebbe il suo standard error, che non è un terminale.
+    """
+
+    def _launch(*args, client=None, tty=True, answer=""):
+        terminal = FakeTerminal() if tty else io.StringIO()
+        screen = terminal.screen if tty else list
+        out = Spy(terminal) if tty else io.StringIO()
+        with monkeypatch.context() as patch:
+            patch.setenv("TERM", "xterm-256color")
+            patch.setenv("COLUMNS", "200")
+            patch.setattr(sys, "stderr", terminal)
+            patch.setattr(sys, "stdout", out)
+            patch.setattr(sys, "stdin", Typed(answer, terminal))
+            if client is not None:
+                client.calls = Watched()
+                client.calls.terminal = terminal if tty else None
+            with pytest.raises(SystemExit) as raised:
+                app(["--config-file", str(content_repo.config), *args])
+        code = raised.value.code or 0
+        seen = out.seen if tty else []
+        return Outcome(int(code), out.getvalue(), terminal.getvalue(), screen(), seen)
+
+    return _launch
+
+
+@pytest.fixture
+def waiting(launch, content_repo, exports_bigquery, clock, tmp_path):
+    """La CLI su cui riesce ogni comando che attende BigQuery."""
+    prepare(content_repo, exports_bigquery, tmp_path / "out")
+    return lambda *args, **options: launch(*args, client=exports_bigquery, **options)
+
+
+def _no_progress(lines):
+    return [text for text in lines if shown_line.fullmatch(text)] == []
+
+
+@pytest.mark.criterio("12-C14")
+@pytest.mark.parametrize("name", waiting_commands)
+def test_every_command_that_waits_shows_the_line(waiting, exports_bigquery, name):
+    result = waiting(*name.split(), *waiting_commands[name])
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    seen = exports_bigquery.calls.seen
+    assert seen
+    for method, screen in seen:
+        assert screen, method
+        assert shown_line.fullmatch(screen[-1]), (method, screen)
+    assert _no_progress(result.before_output)
+    assert _no_progress(result.screen)
+
+
+@pytest.mark.criterio("12-C14")
+@pytest.mark.parametrize("args", [["query", "SELECT 1"], ["tasks", "list"]], ids=" ".join)
+def test_the_line_during_an_export_to_file(waiting, exports_bigquery, tmp_path, args):
+    path = tmp_path / "rows.csv"
+
+    result = waiting(*args, "--export", str(path))
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert all(shown_line.fullmatch(screen[-1]) for _, screen in exports_bigquery.calls.seen)
+    assert result.screen == [f"Wrote 1 rows to {path} (csv)"]
+
+
+@pytest.mark.criterio("12-C14")
+def test_the_line_of_the_exports_has_name_and_count(waiting, exports_bigquery):
+    result = waiting("export", "run")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    during = [screen[-1] for method, screen in exports_bigquery.calls.seen if method == "query"]
+    assert during == ["Exporting example_export (1 of 1) 0s"]
+
+
+@pytest.mark.criterio("12-C14")
+def test_the_line_of_the_session(launch, content_repo, memory_keychain, google, monkeypatch):
+    resolved = content_repo.profile()
+    _session_store.open_store(resolved).save(
+        _session_store.StoredSession(refresh_token=gf.REFRESH_TOKEN, email=gf.EMAIL, login_at="t"),
+        gf.CLIENT_ID,
+        gf.CLIENT_SECRET,
+    )
+    client = Probe()
+    monkeypatch.setattr(auth.bigquery, "Client", lambda **_: client)
+
+    checked = launch("auth", "status", "--check", client=client)
+    plain = launch("auth", "status")
+
+    assert checked.exit_code == plain.exit_code == EXIT_SUCCESS, checked.stderr
+    assert client.calls.seen[0] == (
+        "get_dataset",
+        [f"Reading metadata {bf.READ_DATASET} 0s"],
+    )
+    assert _no_progress([*checked.screen, *checked.before_output])
+    assert plain.stderr == ""
+
+
+@pytest.mark.criterio("12-C14")
+@pytest.mark.parametrize("answer", ["y", "n"])
+def test_the_line_goes_away_before_the_question_of_deploy(
+    launch, deploy_bigquery, content_repo, monkeypatch, answer
+):
+    content_repo.write("example_a", SOURCE_SQL)
+    asked = []
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+    confirm = _common.confirm
+    monkeypatch.setattr(
+        _common, "confirm", lambda text: asked.append(sys.stderr.screen()) or confirm(text)
+    )
+
+    result = launch("views", "deploy", client=deploy_bigquery, answer=f"{answer}\n")
+
+    assert asked == [[]]
+    assert "Publish 1 view" in result.screen[0]
+    assert _no_progress([*result.screen, *result.before_output])
+    if answer == "n":
+        assert result.exit_code == EXIT_GENERIC
+        return
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    during = dict(deploy_bigquery.calls.seen)
+    assert during["create_table"][-1] == "Publishing example_a (1 of 1) 0s"
+
+
+@pytest.mark.criterio("12-C14")
+def test_the_line_goes_away_before_the_question_of_materialize(
+    launch, declared, tables_bigquery, monkeypatch
+):
+    asked = []
+    monkeypatch.setattr(_common, "interactive", lambda: True)
+    confirm = _common.confirm
+    monkeypatch.setattr(
+        _common, "confirm", lambda text: asked.append(sys.stderr.screen()) or confirm(text)
+    )
+
+    result = launch("tables", "materialize", client=tables_bigquery, answer="y\n")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert _no_progress([*asked[0], *result.screen, *result.before_output])
+    copies = [screen[-1] for method, screen in tables_bigquery.calls.seen if method == "query"]
+    assert copies == ["Copying example_a (1 of 2) 0s", "Copying example_b (2 of 2) 0s"]
+
+
+@pytest.mark.criterio("12-C14")
+def test_the_line_goes_away_before_an_error_or_an_interruption(waiting, exports_bigquery):
+    exports_bigquery.errors[f"{bf.CUSTOM_DATASET}.{SOURCE}"] = requests.ConnectionError("down")
+    failed = waiting("views", "check")
+    exports_bigquery.errors[f"{bf.CUSTOM_DATASET}.{SOURCE}"] = KeyboardInterrupt()
+    interrupted = waiting("views", "diff")
+
+    assert failed.exit_code == EXIT_BIGQUERY
+    assert len(failed.screen) == 1
+    assert failed.screen[0].startswith("Error: ")
+    assert "ConnectionError" in failed.screen[0]
+    assert interrupted.exit_code != EXIT_SUCCESS
+    assert _no_progress(interrupted.screen)
+    for result in (failed, interrupted):
+        assert result.stdout == ""
+        assert result.stderr.rindex("\x1b[?25h") > result.stderr.rindex("\x1b[?25l")
+
+
+@pytest.mark.criterio("12-C15")
+@pytest.mark.parametrize("output", ["table", "json"])
+@pytest.mark.parametrize("name", waiting_commands)
+def test_the_output_is_the_same_with_and_without_the_line(waiting, name, output):
+    args = [*name.split(), *waiting_commands[name], "--output", output]
+
+    with_line = waiting(*args)
+    without = waiting(*args, tty=False)
+
+    assert with_line.exit_code == without.exit_code == EXIT_SUCCESS
+    assert with_line.stdout == without.stdout
+    assert "\x1b" not in without.stderr
+    assert with_line.screen == without.stderr.splitlines()
+    if output == "json":
+        json.loads(without.stdout)

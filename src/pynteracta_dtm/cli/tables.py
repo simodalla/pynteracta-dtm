@@ -31,6 +31,7 @@ from pynteracta_dtm.cli._common import (
     print_table,
     table_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import MaterializeStoppedError
 
 app = typer.Typer(
@@ -63,7 +64,7 @@ def check_command(
     Exits with 7 if at least one declaration is not valid.
     """
     state = output_state(ctx, output)
-    with table_errors(state):
+    with table_errors(state), progress():
         results = tables.check_tables(state.resolve(), names or ())
     for result in results:
         for warning in result.warnings:
@@ -249,7 +250,8 @@ def materialize_command(
         raise fail("confirmation is not possible here: use --yes or --dry-run", EXIT_USAGE)
     with table_errors(state):
         resolved = state.resolve()
-        plan = materialize.plan_tables(resolved, names or ())
+        with progress():
+            plan = materialize.plan_tables(resolved, names or ())
     if as_json:
         _warn_plan(plan)
         if dry_run or plan.empty or not plan.executable:
@@ -265,7 +267,7 @@ def materialize_command(
     if not yes and not _common.confirm(_question(plan)):
         raise fail("Nothing was written", EXIT_GENERIC)
     stopped = None
-    with table_errors(state):
+    with table_errors(state), progress():
         try:
             report = materialize.materialize_tables(resolved, plan)
         except MaterializeStoppedError as exc:
