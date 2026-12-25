@@ -57,9 +57,9 @@ Da confermare, tranne RF-001, RF-001a, RF-014 e RF-023a, confermati dal maintain
 02, RF-002…RF-005, RF-023b e RF-025, confermati con la spec 03, RF-006…RF-009, confermati con la
 spec 04, RF-010, RF-011, RF-013 e RF-023c, confermati con la spec 05, RF-015…RF-018, RF-023d e
 RF-024, confermati con la spec 06, RF-019, RF-020 e RF-023e, confermati con la spec 07, RF-021,
-confermato con la spec 08, RF-022, confermato con la spec 09, e RF-012, confermato con la spec 10.
-Uno per funzione; il dettaglio
-arriva con le spec che li toccano.
+confermato con la spec 08, RF-022, confermato con la spec 09, RF-012, confermato con la spec 10, e
+RF-026 e RF-027, confermati con la spec 12. Uno per funzione; il dettaglio arriva con le spec che li
+toccano.
 
 ### Configurazione e autenticazione
 
@@ -174,7 +174,11 @@ arriva con le spec che li toccano.
   con `--names`. Le date della vista sono in UTC: da Python istanti con fuso UTC, a video nel fuso
   della macchina o di `--timezone`, nei file in UTC salvo `--timezone`. Prima della query lo
   strumento controlla dai metadati colonne e tipi delle viste usate. Da Python `list_tasks`,
-  `iter_tasks`, `get_task` ed `export_tasks`; i modelli di `pynteracta` non si riusano.
+  `iter_tasks`, `get_task` ed `export_tasks`; i modelli di `pynteracta` non si riusano. Con la spec
+  12 `tasks list` in tabella mostra di norma solo `task_id`, `post_id`, `title`, `state`, `due_at`,
+  `assignee_user_id`, `assignee_group_id` e `community_id`, con `--names` anche i quattro campi dei
+  nomi, sempre meno quelli nascosti; JSON, file esportati e `tasks get` hanno tutti i campi
+  visibili. Altri campi si chiedono con `--fields` (RF-026).
 - RF-013. Output ed esportazione: in tabella o JSON a video; su file in `csv`, `json`, `yaml` e
   `parquet`, con il formato dedotto dall'estensione e un'opzione per forzarlo, come in
   `pynteracta`. I valori annidati restano strutturati in JSON, YAML e Parquet e diventano una
@@ -183,7 +187,19 @@ arriva con le spec che li toccano.
   dell'anteprima. Date in ISO 8601, `NUMERIC` come testo in JSON e YAML, `BYTES` in base64,
   Parquet con lo schema tipizzato di BigQuery. YAML e Parquet chiedono gli extra `yaml` e
   `parquet` (o `export`); senza la libreria il comando esce con 3 prima di ogni richiesta. Il
-  file compare solo a scrittura completata; uno non scrivibile dà codice 1.
+  file compare solo a scrittura completata; uno non scrivibile dà codice 1. Con la spec 12
+  `--output table|json`, in breve `-o`, si scrive prima del comando o dopo; dopo, solo sui comandi
+  in cui ha effetto. La precedenza è: opzione dopo il comando, opzione prima, variabile
+  `PYNTERACTA_DTM_OUTPUT`, `table`; una variabile non valida dà 3 quando deciderebbe il formato, che
+  non cambia mai da solo. Se lo standard output non è un terminale, le tabelle hanno la larghezza
+  che serve, con una riga di testo per riga di dati e valori interi, e il JSON sta su una riga. Nelle
+  tabelle i byte hanno un'unità binaria; in JSON e nei comandi `config` restano interi. Errori e
+  avvisi sono sempre in testo.
+- RF-026. Scelta dei campi: `tasks list`, `tasks get` e `preview` accettano `--fields`, un elenco di
+  nomi separati da virgole che limita i campi letti, mostrati ed esportati e ne decide l'ordine, senza
+  allargare i limiti di RNF-008. Un campo inesistente, nascosto da `hidden_columns` o personale senza
+  `--names`, e un elenco senza nomi, danno codice 2 senza leggere righe. Da Python la stessa scelta è
+  il parametro `fields` (spec 12).
 - RF-014. Libreria: le stesse funzioni della CLI sono disponibili da Python, con righe e schemi
   restituiti come oggetti tipizzati.
 
@@ -309,6 +325,11 @@ arriva con le spec che li toccano.
 - RF-025. Log della CLI sullo standard error, livello predefinito `WARNING`, con opzione globale
   `--log-level` e variabile `PYNTERACTA_DTM_LOG_LEVEL`; lo standard output resta per i dati
   (spec 03).
+- RF-027. Avanzamento: i comandi che attendono BigQuery mostrano sullo standard error una riga con la
+  fase in corso e il tempo trascorso e, su più oggetti, quale e quanti sono; solo se è un terminale,
+  e senza dati delle righe, testo SQL né valori dei filtri. La riga sparisce alla fine, prima di una
+  domanda, dopo un errore e dopo un'interruzione. Lo standard output non cambia e la libreria non
+  scrive l'avanzamento da sé (spec 12).
 
 ### Agente
 
@@ -323,7 +344,9 @@ arriva con le spec che li toccano.
   di `tables materialize` e `--yes` (spec 08). Descrive le esportazioni dichiarate: l'agente può
   sempre lanciare `export check` ed `export run --dry-run`, lancia `export run` solo su richiesta
   e non legge i file esportati di sua iniziativa (spec 09). Descrive `tasks list` e `tasks get`:
-  l'agente usa `--names` solo quando la persona chiede nomi o email (spec 10).
+  l'agente usa `--names` solo quando la persona chiede nomi o email (spec 10). Consiglia di impostare
+  `PYNTERACTA_DTM_OUTPUT=json`, dice dove si può scrivere `--output` e di chiedere con `--fields`
+  solo i campi che servono (spec 12).
 
 ### Ordine di realizzazione previsto
 
@@ -331,7 +354,7 @@ arriva con le spec che li toccano.
    parametri, funzioni di base del login come interfaccia pubblica).
 2. Configurazione e autenticazione (RF-001…RF-005), con la prova della durata della sessione
    citata nelle questioni aperte.
-3. Catalogo e lettura (RF-006…RF-014).
+3. Catalogo e lettura (RF-006…RF-014, RF-026).
 4. Viste come file e guida per l'agente (RF-015…RF-020, RF-024).
 5. Tabelle ed esportazioni dichiarate (RF-021…RF-023).
 
@@ -565,3 +588,9 @@ Da chiudere prima o durante le prime spec.
   la parte di RNF-011 precisata dall'ADR 0003: le due lingue costruite e confrontate da un solo
   comando, le guide in sezioni con i redirect dai vecchi indirizzi, tutte le pagine e il README
   tradotti. Nessun requisito nuovo.
+- 2026-12-25: spec 12 (usabilità della CLI: opzioni, output e avanzamento). Aggiunti e confermati
+  RF-026 (scelta dei campi con `--fields`) e RF-027 (avanzamento sullo standard error a terminale);
+  precisati RF-012 (campi predefiniti della tabella di `tasks list`), RF-013 (posizioni, forma breve,
+  variabile e precedenza di `--output`, tabelle e JSON fuori da un terminale, byte con l'unità) e
+  RF-024 (la guida descrive variabile, posizioni di `--output` e `--fields`). Primo uso e scoperta
+  dei comandi restano alla spec 13.

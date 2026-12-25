@@ -274,7 +274,7 @@ Nota sui controlli:
   (RNF-003).
 - Esito: da compilare
 
-### [ ] T19 – Chiusura: PRD e documenti
+### [x] T19 – Chiusura: PRD e documenti
 
 - Criteri: requisiti nuovi della spec
 - Dipende da: T15, T16, T17; se T18 è stato fatto, dal suo esito
