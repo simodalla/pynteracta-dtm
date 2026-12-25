@@ -366,3 +366,26 @@ def test_json_is_one_compact_line_with_the_same_content(capsys, monkeypatch):
     )
     assert json.loads(compact) == json.loads(indented) == data
     assert len(indented.splitlines()) > 1
+
+
+# --- Byte leggibili ---------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C12")
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (None, None),
+        (0, "0 B"),
+        (512, "512 B"),
+        (1023, "1023 B"),
+        (1024, "1.0 KiB"),
+        (1536, "1.5 KiB"),
+        (1024**2 - 1, "1.0 MiB"),
+        (1024**3, "1.0 GiB"),
+        (5 * 1024**4, "5.0 TiB"),
+        (2048 * 1024**5, "2048.0 PiB"),
+    ],
+)
+def test_bytes_have_a_binary_unit(value, text):
+    assert _common.format_bytes(value) == text

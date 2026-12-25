@@ -109,7 +109,7 @@ def list_profiles(ctx: typer.Context, output: OutputOption = None) -> None:
         label = f"{name} *" if name == config.current_profile else name
         if not values:
             rows.append((label, None, None))
-        rows.extend((label, key, value) for key, value in values.items())
+        rows.extend((label, key, _as_text(value)) for key, value in values.items())
     print_table(["Profile", "Key", "Value"], rows, title="Configuration profiles")
 
 

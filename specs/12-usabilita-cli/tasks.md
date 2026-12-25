@@ -90,7 +90,7 @@ Nota sui controlli:
   3. Dare a `print_table` larghezza misurata, titolo su riga propria e ritorni a capo sostituiti.
   4. Dare a `print_json` la forma compatta.
 
-### [ ] T06 – Byte leggibili e `config list`
+### [x] T06 – Byte leggibili e `config list`
 
 - Criteri: 12-C12, 12-C13
 - Dipende da: nessuno

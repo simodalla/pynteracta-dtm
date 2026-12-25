@@ -323,6 +323,24 @@ def print_table(
     Console(width=width).print(table)
 
 
+_BYTE_UNITS = ("KiB", "MiB", "GiB", "TiB", "PiB")
+
+
+def format_bytes(value: int | None) -> str | None:
+    """Un numero di byte per una tabella: ``512 B``, ``1.0 GiB``; ``None`` resta ``None``."""
+    if value is None:
+        return None
+    if value < 1024:  # noqa: PLR2004
+        return f"{value} B"
+    amount, shown = float(value), ""
+    for unit in _BYTE_UNITS:
+        amount /= 1024
+        shown = f"{amount:.1f} {unit}"
+        if round(amount, 1) < 1024:  # noqa: PLR2004
+            break
+    return shown
+
+
 def interactive() -> bool:
     """Se si può fare una domanda a una persona."""
     return sys.stdin is not None and bool(sys.stdin.isatty())

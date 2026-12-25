@@ -21,6 +21,7 @@ from pynteracta_dtm.cli._common import (
     OutputOption,
     export_errors,
     fail,
+    format_bytes,
     login_command,
     output_state,
     print_json,
@@ -68,7 +69,16 @@ def check_command(
     else:
         print_table(
             ["Export", "Outcome", "Estimate", "Limit", "Reason"],
-            [(r.name, r.outcome, r.estimated_bytes, r.limit, r.reason) for r in results],
+            [
+                (
+                    r.name,
+                    r.outcome,
+                    format_bytes(r.estimated_bytes),
+                    format_bytes(r.limit),
+                    r.reason,
+                )
+                for r in results
+            ],
         )
     if any(result.outcome == "invalid" for result in results):
         raise typer.Exit(EXIT_INVALID_VIEWS)
@@ -110,8 +120,8 @@ def _print_plan(plan: export_run.ExportPlan) -> None:
                 item.file,
                 _day(item),
                 item.action,
-                item.estimated_bytes,
-                item.limit,
+                format_bytes(item.estimated_bytes),
+                format_bytes(item.limit),
                 item.reason,
             )
             for number, item in enumerate(plan.exports, 1)
@@ -132,7 +142,7 @@ def _print_report(report: export_run.ExportReport) -> None:
                 item.outcome,
                 item.file,
                 item.rows,
-                item.bytes_billed,
+                format_bytes(item.bytes_billed),
                 item.job_id,
                 item.reason,
             )

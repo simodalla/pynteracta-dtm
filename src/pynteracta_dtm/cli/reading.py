@@ -18,6 +18,7 @@ from pynteracta_dtm.cli._common import (
     OutputFormat,
     OutputOption,
     fail,
+    format_bytes,
     output_state,
     print_json,
     print_table,
@@ -139,6 +140,7 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
             print_json(reading.to_json(plan))
         else:
             values: dict[str, Any] = reading.to_json(plan)
+            values |= {key: format_bytes(values[key]) for key in ("estimated_bytes", "limit")}
             print_table(
                 ["Key", "Value"],
                 [

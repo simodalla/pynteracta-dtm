@@ -197,8 +197,7 @@ def test_cli_check_of_valid_declarations(repo):
     result = repo.run("tables", "check")
 
     assert result.exit_code == EXIT_SUCCESS, result.stderr
-    limit = str(repo.profile().settings.max_bytes_billed)
-    assert table_rows(result.stdout) == [["example_t", "valid", str(ESTIMATE), limit, ""]]
+    assert table_rows(result.stdout) == [["example_t", "valid", "1000 B", "1.0 GiB", ""]]
     assert result.stderr == ""
 
 
@@ -227,6 +226,16 @@ def test_cli_check_as_json(repo):
         ("example_a", "invalid"),
         ("example_b", "valid"),
     ]
+
+
+@pytest.mark.criterio("12-C12")
+def test_cli_check_leaves_unknown_bytes_empty(repo):
+    repo.write_table("example_t", "source = ")
+
+    result = repo.run("tables", "check")
+
+    ((name, outcome, estimate, limit, _),) = table_rows(result.stdout)
+    assert (name, outcome, estimate, limit) == ("example_t", "invalid", "", "")
 
 
 @pytest.mark.criterio("08-C11")

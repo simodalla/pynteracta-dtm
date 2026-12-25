@@ -24,6 +24,7 @@ from pynteracta_dtm.cli._common import (
     OutputOption,
     YesOption,
     fail,
+    format_bytes,
     login_command,
     output_state,
     print_json,
@@ -88,9 +89,8 @@ def pull_command(
 def _estimate(result: views.ViewCheck) -> str | None:
     """I byte stimati, con il segno se superano il tetto; la stima può mancare."""
     if result.over_limit:
-        known = "" if result.estimated_bytes is None else f"{result.estimated_bytes} "
-        return f"{known}(over limit)"
-    return None if result.estimated_bytes is None else str(result.estimated_bytes)
+        return " ".join(filter(None, [format_bytes(result.estimated_bytes), "(over limit)"]))
+    return format_bytes(result.estimated_bytes)
 
 
 @app.command("check")
