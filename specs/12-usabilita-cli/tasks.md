@@ -224,7 +224,7 @@ Nota sui controlli:
   2. Aprire `progress()` attorno alle chiamate alla libreria, dentro il contesto degli errori.
   3. In `deploy` e `materialize` aprirlo due volte, per piano e scritture.
 
-### [ ] T15 – Segreti e isolamento
+### [x] T15 – Segreti e isolamento
 
 - Criteri: 12-C16, 12-C19
 - Dipende da: T09, T10, T14

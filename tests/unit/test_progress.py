@@ -18,6 +18,7 @@ import structlog
 import tasks_helpers as th
 from cli_helpers import COMMANDS, prepare
 from exports_helpers import CSV, profile_of, program
+from google.api_core import exceptions as api_exceptions
 from tables_helpers import (
     HISTORY,
     REPLACE,
@@ -814,3 +815,163 @@ def test_the_output_is_the_same_with_and_without_the_line(waiting, name, output)
     assert with_line.screen == without.stderr.splitlines()
     if output == "json":
         json.loads(without.stdout)
+
+
+# --- Valori e segreti (T15) -------------------------------------------------------------------
+
+secret_id = "987654321"
+secret_text = "SECRET-VALUE-0001"
+secret_email = "secret.person@example.com"
+secret_query = f"SELECT '{secret_text}' AS example_id"
+never = (
+    secret_id,
+    secret_text,
+    secret_email,
+    gf.ACCESS_TOKEN,
+    gf.REFRESH_TOKEN,
+    gf.CLIENT_SECRET,
+    gf.EMAIL,
+    # Frammenti del SQL: quello di chi lancia il comando e quello dello strumento.
+    "SELECT ",
+    "ORDER BY",
+    "UNNEST(",
+)
+read_commands = {
+    "query": ["query", secret_query],
+    "query-dry-run": ["query", secret_query, "--dry-run"],
+    "preview": ["preview", "EXAMPLE_TABLE", "--fields", "example_name"],
+    "tasks-list": ["tasks", "list", "--names", "--community", secret_id, "--post", secret_id],
+    "tasks-get": ["tasks", "get", secret_id, "--names"],
+    "views-check": ["views", "check"],
+    "views-published": ["views", "check", "--published"],
+    "views-diff": ["views", "diff"],
+    "tables-check": ["tables", "check"],
+    "export-check": ["export", "check"],
+    "export-run": ["export", "run"],
+}
+
+
+@pytest.fixture
+def secret_datamart(launch, content_repo, exports_bigquery, clock, tmp_path):
+    """Un datamart in cui ogni valore è riconoscibile, letto con i log al dettaglio massimo."""
+    client = exports_bigquery
+    prepare(content_repo, client, tmp_path / "out")
+    row = {"example_id": secret_text, "example_name": secret_text}
+    columns = [bf.column("example_id"), bf.column("example_name")]
+    client.add(
+        bf.READ_DATASET, "EXAMPLE_TABLE", bf.FakeObject("TABLE", columns=columns, rows=[row])
+    )
+    client.query_result = bf.FakeQuery(columns=columns, rows=[row])
+    client.dry_runs[th.FACT] = th.result(
+        [
+            th.task_row(
+                1,
+                title=secret_text,
+                assignee_first_name=secret_text,
+                assignee_last_name=secret_text,
+                assignee_email=secret_email,
+            )
+        ],
+        (*th.BASE_FIELDS, *th.NAME_FIELDS),
+    )
+    sql = f"SELECT '{secret_text}' AS example_id, 'x' AS example_name"
+    content_repo.write(SOURCE, sql)
+    publish_source(client, SOURCE, sql)
+    program(client, rows=[{"example_id": 1, "example_name": secret_text}])
+
+    def _run(*args):
+        return launch("--log-level", "debug", *args, client=client)
+
+    return _run
+
+
+def _assert_clean(result, client):
+    for value in never:
+        assert value not in result.stderr
+    assert client.forbidden == []
+
+
+@pytest.mark.criterio("12-C16")
+@pytest.mark.criterio("12-C19")
+@pytest.mark.parametrize("args", read_commands.values(), ids=read_commands)
+def test_no_value_in_the_line_or_in_the_logs(secret_datamart, exports_bigquery, args):
+    result = secret_datamart(*args)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert any(shown_line.fullmatch(screen[-1]) for _, screen in exports_bigquery.calls.seen)
+    _assert_clean(result, exports_bigquery)
+
+
+@pytest.mark.criterio("12-C16")
+@pytest.mark.criterio("12-C19")
+@pytest.mark.parametrize(
+    "error",
+    [api_exceptions.ServiceUnavailable("down"), KeyboardInterrupt()],
+    ids=["unavailable", "interrupted"],
+)
+@pytest.mark.parametrize("name", ["query", "tasks-list", "tasks-get", "export-run"])
+def test_no_value_when_the_command_fails(secret_datamart, exports_bigquery, name, error):
+    exports_bigquery.query_result.result_error = error
+    for programmed in exports_bigquery.dry_runs.values():
+        programmed.result_error = error
+
+    result = secret_datamart(*read_commands[name])
+
+    assert result.exit_code != EXIT_SUCCESS
+    _assert_clean(result, exports_bigquery)
+
+
+@pytest.mark.criterio("12-C16")
+@pytest.mark.parametrize("command", [["tasks", "list"], ["tasks", "get", secret_id]])
+def test_a_refused_choice_names_fields_and_never_values(secret_datamart, exports_bigquery, command):
+    result = secret_datamart(*command, "--fields", "assignee_email,x")
+
+    assert "field 'assignee_email': it needs --names" in result.stderr
+    _assert_clean(result, exports_bigquery)
+    assert exports_bigquery.calls == []
+
+
+@pytest.mark.criterio("12-C16")
+@pytest.mark.criterio("12-C19")
+def test_no_sql_while_writing_views(launch, deploy_bigquery, content_repo):
+    content_repo.write("example_a", secret_query)
+
+    result = launch("--log-level", "debug", "views", "deploy", "-y", client=deploy_bigquery)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    _assert_clean(result, deploy_bigquery)
+
+
+@pytest.mark.criterio("12-C16")
+@pytest.mark.criterio("12-C19")
+def test_no_value_while_writing_tables(launch, declared, tables_bigquery):
+    program_source(tables_bigquery, rows=[{"example_id": 1, "example_name": secret_text}])
+
+    result = launch("--log-level", "debug", "tables", "materialize", "-y", client=tables_bigquery)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    _assert_clean(result, tables_bigquery)
+
+
+@pytest.mark.criterio("12-C16")
+@pytest.mark.criterio("12-C19")
+@pytest.mark.parametrize("rejected", [False, True])
+def test_no_secret_while_checking_the_session(  # noqa: PLR0913, PLR0917
+    launch, content_repo, memory_keychain, google, monkeypatch, rejected
+):
+    _session_store.open_store(content_repo.profile()).save(
+        _session_store.StoredSession(refresh_token=gf.REFRESH_TOKEN, email=gf.EMAIL, login_at="t"),
+        gf.CLIENT_ID,
+        gf.CLIENT_SECRET,
+    )
+    if rejected:
+        google.post(gf.TOKEN_URL).mock(return_value=gf.error_response("invalid_grant"))
+    client = Probe()
+    monkeypatch.setattr(auth.bigquery, "Client", lambda **_: client)
+
+    result = launch("--log-level", "debug", "auth", "status", "--check", client=client)
+
+    assert (result.exit_code == EXIT_SUCCESS) is not rejected
+    assert "Checking the session" in result.stderr
+    for value in never:
+        assert value not in result.stderr
