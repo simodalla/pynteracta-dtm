@@ -29,7 +29,7 @@ import structlog
 from google.cloud.bigquery import ArrayQueryParameter, ScalarQueryParameter
 from pydantic import StrictInt
 
-from pynteracta_dtm import _sql, _typed_views, auth, export, reading
+from pynteracta_dtm import _fields, _sql, _typed_views, auth, export, reading
 from pynteracta_dtm._bigquery import READ_RETRY, bigquery_errors
 from pynteracta_dtm._files import atomic
 from pynteracta_dtm._typed_views import SourceColumn
@@ -106,9 +106,9 @@ class Task(pydantic.BaseModel):
     rifiuta invece di convertirlo; solo ``deleted`` accetta anche ``0`` e ``1``, come nella vista.
 
     Un campo vuoto è ``None``: perché la vista non ha il valore, perché i nomi non sono stati
-    chiesti o perché il campo è nascosto da ``hidden_columns`` (il risultato della lettura dice
-    quali campi mancano per queste ragioni). ``task_id`` e ``post_id`` sono sempre presenti, salvo
-    quando sono nascosti.
+    chiesti, perché il campo è nascosto da ``hidden_columns`` o perché non è tra quelli scelti (il
+    risultato della lettura dice quali campi mancano per queste ragioni). ``task_id`` e
+    ``post_id`` sono sempre presenti, salvo quando sono nascosti o non scelti.
 
     Attributes:
         task_id: l'id del task, lo stesso dell'API di Interacta.
@@ -293,8 +293,8 @@ class TaskList(pydantic.BaseModel):
         tasks: i task, in ordine di ``task_id``.
         total_rows: quanti task corrispondono al filtro, o ``None`` se non si sa.
         truncated: se ``tasks`` ne ha meno di ``total_rows``, per il limite dato.
-        hidden_fields: i campi vuoti perché nascosti da ``hidden_columns`` o perché i nomi non
-            sono stati chiesti, nell'ordine dei campi del task.
+        hidden_fields: i campi vuoti perché non letti: nascosti da ``hidden_columns``, nomi non
+            chiesti o campi non scelti con ``fields``, nell'ordine dei campi del task.
         job_id: l'id del job BigQuery.
         bytes_processed: i byte elaborati dal job.
         bytes_billed: i byte fatturati dal job.
@@ -355,7 +355,7 @@ def _field_column(field: str) -> SourceColumn:
 class _Plan:
     """Che cosa legge una lettura dei task: campi, viste, SQL e parametri."""
 
-    read: frozenset[str]
+    read: tuple[str, ...]
     missing: tuple[str, ...]
     checked: tuple[SourceColumn, ...]
     sql: str
@@ -407,30 +407,48 @@ def _conditions(
     return conditions, parameters, used, names
 
 
-def read_fields(hidden_columns: Iterable[str], *, names: bool = False) -> tuple[str, ...]:
-    """I campi che una lettura dei task legge, nell'ordine del modello, senza richieste di rete.
+def read_fields(
+    hidden_columns: Iterable[str], *, names: bool = False, fields: Iterable[str] | None = None
+) -> tuple[str, ...]:
+    """I campi che una lettura dei task legge, senza richieste di rete.
 
-    Sono tutti i campi del task, meno quelli dei nomi se ``names`` è falso e meno quelli nascosti
-    da ``hidden_columns`` (per nome del campo o della colonna d'origine).
+    Senza ``fields`` sono tutti i campi del task, nell'ordine del modello, meno quelli dei nomi se
+    ``names`` è falso e meno quelli nascosti da ``hidden_columns`` (per nome del campo o della
+    colonna d'origine). Con ``fields`` sono quelli chiesti, nell'ordine dato: si scelgono solo fra
+    i precedenti, senza distinguere maiuscole e minuscole.
+
+    Raises:
+        FieldSelectionError: un campo chiesto non esiste, è nascosto o è un nome e ``names`` è
+            falso, oppure ``fields`` non contiene nessun nome.
     """
     hidden = _typed_views.hidden_fields(_COLUMNS, hidden_columns)
-    return tuple(f for f in _FIELDS if (names or f not in _NAME_FIELDS) and f not in hidden)
+    allowed = tuple(f for f in _FIELDS if (names or f not in _NAME_FIELDS) and f not in hidden)
+    if fields is None:
+        return allowed
+    refused = {
+        f: _fields.HIDDEN if f in hidden else _fields.NEEDS_NAMES
+        for f in _FIELDS
+        if f not in allowed
+    }
+    return _fields.choose(_fields.requested(fields), allowed, refused)
 
 
-def _plan(
+def _plan(  # noqa: PLR0913  (filtro, nomi, campi e id sono scelte distinte)
     target: Any,
     task_filter: TaskFilter,
     *,
     names: bool,
     hidden_columns: Iterable[str],
+    fields: Iterable[str] | None = None,
     task_id: int | None = None,
 ) -> _Plan:
     """Campi letti, join, colonne da controllare, SQL e parametri, senza rete.
 
     Raises:
+        FieldSelectionError: la scelta dei campi non è valida.
         HiddenFieldsError: nessun campo resta da leggere.
     """
-    read = frozenset(read_fields(hidden_columns, names=names))
+    read = read_fields(hidden_columns, names=names, fields=fields)
     if not read:
         raise HiddenFieldsError("all the task fields are hidden by hidden_columns")
     conditions, parameters, used, filter_names = _conditions(task_filter, task_id)
@@ -439,8 +457,8 @@ def _plan(
     if task_filter.community_ids:
         groups.add("community")
     selected: list[str] = []
-    for field in _FIELDS:
-        if field not in read or field == "state":
+    for field in read:
+        if field == "state":
             continue
         column = _field_column(field)
         selected.append(f"{column.alias}.{column.column} AS {field}")
@@ -510,6 +528,7 @@ def list_tasks(
     task_filter: TaskFilter | None = None,
     *,
     names: bool = False,
+    fields: Iterable[str] | None = None,
     limit: int | None = None,
 ) -> TaskList:
     """I task che corrispondono al filtro, in ordine di ``task_id``.
@@ -523,10 +542,14 @@ def list_tasks(
         task_filter: quali task leggere; tutti i task non cancellati se manca.
         names: se leggere nome, cognome ed email dell'utente e il nome del gruppo che hanno in
             carico il task.
+        fields: i campi da leggere, nell'ordine voluto e senza distinguere maiuscole e minuscole;
+            tutti quelli ammessi se manca.
         limit: quanti task restituire al massimo; ``None`` li restituisce tutti.
 
     Raises:
         ConfigurationError: manca ``project`` o ``read_dataset``, prima di ogni richiesta.
+        FieldSelectionError: un campo di ``fields`` non esiste, è nascosto o chiede ``names``,
+            oppure la scelta è vuota; nessuna richiesta.
         HiddenFieldsError: tutti i campi sono nascosti da ``hidden_columns``; nessuna richiesta.
         ViewSchemaError: una vista non ha le colonne attese, o una riga non è valida.
         CostLimitError: la query supera il tetto ai byte.
@@ -539,6 +562,7 @@ def list_tasks(
         task_filter or TaskFilter(),
         names=names,
         hidden_columns=resolved.settings.hidden_columns,
+        fields=fields,
     )
     client = auth.bigquery_client(resolved)
     try:
@@ -578,14 +602,15 @@ class TaskPages:
     tutte. Si usa una volta sola.
 
     Attributes:
-        fields: i campi letti, nell'ordine dei campi del task.
-        hidden_fields: i campi vuoti perché nascosti o perché i nomi non sono stati chiesti.
+        fields: i campi letti, nell'ordine chiesto o in quello dei campi del task.
+        hidden_fields: i campi vuoti perché nascosti, non scelti o perché i nomi non sono stati
+            chiesti.
     """
 
     def __init__(self, plan: _Plan, pages: reading.QueryPages) -> None:
         self._plan = plan
         self._pages = pages
-        self.fields: tuple[str, ...] = tuple(f for f in _FIELDS if f in plan.read)
+        self.fields: tuple[str, ...] = plan.read
         self.hidden_fields: tuple[str, ...] = plan.missing
         self._iterator = self._read()
 
@@ -620,7 +645,11 @@ def _start_pages(plan: _Plan, client: Any, target: Any) -> reading.QueryPages:
 
 
 def iter_tasks(
-    resolved: ResolvedProfile, task_filter: TaskFilter | None = None, *, names: bool = False
+    resolved: ResolvedProfile,
+    task_filter: TaskFilter | None = None,
+    *,
+    names: bool = False,
+    fields: Iterable[str] | None = None,
 ) -> TaskPages:
     """I task che corrispondono al filtro, come :func:`list_tasks`, ma a pagine.
 
@@ -636,22 +665,31 @@ def iter_tasks(
         task_filter or TaskFilter(),
         names=names,
         hidden_columns=resolved.settings.hidden_columns,
+        fields=fields,
     )
     client = auth.bigquery_client(resolved)
     return TaskPages(plan, _start_pages(plan, client, target))
 
 
-def get_task(resolved: ResolvedProfile, task_id: int, *, names: bool = False) -> Task:
+def get_task(
+    resolved: ResolvedProfile,
+    task_id: int,
+    *,
+    names: bool = False,
+    fields: Iterable[str] | None = None,
+) -> Task:
     """Il task con l'id dato, anche se cancellato.
 
     Args:
         resolved: il profilo risolto; servono ``project`` e ``read_dataset``.
         task_id: l'id del task, lo stesso dell'API di Interacta.
         names: se leggere i nomi di chi ha in carico il task.
+        fields: i campi da leggere, come in :func:`list_tasks`.
 
     Raises:
         TaskFilterError: l'id non è un intero; nessuna richiesta. Zero e negativi si leggono
             come gli altri, e non si trovano.
+        FieldSelectionError: la scelta dei campi non è valida; nessuna richiesta.
         TaskNotFoundError: nessun task ha quell'id.
         ViewSchemaError: la vista ha più righe per quell'id, o colonne diverse da quelle attese.
         BigQueryError: come in :func:`list_tasks`, con gli altri errori della lettura.
@@ -664,6 +702,7 @@ def get_task(resolved: ResolvedProfile, task_id: int, *, names: bool = False) ->
         TaskFilter(),
         names=names,
         hidden_columns=resolved.settings.hidden_columns,
+        fields=fields,
         task_id=task_id,
     )
     client = auth.bigquery_client(resolved)
@@ -707,6 +746,7 @@ def export_tasks(  # noqa: PLR0913  (filtro, nomi e fuso si aggiungono a quelli 
     task_filter: TaskFilter | None = None,
     *,
     names: bool = False,
+    fields: Iterable[str] | None = None,
     timezone: str | None = None,
 ) -> int:
     """Scrive su file tutti i task che corrispondono al filtro, a pagine.
@@ -721,6 +761,7 @@ def export_tasks(  # noqa: PLR0913  (filtro, nomi e fuso si aggiungono a quelli 
         fmt: il formato; ``None`` lo deduce dall'estensione.
         task_filter: quali task scrivere; tutti i task non cancellati se manca.
         names: se scrivere anche i nomi di chi ha in carico il task.
+        fields: i campi da scrivere, come in :func:`list_tasks`; le colonne ne seguono l'ordine.
         timezone: il fuso delle date (nome IANA); UTC se manca.
 
     Returns:
@@ -730,6 +771,7 @@ def export_tasks(  # noqa: PLR0913  (filtro, nomi e fuso si aggiungono a quelli 
         ExportFormatError: formato sconosciuto o non deducibile.
         ConfigurationError: manca la libreria del formato, o un campo del profilo.
         ValueError: il fuso non è conosciuto.
+        FieldSelectionError: la scelta dei campi non è valida; nessuna richiesta.
         BigQueryError: come in :func:`list_tasks`, con gli altri errori della lettura; il file
             precedente resta com'era.
     """
@@ -737,7 +779,7 @@ def export_tasks(  # noqa: PLR0913  (filtro, nomi e fuso si aggiungono a quelli 
     export.require_format_library(chosen)
     zone = _typed_views.display_zone(timezone) or UTC
     with atomic(path) as temporary:
-        pages = iter_tasks(resolved, task_filter, names=names)
+        pages = iter_tasks(resolved, task_filter, names=names, fields=fields)
         try:
             schema = _typed_views.export_schema(Task, pages.fields)
             count = export.write_file(

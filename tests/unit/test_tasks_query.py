@@ -17,6 +17,7 @@ from pynteracta_dtm._typed_views import SourceColumn
 from pynteracta_dtm.exceptions import (
     BigQueryError,
     ColumnProblem,
+    FieldSelectionError,
     HiddenFieldsError,
     ViewSchemaError,
 )
@@ -515,3 +516,121 @@ def test_the_exact_query_without_a_choice_of_fields(programmed, catalog_profile,
     ]
     sql, _ = _job(programmed)
     assert sql == "\n".join(lines)
+
+
+# --- Scelta dei campi (spec 12, T08) ---------------------------------------------------------
+
+
+def _views(client):
+    return [c.target.split(".")[-1] for c in client.calls if c.method == "get_table"]
+
+
+@pytest.mark.criterio("12-C06")
+@pytest.mark.parametrize("single", [False, True], ids=["list", "get"])
+def test_only_the_columns_of_the_chosen_fields_are_read(programmed, catalog_profile, single):
+    programmed.query_result = th.result([th.task_row(1)], ("title", "due_at"))
+    chosen = [" Title", "", "Due_At", "title"]
+
+    if single:
+        task = tasks.get_task(catalog_profile(), 1, fields=chosen, names=True)
+    else:
+        (task,) = tasks.list_tasks(catalog_profile(), fields=chosen, names=True).tasks
+
+    sql, _ = _job(programmed)
+    assert sql == "\n".join(
+        [
+            "SELECT t.NOME_TASK AS title, t.DATA_ASSEGNAZIONE AS due_at",
+            f"FROM {FROM}.`{th.FACT}` AS t",
+            f"WHERE {'t.ID_TASK = @task_id' if single else NOT_DELETED}",
+            "ORDER BY t.ID_TASK",
+        ]
+    )
+    assert _views(programmed) == [th.FACT]
+    assert (task.title, task.task_id) == ("Example task 1", None)
+
+
+@pytest.mark.criterio("12-C06")
+def test_the_join_of_a_chosen_name_is_the_only_one(programmed, catalog_profile):
+    chosen = ("assignee_group_name", "task_id")
+    programmed.query_result = th.result([th.task_row(1)], chosen)
+
+    tasks.list_tasks(catalog_profile(), fields=chosen, names=True)
+
+    sql, _ = _job(programmed)
+    assert sql.startswith("SELECT g.NOME_GROUP AS assignee_group_name, t.ID_TASK AS task_id\n")
+    assert GROUPS_JOIN in sql
+    assert th.USERS not in sql
+    assert th.STATES not in sql
+
+
+@pytest.mark.criterio("12-C06")
+def test_a_filter_on_a_field_not_chosen_still_applies(programmed, catalog_profile):
+    programmed.query_result = th.result([th.task_row(1)], ("title",))
+
+    tasks.list_tasks(
+        catalog_profile(), TaskFilter(community_ids=(7,), state="open"), fields=["title"]
+    )
+
+    sql, config = _job(programmed)
+    assert sql.startswith("SELECT t.NOME_TASK AS title\n")
+    assert COMMUNITY_JOIN in sql
+    assert "s.ID_COMMUNITY IN UNNEST(@community_ids)" in sql
+    assert "t.DATA_EVSIONE IS NULL" in sql
+    assert set(_parameters(config)) == {"community_ids"}
+
+
+@pytest.mark.criterio("12-C06")
+def test_the_state_alone_does_not_read_the_completion_date(programmed, catalog_profile):
+    programmed.query_result = bf.FakeQuery(
+        columns=[bf.column("state_done", "BOOLEAN")],
+        rows=[{"state_done": True}, {"state_done": False}],
+    )
+
+    result = tasks.list_tasks(catalog_profile(), fields=["state"])
+
+    sql, _ = _job(programmed)
+    assert sql.startswith("SELECT (t.DATA_EVSIONE IS NOT NULL) AS state_done\n")
+    assert [t.state for t in result.tasks] == ["done", "open"]
+    assert all(t.completed_at is None for t in result.tasks)
+
+
+@pytest.mark.criterio("12-C06")
+def test_a_missing_column_that_is_not_needed_is_not_an_error(reading_bigquery, catalog_profile):
+    th.add_views(reading_bigquery, th.without(th.FACT, "NOME_TASK"))
+    reading_bigquery.query_result = th.result([th.task_row(1)], ("task_id",))
+
+    result = tasks.list_tasks(catalog_profile(), fields=["task_id"])
+
+    assert [t.task_id for t in result.tasks] == [1]
+
+
+@pytest.mark.criterio("12-C08")
+@pytest.mark.parametrize(
+    ("fields", "names", "message"),
+    [
+        (["NOME_TASK"], False, "field 'NOME_TASK': it does not exist; available fields: task_id,"),
+        (["title"], False, "field 'title': it is hidden by hidden_columns"),
+        (["assignee_email"], False, "field 'assignee_email': it needs --names"),
+        (["assignee_last_name"], False, "field 'assignee_last_name': it is hidden"),
+        (["assignee_last_name"], True, "field 'assignee_last_name': it is hidden"),
+        ([], False, "no field given"),
+        ([" ", ""], False, "no field given"),
+    ],
+)
+@pytest.mark.parametrize("single", [False, True], ids=["list", "get"])
+def test_refused_fields_stop_before_the_client(  # noqa: PLR0913, PLR0917
+    programmed, catalog_profile, fields, names, message, single
+):
+    profile = catalog_profile(hidden_columns="NOME_TASK,assignee_last_name")
+
+    read, args = (tasks.get_task, [1]) if single else (tasks.list_tasks, [])
+
+    with pytest.raises(FieldSelectionError) as raised:
+        read(profile, *args, fields=fields, names=names)
+
+    text = str(raised.value)
+    assert message in text
+    if "available" in text:
+        listed = text.split("available fields: ")[1].split(", ")
+        assert listed == [f for f in th.TASK_FIELDS if f != "title"]
+    assert programmed.built == 0

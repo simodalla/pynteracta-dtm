@@ -121,7 +121,7 @@ Nota sui controlli:
   2. Aggiungere `FieldSelectionError` e `_fields.py`.
   3. Aggiungere la traduzione a `read_errors`.
 
-### [ ] T08 – `fields` nelle funzioni dei task
+### [x] T08 – `fields` nelle funzioni dei task
 
 - Criteri: 12-C06, 12-C08, 12-C17
 - Dipende da: T01, T07
