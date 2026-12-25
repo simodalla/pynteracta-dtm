@@ -19,9 +19,11 @@ from pynteracta_dtm.cli._common import (
     EXIT_INVALID_VIEWS,
     EXIT_USAGE,
     CliState,
+    FieldsOption,
     OutputFormat,
     OutputOption,
     fail,
+    field_list,
     output_state,
     print_json,
     print_table,
@@ -138,8 +140,27 @@ def _row(task: tasks.Task, fields: Sequence[str], zone: tzinfo | None) -> dict[s
     }
 
 
-def _fields(hidden: Sequence[str]) -> list[str]:
-    return [name for name in tasks.Task.model_fields if name not in hidden]
+# I campi della tabella di `tasks list` senza `--fields`: quelli dei nomi solo con `--names`.
+SHORT_FIELDS = (
+    "task_id",
+    "post_id",
+    "title",
+    "state",
+    "due_at",
+    "assignee_user_id",
+    "assignee_group_id",
+    "community_id",
+    "assignee_first_name",
+    "assignee_last_name",
+    "assignee_email",
+    "assignee_group_name",
+)
+
+
+def _short_fields(hidden: Sequence[str], *, names: bool) -> list[str] | None:
+    """I campi brevi che si possono mostrare, o ``None`` (tutti) se non ne resta nessuno."""
+    allowed = tasks.read_fields(hidden, names=names)
+    return [name for name in SHORT_FIELDS if name in allowed] or None
 
 
 def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
@@ -185,6 +206,7 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
         bool, typer.Option("--include-deleted", help="Also list the deleted tasks.")
     ] = False,
     names: NamesOption = False,
+    fields: FieldsOption = None,
     timezone: TimezoneOption = None,
     max_rows: Annotated[
         int | None,
@@ -203,6 +225,10 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
 
     Filters of different kinds must all match; repeated values of one filter match any.
     With --export every matching task is written to the file.
+
+    Without --fields the table shows task_id, post_id, title, state, due_at, assignee_user_id,
+    assignee_group_id and community_id, plus the names with --names; JSON and --export have
+    every field.
     """
     state = output_state(ctx, output)
     zone = _zone(timezone)
@@ -224,26 +250,40 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
             include_deleted=include_deleted,
         )
     fmt = _export_format(state, export_path, export_format)
+    chosen = field_list(fields)
     with task_errors(state):
         resolved = state.resolve()
+        hidden = resolved.settings.hidden_columns
         if export_path is not None and fmt is not None:
             _write(
                 export_path,
                 fmt,
                 lambda: tasks.export_tasks(
-                    resolved, export_path, fmt, task_filter, names=names, timezone=timezone
+                    resolved,
+                    export_path,
+                    fmt,
+                    task_filter,
+                    names=names,
+                    fields=chosen,
+                    timezone=timezone,
                 ),
             )
             return
+        if chosen is None and state.output is OutputFormat.TABLE:
+            chosen = _short_fields(hidden, names=names)
         result = tasks.list_tasks(
-            resolved, task_filter, names=names, limit=rows_shown(resolved, max_rows)
+            resolved,
+            task_filter,
+            names=names,
+            fields=chosen,
+            limit=rows_shown(resolved, max_rows),
         )
-    fields = _fields(result.hidden_fields)
-    rows = [_row(task, fields, zone) for task in result.tasks]
+        shown = tasks.read_fields(hidden, names=names, fields=chosen)
+    rows = [_row(task, shown, zone) for task in result.tasks]
     if state.output is OutputFormat.JSON:
         print_json([export.json_value(row) for row in rows])
     else:
-        print_table(fields, [[export.text_value(row[name]) for name in fields] for row in rows])
+        print_table(shown, [[export.text_value(row[name]) for name in shown] for row in rows])
     if result.truncated:
         typer.echo(
             f"Warning: showing {len(rows)} of {result.total_rows} rows; "
@@ -252,20 +292,22 @@ def list_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
         )
 
 
-def get_command(
+def get_command(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ctx: typer.Context,
     task_id: Annotated[int, typer.Argument(metavar="ID", help="The task id, as in Interacta.")],
     names: NamesOption = False,
+    fields: FieldsOption = None,
     timezone: TimezoneOption = None,
     output: OutputOption = None,
 ) -> None:
     """Show one task by id, also when it is deleted."""
     state = output_state(ctx, output)
     zone = _zone(timezone)
+    chosen = field_list(fields)
     with task_errors(state):
         resolved = state.resolve()
-        task = tasks.get_task(resolved, task_id, names=names)
-    shown = list(tasks.read_fields(resolved.settings.hidden_columns, names=names))
+        task = tasks.get_task(resolved, task_id, names=names, fields=chosen)
+        shown = tasks.read_fields(resolved.settings.hidden_columns, names=names, fields=chosen)
     row = _row(task, shown, zone)
     if state.output is OutputFormat.JSON:
         print_json(export.json_value(row))

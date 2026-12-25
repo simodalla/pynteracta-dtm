@@ -125,6 +125,23 @@ YesOption = Annotated[
 ]
 
 
+FieldsOption = Annotated[
+    str | None,
+    typer.Option(
+        "--fields",
+        metavar="NAMES",
+        help="Read and show only these fields, comma-separated, in this order. "
+        "Hidden fields stay hidden.",
+        show_default=False,
+    ),
+]
+
+
+def field_list(option: str | None) -> list[str] | None:
+    """I nomi di ``--fields``; ``None`` se manca. Un testo vuoto resta una scelta, senza nomi."""
+    return None if option is None else option.split(",")
+
+
 def _env_output() -> OutputFormat:
     """Il formato della variabile d'ambiente, o ``table`` se è assente o vuota; non valido → 3."""
     text = os.environ.get(OUTPUT_ENV, "").strip().lower()

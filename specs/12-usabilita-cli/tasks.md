@@ -137,7 +137,7 @@ Nota sui controlli:
   2. Dare `fields` a `read_fields` e a `_plan`, che tiene i campi in ordine.
   3. Dare `fields` alle quattro funzioni pubbliche e aggiornare i docstring.
 
-### [ ] T09 – `--fields` e campi brevi in `tasks`
+### [x] T09 – `--fields` e campi brevi in `tasks`
 
 - Criteri: 12-C06, 12-C08, 12-C09
 - Dipende da: T03, T08

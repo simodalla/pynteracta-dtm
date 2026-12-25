@@ -108,8 +108,9 @@ def test_list_as_a_table(two, catalog_config, monkeypatch):
     rows = bf.table_rows(result.stdout)
     assert [row[0] for row in rows] == ["1", "2"]
     assert "2030-01-31T09:30:00+00:00" in rows[0]
-    assert "false" in rows[0]
+    assert "Example task 1" in rows[0]
     assert "task_id" in result.stdout
+    assert "deleted" not in result.stdout
     assert "assignee_email" not in result.stdout
 
 
@@ -565,3 +566,184 @@ def test_get_with_two_rows_exits_7(tasks_bigquery, catalog_config):
     result = _cli(catalog_config, "tasks", "get", "5")
 
     assert result.exit_code == EXIT_INVALID_VIEWS
+
+
+# --- Scelta dei campi e campi brevi (spec 12, T09) --------------------------------------------
+
+short_fields = (
+    "task_id",
+    "post_id",
+    "title",
+    "state",
+    "due_at",
+    "assignee_user_id",
+    "assignee_group_id",
+    "community_id",
+)
+
+
+def _program(client, *fields):
+    """La risposta con le sole colonne che la query chiede per ``fields``."""
+    row = {**th.task_row(1), "state_done": True}
+    types = {**th.FIELD_TYPES, "state_done": "BOOLEAN"}
+    read = ["state_done" if f == "state" else f for f in fields]
+    client.query_result = bf.FakeQuery(
+        columns=[bf.column(f, types[f]) for f in read], rows=[{f: row[f] for f in read}]
+    )
+
+
+def _header(stdout):
+    """I nomi delle colonne di una tabella."""
+    line = next(line for line in stdout.splitlines() if "┃" in line)
+    return tuple(cell.strip() for cell in line.strip("┃").split("┃"))
+
+
+def _selected(client):
+    sql, _ = _job(client)
+    return [part.rsplit(" AS ", 1)[1] for part in sql.split("\n")[0].split(", ")]
+
+
+@pytest.mark.criterio("12-C06")
+@pytest.mark.parametrize("chosen", ["due_at,title", " Due_At , title,,Title,"])
+def test_list_shows_the_chosen_fields_in_order(tasks_bigquery, catalog_config, tmp_path, chosen):
+    _program(tasks_bigquery, "due_at", "title")
+    path = tmp_path / "tasks.csv"
+    args = ["tasks", "list", "--names", "--timezone", "UTC", "--fields", chosen]
+
+    table = _cli(catalog_config, *args)
+    shown = _json(catalog_config, *args)
+    written = _cli(catalog_config, *args, "--export", str(path))
+
+    assert table.exit_code == shown.exit_code == written.exit_code == 0, table.stderr
+    assert _header(table.stdout) == ("due_at", "title")
+    assert bf.table_rows(table.stdout) == [["2030-01-31T09:30:00+00:00", "Example task 1"]]
+    (task,) = json.loads(shown.stdout)
+    assert list(task) == ["due_at", "title"]
+    assert path.read_text(encoding="utf-8").splitlines()[0] == "due_at,title"
+    for sql, _ in tasks_bigquery.jobs:
+        assert sql.startswith("SELECT t.DATA_ASSEGNAZIONE AS due_at, t.NOME_TASK AS title\n")
+        assert th.USERS not in sql
+        assert th.GROUPS not in sql
+
+
+@pytest.mark.criterio("12-C06")
+def test_get_shows_the_chosen_fields_in_order(tasks_bigquery, catalog_config):
+    _program(tasks_bigquery, "title", "assignee_email")
+    args = ["tasks", "get", "1", "--names", "--fields", "Title, assignee_email"]
+
+    table = _cli(catalog_config, *args)
+    shown = _json(catalog_config, *args)
+
+    assert table.exit_code == shown.exit_code == 0, table.stderr
+    assert bf.table_rows(table.stdout) == [
+        ["title", "Example task 1"],
+        ["assignee_email", "person1@example.com"],
+    ]
+    assert list(json.loads(shown.stdout)) == ["title", "assignee_email"]
+
+
+@pytest.mark.criterio("12-C08")
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--fields", "x"], "field 'x': it does not exist; available fields: task_id, post_id,"),
+        (["--fields", "NOME_TASK"], "field 'NOME_TASK': it does not exist"),
+        (["--fields", "task_id,title"], "field 'title': it is hidden by hidden_columns"),
+        (["--fields", "assignee_email"], "field 'assignee_email': it needs --names"),
+        (["--fields", "assignee_last_name", "--names"], "it is hidden by hidden_columns"),
+        (["--fields", ""], "no field given: use --fields"),
+        (["--fields", " , "], "no field given: use --fields"),
+    ],
+)
+@pytest.mark.parametrize("extra", [[], ["-o", "json"]], ids=["table", "json"])
+def test_refused_fields_exit_2_without_requests(  # noqa: PLR0913, PLR0917
+    tasks_bigquery, catalog_config, command, args, message, extra
+):
+    hidden = ["--hidden-columns", "title,assignee_last_name"]
+
+    result = _cli(catalog_config, *hidden, *command, *args, *extra)
+
+    assert result.exit_code == EXIT_USAGE
+    assert message in result.stderr
+    assert result.stdout == ""
+    if "available" in result.stderr:
+        assert "title" not in result.stderr
+        assert "assignee_last_name" not in result.stderr
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("12-C08")
+def test_refused_fields_leave_the_exported_file_as_it_was(tasks_bigquery, catalog_config, tmp_path):
+    path = tmp_path / "tasks.csv"
+    path.write_bytes(b"previous content")
+
+    result = _cli(catalog_config, "tasks", "list", "--fields", "x", "--export", str(path))
+
+    assert result.exit_code == EXIT_USAGE
+    assert path.read_bytes() == b"previous content"
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("12-C09")
+@pytest.mark.parametrize(
+    ("hidden", "names", "expected"),
+    [
+        ("", False, short_fields),
+        ("", True, (*short_fields, *th.NAME_FIELDS)),
+        ("NOME_TASK", False, tuple(f for f in short_fields if f != "title")),
+        (
+            ",".join(short_fields),
+            False,
+            ("completed_at", "modified_at", "deleted", "type_id", "community_name"),
+        ),
+    ],
+)
+def test_the_table_of_list_reads_and_shows_the_short_fields(
+    tasks_bigquery, catalog_config, hidden, names, expected
+):
+    _program(tasks_bigquery, *expected)
+    args = ["--names"] if names else []
+
+    result = _cli(catalog_config, "--hidden-columns", hidden, "tasks", "list", *args)
+
+    assert result.exit_code == 0, result.stderr
+    assert _header(result.stdout) == expected
+    read = ["state_done" if f == "state" else f for f in expected]
+    assert sorted(_selected(tasks_bigquery)) == sorted(read)
+
+
+@pytest.mark.criterio("12-C09")
+def test_json_export_and_get_keep_every_field(two, catalog_config, tmp_path):
+    path = tmp_path / "tasks.json"
+
+    shown = _json(catalog_config, "tasks", "list")
+    written = _cli(catalog_config, "tasks", "list", "--export", str(path))
+    two.query_result = th.result([th.task_row(1)])
+    single = _cli(catalog_config, "tasks", "get", "1")
+
+    assert shown.exit_code == written.exit_code == single.exit_code == 0
+    assert tuple(json.loads(shown.stdout)[0]) == th.TASK_FIELDS
+    assert tuple(json.loads(path.read_text(encoding="utf-8"))[0]) == th.TASK_FIELDS
+    assert tuple(row[0] for row in bf.table_rows(single.stdout)) == th.TASK_FIELDS
+
+
+@pytest.mark.criterio("12-C09")
+def test_a_missing_column_that_the_table_does_not_show(reading_bigquery, catalog_config):
+    th.add_views(reading_bigquery, th.without(th.FACT, "ULTIMA_MODIFICA"))
+    _program(reading_bigquery, *short_fields)
+
+    table = _cli(catalog_config, "tasks", "list")
+    shown = _json(catalog_config, "tasks", "list")
+
+    assert table.exit_code == 0, table.stderr
+    assert shown.exit_code == EXIT_INVALID_VIEWS
+    assert "ULTIMA_MODIFICA" in shown.stderr
+
+
+@pytest.mark.criterio("12-C09")
+def test_the_help_of_list_names_the_fields_of_the_table():
+    text = " ".join(runner.invoke(app, ["tasks", "list", "--help"]).stdout.split())
+
+    for name in short_fields:
+        assert name in text
+    assert "--fields" in text
