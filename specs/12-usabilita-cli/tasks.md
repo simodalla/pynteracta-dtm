@@ -61,7 +61,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Applicare `OutputOption` e `output_state` ai comandi rimasti.
 
-### [ ] T04 – Forme brevi `-h`, `-V` e `-y`
+### [x] T04 – Forme brevi `-h`, `-V` e `-y`
 
 - Criteri: 12-C05
 - Dipende da: nessuno

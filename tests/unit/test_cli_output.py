@@ -20,7 +20,7 @@ from tables_helpers import REPLACE
 from typer.main import get_command
 from typer.testing import CliRunner
 
-from pynteracta_dtm.cli import _common, app
+from pynteracta_dtm.cli import LOG_LEVEL_ENV, _common, app
 from pynteracta_dtm.cli._common import (
     EXIT_CONFIG,
     EXIT_SUCCESS,
@@ -226,6 +226,32 @@ def test_a_write_cannot_ask_when_the_variable_says_json(cli, args, monkeypatch):
 @pytest.mark.criterio("12-C04")
 def test_the_help_names_the_variable():
     assert OUTPUT_ENV in runner.invoke(app, ["--help"]).stdout
+
+
+# --- Forme brevi ------------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C05")
+@pytest.mark.parametrize("level", [None, "verbose"], ids=["valid-level", "invalid-level"])
+@pytest.mark.parametrize("args", [[], ["views"], ["views", "check"], ["guide"]], ids=" ".join)
+def test_h_is_help(args, level):
+    env = {LOG_LEVEL_ENV: level}
+
+    expected = runner.invoke(app, [*args, "--help"], env=env)
+    result = runner.invoke(app, [*args, "-h"], env=env)
+
+    assert expected.exit_code == EXIT_SUCCESS, expected.stderr
+    assert "Usage" in expected.stdout
+    assert (result.stdout, result.exit_code) == (expected.stdout, expected.exit_code)
+
+
+@pytest.mark.criterio("12-C05")
+def test_capital_v_is_version():
+    expected = runner.invoke(app, ["--version"])
+    result = runner.invoke(app, ["-V"])
+
+    assert expected.stdout.startswith("pynteracta-dtm ")
+    assert (result.stdout, result.exit_code) == (expected.stdout, EXIT_SUCCESS)
 
 
 # --- Resa a terminale -------------------------------------------------------------------------

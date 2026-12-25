@@ -136,6 +136,20 @@ def test_dry_run_with_yes_is_a_usage_error(repo, no_client):
     assert no_client == []
 
 
+@pytest.mark.criterio("12-C05")
+def test_y_is_yes(repo, tables_bigquery):
+    repo.write_table("example_a", REPLACE)
+    refused = repo.run(*RUN, "--dry-run", "-y")
+    assert refused.exit_code == EXIT_USAGE
+    assert tables_bigquery.writes == []
+
+    result = repo.run(*RUN, "-y")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert "?" not in result.stderr
+    assert [write.name for write in tables_bigquery.writes] == ["example_a"]
+
+
 @pytest.mark.criterio("08-C13")
 @pytest.mark.parametrize(
     ("problem", "code"),

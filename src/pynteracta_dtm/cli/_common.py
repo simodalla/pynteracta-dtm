@@ -117,6 +117,12 @@ OutputOption = Annotated[
 ]
 
 
+YesOption = Annotated[
+    bool,
+    typer.Option("--yes", "-y", help="Do not ask for confirmation. Checks still apply."),
+]
+
+
 def _env_output() -> OutputFormat:
     """Il formato della variabile d'ambiente, o ``table`` se è assente o vuota; non valido → 3."""
     text = os.environ.get(OUTPUT_ENV, "").strip().lower()

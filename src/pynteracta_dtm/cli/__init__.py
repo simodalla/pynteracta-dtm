@@ -33,20 +33,20 @@ from pynteracta_dtm.cli._common import (
 )
 from pynteracta_dtm.logging import LOG_LEVELS, configure_logging
 
-_HELP = "--help"
+_HELP = ("-h", "--help")
 _HELP_REQUESTED = "pynteracta_dtm.help_requested"
 
 
 class _RootGroup(TyperGroup):
     """Il gruppo radice: annota se la riga di comando chiede l'aiuto di un sottocomando.
 
-    Il callback radice gira prima che il sottocomando legga il proprio ``--help``, quando gli
-    argomenti non sono più nel contesto: si guardano qui, mentre il gruppo li legge.
+    Il callback radice gira prima che il sottocomando legga il proprio ``--help`` (o ``-h``),
+    quando gli argomenti non sono più nel contesto: si guardano qui, mentre il gruppo li legge.
     """
 
     # Il tipo del contesto è quello della copia di Click interna a Typer, che è privata.
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
-        ctx.meta[_HELP_REQUESTED] = _HELP in args
+        ctx.meta[_HELP_REQUESTED] = any(option in args for option in _HELP)
         return super().parse_args(ctx, args)
 
 
@@ -54,6 +54,7 @@ app = typer.Typer(
     cls=_RootGroup,
     name="pynteracta-dtm",
     help="Unofficial command-line client for the Interacta™ BigQuery datamart.",
+    context_settings={"help_option_names": list(_HELP)},
 )
 app.add_typer(_auth_cli.app, name="auth")
 app.add_typer(_catalog_cli.app, name="catalog")
@@ -103,6 +104,7 @@ def _main(  # noqa: PLR0913, PLR0917  (un parametro per opzione globale)
         bool,
         typer.Option(
             "--version",
+            "-V",
             help="Show the pynteracta-dtm version and exit.",
             callback=_version_callback,
             is_eager=True,

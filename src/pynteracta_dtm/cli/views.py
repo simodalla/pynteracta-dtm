@@ -22,6 +22,7 @@ from pynteracta_dtm.cli._common import (
     CliState,
     OutputFormat,
     OutputOption,
+    YesOption,
     fail,
     login_command,
     output_state,
@@ -321,9 +322,7 @@ def deploy_command(  # noqa: PLR0913
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and write nothing.")
     ] = False,
-    yes: Annotated[
-        bool, typer.Option("--yes", help="Do not ask for confirmation. Checks still apply.")
-    ] = False,
+    yes: YesOption = False,
     adopt: Annotated[
         bool,
         typer.Option(
