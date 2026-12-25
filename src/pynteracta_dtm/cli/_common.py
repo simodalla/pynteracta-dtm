@@ -34,6 +34,7 @@ from pynteracta_dtm.exceptions import (
     CostLimitError,
     DeployOptionError,
     ExportFormatError,
+    FieldSelectionError,
     PreviewError,
     QueryRejectedError,
     UnknownExportError,
@@ -209,11 +210,11 @@ def auth_errors(state: CliState, *, login_hint: bool = True) -> Generator[None]:
 
 @contextmanager
 def read_errors(state: CliState) -> Generator[None]:
-    """Come :func:`auth_errors`, più i rifiuti della lettura e dell'export (codice 2)."""
+    """Come :func:`auth_errors`, più i rifiuti della lettura, dei campi e dell'export (2)."""
     try:
         with auth_errors(state):
             yield
-    except (QueryRejectedError, PreviewError, ExportFormatError) as exc:
+    except (QueryRejectedError, PreviewError, ExportFormatError, FieldSelectionError) as exc:
         raise fail(str(exc), EXIT_USAGE) from None
 
 

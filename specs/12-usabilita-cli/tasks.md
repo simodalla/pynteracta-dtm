@@ -105,7 +105,7 @@ Nota sui controlli:
   2. Aggiungere `format_bytes` e usarla nei comandi del piano.
   3. Usare `_as_text` in `config list`.
 
-### [ ] T07 – Controllo dei campi scelti
+### [x] T07 – Controllo dei campi scelti
 
 - Criteri: 12-C08 (regole), 12-C17 (eccezione)
 - Dipende da: nessuno

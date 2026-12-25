@@ -30,6 +30,7 @@ __all__ = [
     "ExportFormatError",
     "ExportPlanError",
     "ExportStoppedError",
+    "FieldSelectionError",
     "HiddenFieldsError",
     "MaterializePlanError",
     "MaterializeStoppedError",
@@ -408,4 +409,13 @@ class HiddenFieldsError(DtmError, ValueError):
     """Tutti i campi di una lettura tipizzata sono nascosti da ``hidden_columns``.
 
     Nessuna riga viene letta. La CLI la traduce nel codice di uscita 2.
+    """
+
+
+class FieldSelectionError(DtmError, ValueError):
+    """La scelta dei campi da leggere non è valida.
+
+    Un campo non esiste, è nascosto da ``hidden_columns`` o è un nome che non è stato chiesto,
+    oppure la scelta è vuota. Il messaggio nomina tutti i campi rifiutati con il motivo, mai valori
+    delle righe. Nessuna riga viene letta. La CLI la traduce nel codice di uscita 2.
     """
