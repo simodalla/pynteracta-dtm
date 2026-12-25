@@ -17,7 +17,7 @@ Nota sui controlli:
 
 ## Elenco
 
-### [ ] T01 – Test di caratterizzazione
+### [x] T01 – Test di caratterizzazione
 
 - Criteri: caratterizzazione prevista dal piano, prima di 12-C06, 12-C07, 12-C10 e 12-C11
 - Dipende da: nessuno

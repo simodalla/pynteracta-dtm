@@ -146,6 +146,27 @@ def test_json_values(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8")) == [AS_JSON, AS_JSON]
 
 
+@pytest.mark.criterio("12-C11")
+@pytest.mark.parametrize(
+    ("rows", "text"),
+    [
+        ([], "[]\n"),
+        (
+            [{"example_null": "Attività"}, {"example_bool": True, "example_list": []}],
+            '[\n{\n  "example_null": "Attività"\n},\n'
+            '{\n  "example_bool": true,\n  "example_list": []\n}\n]\n',
+        ),
+    ],
+    ids=["empty", "rows"],
+)
+def test_json_file_byte_for_byte(tmp_path, rows, text):
+    path = tmp_path / "out.json"
+
+    export.export_result(_result(rows), path)
+
+    assert path.read_bytes() == text.encode()
+
+
 @pytest.mark.criterio("05-C10")
 def test_yaml_values(tmp_path):
     path = tmp_path / "out.yaml"

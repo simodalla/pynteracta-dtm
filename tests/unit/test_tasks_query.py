@@ -475,3 +475,43 @@ def test_a_task_without_community_and_optional_values(programmed, catalog_profil
     assert task.state == "open"
     assert task.community_id is None
     assert task.deleted is None
+
+
+# --- Testo esatto della query (spec 12, T01) -------------------------------------------------
+
+base_select = (
+    "SELECT t.ID_TASK AS task_id, t.ID_POST AS post_id, t.NOME_TASK AS title, "
+    "t.DATA_ASSEGNAZIONE AS due_at, t.DATA_EVSIONE AS completed_at, "
+    "t.ULTIMA_MODIFICA AS modified_at, t.CANCELLATO AS deleted, t.TYPE_ID AS type_id, "
+    "t.ID_USER AS assignee_user_id, t.ID_GROUP AS assignee_group_id, "
+    "s.ID_COMMUNITY AS community_id, s.NOME_COMMUNITY AS community_name"
+)
+names_select = (
+    ", u.NOME_UTENTE AS assignee_first_name, u.COGNOME_UTENTE AS assignee_last_name, "
+    "u.EMAIL AS assignee_email, g.NOME_GROUP AS assignee_group_name"
+)
+
+
+@pytest.mark.criterio("12-C06")
+@pytest.mark.criterio("12-C17")
+@pytest.mark.parametrize("names", [False, True])
+@pytest.mark.parametrize("single", [False, True], ids=["list", "get"])
+def test_the_exact_query_without_a_choice_of_fields(programmed, catalog_profile, names, single):
+    fields = (*th.BASE_FIELDS, *th.NAME_FIELDS) if names else th.BASE_FIELDS
+    programmed.query_result = th.result([th.task_row(1)], fields)
+
+    if single:
+        tasks.get_task(catalog_profile(), 1, names=names)
+    else:
+        tasks.list_tasks(catalog_profile(), names=names)
+
+    lines = [
+        base_select + (names_select if names else ""),
+        f"FROM {FROM}.`{th.FACT}` AS t",
+        COMMUNITY_JOIN,
+        *([USERS_JOIN, GROUPS_JOIN] if names else []),
+        f"WHERE {'t.ID_TASK = @task_id' if single else NOT_DELETED}",
+        "ORDER BY t.ID_TASK",
+    ]
+    sql, _ = _job(programmed)
+    assert sql == "\n".join(lines)
