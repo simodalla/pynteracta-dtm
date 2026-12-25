@@ -15,9 +15,11 @@ from pynteracta_dtm import export, reading
 from pynteracta_dtm.cli._common import (
     EXIT_GENERIC,
     CliState,
+    FieldsOption,
     OutputFormat,
     OutputOption,
     fail,
+    field_list,
     format_bytes,
     output_state,
     print_json,
@@ -181,6 +183,7 @@ def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
             help="Show N rows (default 10); never more than max_rows of the profile.",
         ),
     ] = None,
+    fields: FieldsOption = None,
     export_path: ExportOption = None,
     export_format: ExportFormatOption = None,
     output: OutputOption = None,
@@ -198,6 +201,7 @@ def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
             name,
             dataset=dataset.value,
             max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
+            fields=field_list(fields),
         )
     if export_path is not None and fmt is not None:
         _write(export_path, fmt, lambda: export.export_result(result, export_path, fmt))

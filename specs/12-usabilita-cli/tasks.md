@@ -153,7 +153,7 @@ Nota sui controlli:
   2. Aggiungere `FieldsOption` a `cli/_common.py` e ai due comandi.
   3. Aggiungere `SHORT_FIELDS` e la scelta predefinita per la tabella.
 
-### [ ] T10 – `--fields` in `preview`
+### [x] T10 – `--fields` in `preview`
 
 - Criteri: 12-C07, 12-C08, 12-C17
 - Dipende da: T01, T03, T07; `FieldsOption` da T09
