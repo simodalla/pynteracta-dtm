@@ -1,6 +1,6 @@
 # 12 – Usabilità della CLI: opzioni, output e avanzamento
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_12_usabilita-cli`
 Requisiti del PRD: RF-012, RF-013, RNF-011; toccati RF-014 (libreria), RF-023 e RF-023a (codici di
 uscita), RF-024 (guida), RF-025 (standard error), RNF-001, RNF-003, RNF-007, RNF-008, RNF-009; ADR
