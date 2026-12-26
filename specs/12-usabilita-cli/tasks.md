@@ -258,7 +258,7 @@ Nota sui controlli:
   3. Autenticazione, catalogo, viste, tabelle ed esportazioni: `--output`, `-y`, byte, dove servono.
   4. Ogni pagina toccata con la sua `.it.md`; home e README nelle due lingue.
 
-### [ ] T18 – Prova dell'avanzamento su un terminale vero (manuale)
+### [x] T18 – Prova dell'avanzamento su un terminale vero (manuale)
 
 - Criteri: 12-C14 (verifica manuale della spec)
 - Dipende da: T14
@@ -272,7 +272,15 @@ Nota sui controlli:
 
   Nessuno di questi scrive su BigQuery. Nell'esito non riportare nomi reali di viste o dataset
   (RNF-003).
-- Esito: da compilare
+- Esito: superata il 2026-12-26, in un terminale vero con un profilo reale (macOS, zsh).
+  1. La riga passa per le fasi con nome, conteggio e secondi, poi sparisce; la tabella è intera.
+     Verificato anche registrando i byte ricevuti dal terminale: riga cancellata, cursore ripristinato.
+  2. Lo stesso, con nome e conteggio. Il repository dei contenuti non dichiarava esportazioni: se ne
+     è aggiunta una di prova, poi tolta. Il conteggio visto è quindi solo `1 of 1`.
+  3. La riga sparisce prima del piano e della domanda; dopo il no, nulla è stato pubblicato. Non
+     essendoci nulla da pubblicare, si è aggiunta una vista di prova a valore fisso, poi tolta.
+  4. Con Ctrl-C la riga sparisce, il cursore resta visibile e non compaiono traceback.
+  5. Riga e avvisi a terminale; nel file un JSON valido e completo, senza codici del terminale.
 
 ### [x] T19 – Chiusura: PRD e documenti
 
