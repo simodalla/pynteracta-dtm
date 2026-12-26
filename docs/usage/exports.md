@@ -124,7 +124,9 @@ pynteracta-dtm export run example_open_tasks_daily
 `export run` writes the files, all of them or only those you name. It first makes a plan, with
 metadata and dry runs only, and then writes. It does not ask for confirmation, and behaves in the
 same way with and without an interactive terminal: it writes nothing to BigQuery, the cost is
-limited by the cap on the bytes, and a file is replaced only when the new one is complete.
+limited by the cap on the bytes, and a file is replaced only when the new one is complete. On a
+terminal, a line shows the [progress](../getting-started/configuration.md#progress), with the name of the
+export and how many there are.
 
 | Option | Meaning |
 | --- | --- |
@@ -150,7 +152,8 @@ No permission to write to BigQuery is needed.
 | `over_limit` | the read would process more bytes than the cap of the export |
 
 For each export the plan shows the source and its type (view or table), the format, the file, the
-day of a dated export, the estimate of bytes and the cap. It never shows rows of data.
+day of a dated export, the estimate of bytes and the cap. It never shows rows of data. In the table
+the bytes have a unit, such as `1.0 GiB`; in JSON they are whole numbers.
 
 **If even one export is not `write`, nothing is written**: the command exits with 7 if one is not
 valid, otherwise with 6. To write the others, name them.

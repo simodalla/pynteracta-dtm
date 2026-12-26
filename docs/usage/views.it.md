@@ -134,7 +134,7 @@ Ogni vista viene riportata, anche quando alcune non sono valide; in quel caso il
 `step` è il controllo che ha rifiutato la vista, `local` o `dry_run`. Le posizioni date da BigQuery
 sono quelle del file. Una vista che elaborerebbe più byte di `max_bytes_billed` resta valida: è
 segnata con `over_limit` e un avviso. `estimated_bytes` è `null` quando BigQuery rifiuta il dry run
-a causa del tetto.
+a causa del tetto. Nella tabella la stima ha un'unità, come `1.0 GiB`; in JSON è un numero di byte.
 
 BigQuery ammette che una query restituisca due colonne con lo stesso nome, per esempio
 `SELECT title, *`, ma non una vista: `views check` le segnala come non valide e indica le colonne.
@@ -222,12 +222,12 @@ fine controlla le viste pubblicate che dipendono da quelle sostituite.
 | Opzione | Significato |
 | --- | --- |
 | `--dry-run` | mostra il piano, non chiede nulla e non scrive nulla |
-| `--yes` | non chiede conferma; controlli e rifiuti restano validi |
+| `--yes`, `-y` | non chiede conferma; controlli e rifiuti restano validi |
 | `--adopt` | sostituisce le viste indicate anche se non sono state pubblicate da questo strumento |
 | `--force` | sostituisce le viste indicate anche se sono state modificate a mano dopo l'ultima pubblicazione |
 
-Senza un terminale interattivo, o con `--output json`, la domanda non si può fare: si usa `--yes`
-o `--dry-run`.
+Senza un terminale interattivo, o con l'uscita JSON (`--output json` o la variabile
+`PYNTERACTA_DTM_OUTPUT`), la domanda non si può fare: si usa `--yes` o `--dry-run`.
 
 ### Permessi { #permissions }
 

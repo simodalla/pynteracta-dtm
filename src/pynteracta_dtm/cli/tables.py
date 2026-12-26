@@ -21,13 +21,17 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
+    YesOption,
     fail,
-    get_state,
+    format_bytes,
     login_command,
+    output_state,
     print_json,
     print_table,
     table_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import MaterializeStoppedError
 
 app = typer.Typer(
@@ -53,13 +57,14 @@ def check_command(
         list[str] | None,
         typer.Argument(help="Tables to check. Default: all of them.", show_default=False),
     ] = None,
+    output: OutputOption = None,
 ) -> None:
     """Check the table declarations, with a free dry run of their source views.
 
     Exits with 7 if at least one declaration is not valid.
     """
-    state = get_state(ctx)
-    with table_errors(state):
+    state = output_state(ctx, output)
+    with table_errors(state), progress():
         results = tables.check_tables(state.resolve(), names or ())
     for result in results:
         for warning in result.warnings:
@@ -69,7 +74,16 @@ def check_command(
     else:
         print_table(
             ["Table", "Outcome", "Estimate", "Limit", "Reason"],
-            [(r.name, r.outcome, r.estimated_bytes, r.limit, r.reason) for r in results],
+            [
+                (
+                    r.name,
+                    r.outcome,
+                    format_bytes(r.estimated_bytes),
+                    format_bytes(r.limit),
+                    r.reason,
+                )
+                for r in results
+            ],
         )
     if any(result.outcome == "invalid" for result in results):
         raise typer.Exit(EXIT_INVALID_VIEWS)
@@ -110,8 +124,8 @@ def _print_plan(plan: materialize.MaterializePlan) -> None:
                 table.mode,
                 table.action,
                 _day(table),
-                table.estimated_bytes,
-                table.limit,
+                format_bytes(table.estimated_bytes),
+                format_bytes(table.limit),
                 table.reason,
             )
             for number, table in enumerate(plan.tables, 1)
@@ -139,7 +153,7 @@ def _print_report(report: materialize.MaterializeReport) -> None:
                 table.outcome,
                 _day(table),
                 table.rows,
-                table.bytes_billed,
+                format_bytes(table.bytes_billed),
                 table.job_id,
                 f"{table.reason}: {_FOUND[table.found]}" if table.found else table.reason,
             )
@@ -219,9 +233,8 @@ def materialize_command(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and write nothing.")
     ] = False,
-    yes: Annotated[
-        bool, typer.Option("--yes", help="Do not ask for confirmation. Checks still apply.")
-    ] = False,
+    yes: YesOption = False,
+    output: OutputOption = None,
 ) -> None:
     """Copy the source views into the declared tables of the custom dataset.
 
@@ -229,7 +242,7 @@ def materialize_command(
     is not valid (7), is refused to protect what is there (9) or is over the limit of bytes (6).
     Exits with 10 if it is not known whether a write happened.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     if dry_run and yes:
         raise fail("--dry-run and --yes cannot be used together", EXIT_USAGE)
     as_json = state.output is OutputFormat.JSON
@@ -237,7 +250,8 @@ def materialize_command(
         raise fail("confirmation is not possible here: use --yes or --dry-run", EXIT_USAGE)
     with table_errors(state):
         resolved = state.resolve()
-        plan = materialize.plan_tables(resolved, names or ())
+        with progress():
+            plan = materialize.plan_tables(resolved, names or ())
     if as_json:
         _warn_plan(plan)
         if dry_run or plan.empty or not plan.executable:
@@ -253,7 +267,7 @@ def materialize_command(
     if not yes and not _common.confirm(_question(plan)):
         raise fail("Nothing was written", EXIT_GENERIC)
     stopped = None
-    with table_errors(state):
+    with table_errors(state), progress():
         try:
             report = materialize.materialize_tables(resolved, plan)
         except MaterializeStoppedError as exc:

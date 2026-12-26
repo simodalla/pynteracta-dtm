@@ -36,7 +36,11 @@ dataset personalizzato, sostituita a ogni esecuzione o tenuta come storico giorn
 `tables check` controlla le dichiarazioni e `tables materialize` scrive le tabelle. Viste e
 tabelle si possono scrivere in file CSV, JSON, YAML o Parquet per i programmi che non leggono
 BigQuery, anche con il giorno nel nome del file: `export check` controlla le dichiarazioni ed
-`export run` scrive i file. Le stesse funzioni sono disponibili da Python. Si vedano la
+`export run` scrive i file.
+Ogni comando che stampa dati scrive una tabella o JSON: `--output` va prima o dopo il comando, e
+`PYNTERACTA_DTM_OUTPUT` sceglie il formato una volta sola. `--fields` sceglie i campi di `tasks` e
+`preview`, e a terminale una riga mostra l'avanzamento delle operazioni lunghe.
+Le stesse funzioni sono disponibili da Python. Si vedano la
 [guida alla configurazione](https://simodalla.github.io/pynteracta-dtm/it/getting-started/configuration/),
 la [guida all'autenticazione](https://simodalla.github.io/pynteracta-dtm/it/getting-started/authentication/),
 la [guida al catalogo](https://simodalla.github.io/pynteracta-dtm/it/usage/catalog/),

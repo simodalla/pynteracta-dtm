@@ -12,7 +12,12 @@ from typer.testing import CliRunner
 
 from pynteracta_dtm import reading
 from pynteracta_dtm.cli import app
-from pynteracta_dtm.exceptions import BigQueryError, CostLimitError, PreviewError
+from pynteracta_dtm.exceptions import (
+    BigQueryError,
+    CostLimitError,
+    FieldSelectionError,
+    PreviewError,
+)
 
 GIB = 1_073_741_824
 TABLE = "EXAMPLE_TABLE"
@@ -371,3 +376,146 @@ def test_empty_hidden_columns_option_does_not_reveal_columns(objects, catalog_co
     assert result.exit_code == 0, result.stderr
     assert "EXAMPLE_EMAIL" not in objects.calls[1].selected_fields
     assert "EXAMPLE_EMAIL" not in result.stdout
+
+
+# --- Scelta delle colonne (spec 12, T10) ------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C07")
+def test_table_with_chosen_columns_is_read_in_schema_order_and_shown_as_asked(
+    objects, catalog_profile
+):
+    result = reading.preview(catalog_profile(), TABLE, fields=["EXAMPLE_id", " example_name", ""])
+
+    assert objects.methods() == ["get_table", "list_rows", "close"]
+    assert objects.calls[1].selected_fields == ["example_name", "example_id"]
+    assert [c.name for c in result.columns] == ["example_id", "example_name"]
+    assert [f.name for f in result.schema] == ["example_id", "example_name"]
+    assert list(result.rows[1].items()) == [("example_id", 1), ("example_name", "Example Person 1")]
+    assert result.total_rows == 40  # noqa: PLR2004
+    assert result.truncated is True
+
+
+@pytest.mark.criterio("12-C07")
+def test_view_with_chosen_columns_selects_only_those(objects, catalog_profile):
+    objects.query_result = bf.FakeQuery(
+        columns=[COLUMNS[2], COLUMNS[0]],
+        rows=[{"example_id": 1, "example_name": "Example Person"}],
+    )
+
+    result = reading.preview(
+        catalog_profile(hidden_columns=HIDDEN), VIEW, fields=["example_id", "Example_Name"]
+    )
+
+    ((sql, config),) = objects.jobs
+    assert sql == (
+        "SELECT `example_id`, `example_name` FROM "
+        f"`{bf.PROJECT}`.`{bf.READ_DATASET}`.`{VIEW}` LIMIT {DEFAULT_ROWS}"
+    )
+    assert config.maximum_bytes_billed == GIB
+    assert [c.name for c in result.columns] == ["example_id", "example_name"]
+
+
+@pytest.mark.criterio("12-C07")
+@pytest.mark.parametrize("kind", ["TABLE", "VIEW"])
+def test_a_nested_column_is_read_whole(objects, catalog_config, kind):
+    nested = bf.column(
+        "example_parts", "RECORD", fields=[bf.column("example_a"), bf.column("example_b")]
+    )
+    row = {"example_parts": {"example_a": "x", "example_b": "y"}}
+    objects.add(
+        bf.READ_DATASET,
+        "EXAMPLE_NESTED",
+        bf.FakeObject(kind, columns=[*COLUMNS, nested], rows=[{**_rows(1)[0], **row}]),
+    )
+    objects.query_result = bf.FakeQuery(columns=[nested], rows=[row])
+
+    shown = _cli(
+        catalog_config, "preview", "EXAMPLE_NESTED", "--fields", "example_parts", "-o", "json"
+    )
+    refused = _cli(
+        catalog_config, "preview", "EXAMPLE_NESTED", "--fields", "example_parts.example_a"
+    )
+
+    assert shown.exit_code == 0, shown.stderr
+    assert json.loads(shown.stdout) == [row]
+    assert refused.exit_code == USAGE_ERROR
+
+
+@pytest.mark.criterio("12-C07")
+def test_preview_shows_and_exports_the_chosen_columns_in_order(objects, catalog_config, tmp_path):
+    path = tmp_path / "rows.csv"
+    args = ["preview", TABLE, "--max-rows", "1", "--fields", "example_id,EXAMPLE_NAME"]
+
+    table = _cli(catalog_config, *args)
+    shown = _cli(catalog_config, *args, "-o", "json")
+    written = _cli(catalog_config, *args, "--export", str(path))
+
+    assert table.exit_code == shown.exit_code == written.exit_code == 0, table.stderr
+    assert bf.table_rows(table.stdout) == [["0", "Example Person 0"]]
+    assert list(json.loads(shown.stdout)[0].items()) == [
+        ("example_id", 0),
+        ("example_name", "Example Person 0"),
+    ]
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "example_id,example_name",
+        "0,Example Person 0",
+    ]
+
+
+@pytest.mark.criterio("12-C08")
+@pytest.mark.parametrize(
+    ("chosen", "message"),
+    [
+        ("example_name,Example_Email", "field 'Example_Email': it is hidden by hidden_columns"),
+        ("missing", "field 'missing': it is hidden by hidden_columns"),
+        ("", "no field given: use --fields"),
+        (",", "no field given: use --fields"),
+    ],
+)
+def test_hidden_or_empty_choices_are_refused_without_requests(
+    objects, catalog_config, chosen, message
+):
+    result = _cli(catalog_config, "--hidden-columns", HIDDEN, "preview", TABLE, "--fields", chosen)
+
+    assert result.exit_code == USAGE_ERROR
+    assert message in result.stderr
+    assert result.stdout == ""
+    assert objects.built == 0
+
+
+@pytest.mark.criterio("12-C08")
+@pytest.mark.parametrize("name", [TABLE, VIEW])
+def test_an_unknown_column_is_refused_after_the_metadata_only(objects, catalog_config, name):
+    args = ["--hidden-columns", HIDDEN, "preview", name, "--fields", "example_id,x,y"]
+
+    result = _cli(catalog_config, *args)
+
+    assert result.exit_code == USAGE_ERROR
+    assert (
+        "cannot show field 'x': it does not exist; field 'y': it does not exist; "
+        "available fields: example_name, example_id\n"
+    ) in result.stderr
+    assert result.stdout == ""
+    assert objects.methods() == ["get_table", "close"]
+
+
+@pytest.mark.criterio("12-C08")
+def test_a_view_with_a_stale_schema_does_not_offer_or_read_a_hidden_column(
+    objects, catalog_profile
+):
+    # La vista restituisce una colonna nascosta in più di quelle chieste: non deve uscire.
+    objects.query_result = bf.FakeQuery(columns=COLUMNS, rows=_rows(1))
+
+    result = reading.preview(catalog_profile(hidden_columns=HIDDEN), VIEW, fields=["example_id"])
+
+    assert "EXAMPLE_EMAIL" not in [c.name for c in result.columns]
+    assert all("EXAMPLE_EMAIL" not in row for row in result.rows)
+
+
+@pytest.mark.criterio("12-C08")
+def test_the_library_refuses_with_the_same_error(objects, catalog_profile):
+    with pytest.raises(FieldSelectionError):
+        reading.preview(catalog_profile(hidden_columns=HIDDEN), TABLE, fields=["example_email"])
+
+    assert objects.built == 0

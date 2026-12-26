@@ -21,13 +21,17 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
+    YesOption,
     fail,
-    get_state,
+    format_bytes,
     login_command,
+    output_state,
     print_json,
     print_table,
     view_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import DeployStoppedError
 
 app = typer.Typer(
@@ -57,13 +61,14 @@ def pull_command(
         bool,
         typer.Option("--force", help="Replace the files that differ from the published view."),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Import the published views of the custom dataset into the content repository.
 
     Files that differ from the published view are kept, unless --force is given.
     """
-    state = get_state(ctx)
-    with view_errors(state):
+    state = output_state(ctx, output)
+    with view_errors(state), progress():
         results = views.pull_views(state.resolve(), names or (), force=force)
     for result in results:
         if result.outcome == "skipped":
@@ -85,9 +90,8 @@ def pull_command(
 def _estimate(result: views.ViewCheck) -> str | None:
     """I byte stimati, con il segno se superano il tetto; la stima può mancare."""
     if result.over_limit:
-        known = "" if result.estimated_bytes is None else f"{result.estimated_bytes} "
-        return f"{known}(over limit)"
-    return None if result.estimated_bytes is None else str(result.estimated_bytes)
+        return " ".join(filter(None, [format_bytes(result.estimated_bytes), "(over limit)"]))
+    return format_bytes(result.estimated_bytes)
 
 
 @app.command("check")
@@ -103,13 +107,14 @@ def check_command(
             "--published", help="Check the views published in the custom dataset, not the files."
         ),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Check with a free dry run that the views are valid.
 
     Exits with 7 if at least one view is not valid.
     """
-    state = get_state(ctx)
-    with view_errors(state, action="read"):
+    state = output_state(ctx, output)
+    with view_errors(state, action="read"), progress():
         results = views.check_views(state.resolve(), names or (), published=published)
     for result in results:
         for warning in result.warnings:
@@ -141,13 +146,14 @@ def diff_command(
         bool,
         typer.Option("--exit-code", help="Exit with 8 if at least one view is not equal."),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Compare the files with the views published in the custom dataset.
 
     Differences go from the published view (-) to the file (+).
     """
-    state = get_state(ctx)
-    with view_errors(state, action="read"):
+    state = output_state(ctx, output)
+    with view_errors(state, action="read"), progress():
         results = views.diff_views(state.resolve(), names or ())
     if state.output is OutputFormat.JSON:
         print_json([views.to_json(result) for result in results])
@@ -317,9 +323,7 @@ def deploy_command(  # noqa: PLR0913
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and write nothing.")
     ] = False,
-    yes: Annotated[
-        bool, typer.Option("--yes", help="Do not ask for confirmation. Checks still apply.")
-    ] = False,
+    yes: YesOption = False,
     adopt: Annotated[
         bool,
         typer.Option(
@@ -334,6 +338,7 @@ def deploy_command(  # noqa: PLR0913
             help="Replace the named views even if they were changed by hand after the last deploy.",
         ),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Publish the files as views of the custom dataset.
 
@@ -341,7 +346,7 @@ def deploy_command(  # noqa: PLR0913
     not valid (7) or is refused to protect what is published (9). Exits with 10 if it is not known
     whether a write happened.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     if dry_run and yes:
         raise fail("--dry-run and --yes cannot be used together", EXIT_USAGE)
     as_json = state.output is OutputFormat.JSON
@@ -349,7 +354,8 @@ def deploy_command(  # noqa: PLR0913
         raise fail("confirmation is not possible here: use --yes or --dry-run", EXIT_USAGE)
     with view_errors(state, action="read"):
         resolved = state.resolve()
-        plan = deploy.plan_views(resolved, names or (), adopt=adopt, force=force)
+        with progress():
+            plan = deploy.plan_views(resolved, names or (), adopt=adopt, force=force)
     if not as_json:
         _print_plan(plan)
     else:
@@ -365,7 +371,7 @@ def deploy_command(  # noqa: PLR0913
     if not yes and not _common.confirm(_question(plan)):
         raise fail("Nothing was published", EXIT_GENERIC)
     stopped = None
-    with view_errors(state, action="read"):
+    with view_errors(state, action="read"), progress():
         try:
             report = deploy.deploy_views(resolved, plan)
         except DeployStoppedError as exc:

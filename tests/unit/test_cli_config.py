@@ -5,6 +5,7 @@ import json
 import tomllib
 
 import pytest
+from bigquery_fakes import table_rows
 from typer.testing import CliRunner
 
 from pynteracta_dtm.cli import app
@@ -615,3 +616,22 @@ def test_export_dir_with_config_set_get_and_show(config_path):
     assert "~" not in shown["value"]
     table = _run(config_path, "config", "show")
     assert "export_dir" in table.stdout
+
+
+# --- Resa in tabella (spec 12) ---------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C12")
+@pytest.mark.criterio("12-C13")
+def test_show_and_list_have_the_same_text_for_lists_and_bytes(config_path):
+    _run(config_path, "config", "set", "hidden_columns", "a, b")
+    _run(config_path, "config", "set", "max_bytes_billed", "2048")
+
+    show = {row[0]: row[1] for row in table_rows(_run(config_path, "config", "show").stdout)}
+    listed = {row[1]: row[2] for row in table_rows(_run(config_path, "config", "list").stdout)}
+    as_json = json.loads(_run(config_path, "-o", "json", "config", "list").stdout)
+
+    assert show["hidden_columns"] == listed["hidden_columns"] == "a, b"
+    assert show["max_bytes_billed"] == listed["max_bytes_billed"] == "2048"
+    assert _run(config_path, "config", "get", "max_bytes_billed").stdout == "2048\n"
+    assert as_json["profiles"]["default"]["hidden_columns"] == ["a", "b"]

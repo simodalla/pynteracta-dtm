@@ -18,13 +18,16 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
     CliState,
     OutputFormat,
+    OutputOption,
     export_errors,
     fail,
-    get_state,
+    format_bytes,
     login_command,
+    output_state,
     print_json,
     print_table,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import ExportStoppedError
 
 app = typer.Typer(
@@ -50,13 +53,14 @@ def check_command(
         list[str] | None,
         typer.Argument(help="Exports to check. Default: all of them.", show_default=False),
     ] = None,
+    output: OutputOption = None,
 ) -> None:
     """Check the export declarations, with a free dry run of their sources.
 
     Exits with 7 if at least one declaration is not valid.
     """
-    state = get_state(ctx)
-    with export_errors(state):
+    state = output_state(ctx, output)
+    with export_errors(state), progress():
         results = exports.check_exports(state.resolve(), names or ())
     for result in results:
         for warning in result.warnings:
@@ -66,7 +70,16 @@ def check_command(
     else:
         print_table(
             ["Export", "Outcome", "Estimate", "Limit", "Reason"],
-            [(r.name, r.outcome, r.estimated_bytes, r.limit, r.reason) for r in results],
+            [
+                (
+                    r.name,
+                    r.outcome,
+                    format_bytes(r.estimated_bytes),
+                    format_bytes(r.limit),
+                    r.reason,
+                )
+                for r in results
+            ],
         )
     if any(result.outcome == "invalid" for result in results):
         raise typer.Exit(EXIT_INVALID_VIEWS)
@@ -108,8 +121,8 @@ def _print_plan(plan: export_run.ExportPlan) -> None:
                 item.file,
                 _day(item),
                 item.action,
-                item.estimated_bytes,
-                item.limit,
+                format_bytes(item.estimated_bytes),
+                format_bytes(item.limit),
                 item.reason,
             )
             for number, item in enumerate(plan.exports, 1)
@@ -130,7 +143,7 @@ def _print_report(report: export_run.ExportReport) -> None:
                 item.outcome,
                 item.file,
                 item.rows,
-                item.bytes_billed,
+                format_bytes(item.bytes_billed),
                 item.job_id,
                 item.reason,
             )
@@ -194,6 +207,7 @@ def run_command(
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the plan and write nothing.")
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Write the declared exports to files in the export directory of the profile.
 
@@ -202,11 +216,12 @@ def run_command(
     valid (7) or is over the limit of bytes (6). An export that fails does not stop the others:
     the command exits with the code of the first one that failed, in name order.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     as_json = state.output is OutputFormat.JSON
     with export_errors(state):
         resolved = state.resolve()
-        plan = export_run.plan_exports(resolved, names or ())
+        with progress():
+            plan = export_run.plan_exports(resolved, names or ())
     if as_json:
         _warn_plan(plan)
         if dry_run or plan.empty or not plan.executable:
@@ -220,7 +235,7 @@ def run_command(
     if dry_run or plan.empty:
         return
     stopped = None
-    with export_errors(state, action="write"):
+    with export_errors(state, action="write"), progress():
         try:
             report = export_run.run_exports(resolved, plan)
         except ExportStoppedError as exc:

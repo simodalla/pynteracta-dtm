@@ -36,7 +36,7 @@ from pynteracta_dtm.cli._common import (
     EXIT_USAGE,
 )
 from pynteracta_dtm.exceptions import AuthenticationError
-from pynteracta_dtm.materialize import MaterializeReport, TableMaterialize
+from pynteracta_dtm.materialize import MaterializePlan, MaterializeReport, TableMaterialize
 
 RUN = ("tables", "materialize")
 
@@ -134,6 +134,20 @@ def test_dry_run_with_yes_is_a_usage_error(repo, no_client):
 
     assert result.exit_code == EXIT_USAGE
     assert no_client == []
+
+
+@pytest.mark.criterio("12-C05")
+def test_y_is_yes(repo, tables_bigquery):
+    repo.write_table("example_a", REPLACE)
+    refused = repo.run(*RUN, "--dry-run", "-y")
+    assert refused.exit_code == EXIT_USAGE
+    assert tables_bigquery.writes == []
+
+    result = repo.run(*RUN, "-y")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert "?" not in result.stderr
+    assert [write.name for write in tables_bigquery.writes] == ["example_a"]
 
 
 @pytest.mark.criterio("08-C13")
@@ -352,3 +366,34 @@ def test_an_unknown_name_exits_2(repo, tables_bigquery):
 
     assert result.exit_code == EXIT_USAGE
     assert tables_bigquery.built == 0
+
+
+# --- Byte leggibili (spec 12) ----------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C12")
+def test_bytes_have_a_unit_in_the_tables_and_are_integers_in_json(repo):
+    repo.write_table("example_a", REPLACE)
+
+    shown = repo.run(*RUN, "--yes")
+    plan = repo.run(*RUN, "--dry-run", output="json")
+    report = repo.run(*RUN, "--yes", output="json")
+
+    planned, written = [row for row in table_rows(shown.stdout) if row[0]]
+    assert planned[6:8] == ["1000 B", "1.0 GiB"]
+    assert written[5] == "10.0 MiB"
+    (table,) = json.loads(plan.stdout)["tables"]
+    assert (table["estimated_bytes"], table["limit"]) == (ESTIMATE, 1_073_741_824)
+    assert json.loads(report.stdout)["tables"][0]["bytes_billed"] == 10_485_760  # noqa: PLR2004
+
+
+@pytest.mark.criterio("12-C12")
+def test_bytes_that_are_not_known_are_an_empty_cell(capsys):
+    table = TableMaterialize("example_a", None, None, "invalid", outcome="failed")
+
+    tables_cli._print_plan(MaterializePlan("example-project", "example_custom", (table,)))
+    tables_cli._print_report(MaterializeReport((table,)))
+
+    planned, reported = table_rows(capsys.readouterr().out)
+    assert planned[6:8] == ["", ""]
+    assert reported[5] == ""

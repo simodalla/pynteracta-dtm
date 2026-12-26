@@ -5,14 +5,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import sys
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
@@ -33,6 +34,7 @@ from pynteracta_dtm.exceptions import (
     CostLimitError,
     DeployOptionError,
     ExportFormatError,
+    FieldSelectionError,
     PreviewError,
     QueryRejectedError,
     UnknownExportError,
@@ -53,6 +55,9 @@ EXIT_INVALID_VIEWS = 7
 EXIT_DIFFERENCES = 8  # `views diff --exit-code`: almeno una vista non è uguale
 EXIT_REFUSED = 9  # `views deploy`, `tables materialize`: rifiutata per proteggere ciò che c'è
 EXIT_UNCERTAIN = 10  # `views deploy`, `tables materialize`: non si sa se una scrittura è avvenuta
+
+
+OUTPUT_ENV = "PYNTERACTA_DTM_OUTPUT"
 
 
 class LogLevel(StrEnum):
@@ -77,12 +82,13 @@ class CliState:
     """Opzioni globali della CLI, messe dal callback radice in ``ctx.obj``.
 
     ``fields`` contiene gli override dei campi del profilo dati con le opzioni globali, come
-    testo: la convalida la fa il profilo, così un valore sbagliato dà il codice 3.
+    testo: la convalida la fa il profilo, così un valore sbagliato dà il codice 3. ``output`` è
+    ``None`` se l'opzione globale non è data: il formato lo risolve :func:`output_state`.
     """
 
     profile: str | None = None
     config_file: Path | None = None
-    output: OutputFormat = OutputFormat.TABLE
+    output: OutputFormat | None = None
     fields: dict[str, str | None] = field(default_factory=dict)
 
     def overrides(self) -> dict[str, str]:
@@ -100,6 +106,63 @@ def get_state(ctx: typer.Context) -> CliState:
     """Lo stato globale del comando; vuoto se il comando è invocato senza il callback radice."""
     state = ctx.find_root().obj
     return state if isinstance(state, CliState) else CliState()
+
+
+OutputOption = Annotated[
+    OutputFormat | None,
+    typer.Option(
+        "--output",
+        "-o",
+        help="Output format on screen; it wins over the global option.",
+        show_default=False,
+    ),
+]
+
+
+YesOption = Annotated[
+    bool,
+    typer.Option("--yes", "-y", help="Do not ask for confirmation. Checks still apply."),
+]
+
+
+FieldsOption = Annotated[
+    str | None,
+    typer.Option(
+        "--fields",
+        metavar="NAMES",
+        help="Read and show only these fields, comma-separated, in this order. "
+        "Hidden fields stay hidden.",
+        show_default=False,
+    ),
+]
+
+
+def field_list(option: str | None) -> list[str] | None:
+    """I nomi di ``--fields``; ``None`` se manca. Un testo vuoto resta una scelta, senza nomi."""
+    return None if option is None else option.split(",")
+
+
+def _env_output() -> OutputFormat:
+    """Il formato della variabile d'ambiente, o ``table`` se è assente o vuota; non valido → 3."""
+    text = os.environ.get(OUTPUT_ENV, "").strip().lower()
+    if not text:
+        return OutputFormat.TABLE
+    try:
+        return OutputFormat(text)
+    except ValueError:
+        message = f"invalid value for {OUTPUT_ENV}: use one of {', '.join(OutputFormat)}"
+        raise fail(message, EXIT_CONFIG) from None
+
+
+def output_state(ctx: typer.Context, option: OutputFormat | None) -> CliState:
+    """Lo stato del comando con il formato risolto.
+
+    Vale l'opzione dopo il comando (``option``), poi quella globale, poi la variabile d'ambiente,
+    poi ``table``. La variabile si legge solo se decide: una non valida non impedisce di usare
+    un'opzione. Va chiamata per prima dai comandi che usano il formato.
+    """
+    state = get_state(ctx)
+    return replace(state, output=option or state.output or _env_output())
 
 
 def fail(message: str, code: int) -> typer.Exit:
@@ -164,11 +227,11 @@ def auth_errors(state: CliState, *, login_hint: bool = True) -> Generator[None]:
 
 @contextmanager
 def read_errors(state: CliState) -> Generator[None]:
-    """Come :func:`auth_errors`, più i rifiuti della lettura e dell'export (codice 2)."""
+    """Come :func:`auth_errors`, più i rifiuti della lettura, dei campi e dell'export (2)."""
     try:
         with auth_errors(state):
             yield
-    except (QueryRejectedError, PreviewError, ExportFormatError) as exc:
+    except (QueryRejectedError, PreviewError, ExportFormatError, FieldSelectionError) as exc:
         raise fail(str(exc), EXIT_USAGE) from None
 
 
@@ -219,9 +282,34 @@ def export_errors(state: CliState, *, action: str = "read") -> Generator[None]:
         raise fail(f"cannot {action} '{name}' ({type(exc).__name__})", EXIT_GENERIC) from None
 
 
+def stdout_is_terminal() -> bool:
+    """Se lo standard output è un terminale, qualunque cosa dica ``FORCE_COLOR``."""
+    return bool(sys.stdout.isatty())
+
+
 def print_json(data: Any) -> None:
-    """Stampa ``data`` come documento JSON sullo standard output, senza Rich."""
-    typer.echo(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False))
+    """Stampa ``data`` come documento JSON sullo standard output, senza Rich.
+
+    A terminale è indentato; altrove sta su una sola riga, senza spazi superflui.
+    """
+    layout: dict[str, Any] = {"indent": 2} if stdout_is_terminal() else {"separators": (",", ":")}
+    typer.echo(json.dumps(data, ensure_ascii=False, allow_nan=False, **layout))
+
+
+_LINE_BREAK = re.compile(r"\r\n|\n|\r")
+# Più larga di ogni tabella: serve solo a misurare quanto spazio vogliono i valori interi.
+_ANY_WIDTH = 1_000_000_000
+
+
+def _literal(value: object, *, one_line: bool, style: str = "") -> Text:
+    """Il testo di una cella o del titolo, alla lettera; con ``one_line`` su una riga sola."""
+    text = "" if value is None else str(value)
+    if one_line:
+        text = _LINE_BREAK.sub(r"\\n", text)
+    found = Text(text, style=style)
+    if one_line:
+        found.expand_tabs(8)  # Rich lo farebbe dopo aver misurato, e la cella non basterebbe più
+    return found
 
 
 def print_table(
@@ -231,14 +319,44 @@ def print_table(
 
     Celle, intestazioni e titolo escono alla lettera: come ``Text``, Rich non vi cerca né markup
     (``[b]``) né emoji (``:smile:``). Chi chiama non deve usare ``rich.markup.escape``.
+
+    A terminale la tabella si adatta alla larghezza. Altrove è larga quanto serve: ogni riga di
+    dati sta su una riga di testo, con i valori interi e i ritorni a capo scritti ``\\n``.
     """
+    full = not stdout_is_terminal()
     # Lo stile predefinito del titolo Rich lo applica solo alle stringhe, non ai ``Text``.
-    table = Table(title=None if title is None else Text(title, style="table.title"))
+    heading = None if title is None else _literal(title, one_line=full, style="table.title")
+    table = Table(title=None if full else heading)
     for column in columns:
-        table.add_column(Text(column))
+        table.add_column(_literal(column, one_line=full))
     for row in rows:
-        table.add_row(*(Text("" if cell is None else str(cell)) for cell in row))
-    Console().print(table)
+        table.add_row(*(_literal(cell, one_line=full) for cell in row))
+    if not full:
+        Console().print(table)
+        return
+    if heading is not None:
+        # Dentro la tabella il titolo andrebbe a capo alla larghezza delle colonne.
+        typer.echo(heading.plain)
+    width = Console(width=_ANY_WIDTH).measure(table).maximum
+    Console(width=width).print(table)
+
+
+_BYTE_UNITS = ("KiB", "MiB", "GiB", "TiB", "PiB")
+
+
+def format_bytes(value: int | None) -> str | None:
+    """Un numero di byte per una tabella: ``512 B``, ``1.0 GiB``; ``None`` resta ``None``."""
+    if value is None:
+        return None
+    if value < 1024:  # noqa: PLR2004
+        return f"{value} B"
+    amount, shown = float(value), ""
+    for unit in _BYTE_UNITS:
+        amount /= 1024
+        shown = f"{amount:.1f} {unit}"
+        if round(amount, 1) < 1024:  # noqa: PLR2004
+            break
+    return shown
 
 
 def interactive() -> bool:

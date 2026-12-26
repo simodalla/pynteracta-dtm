@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import dataclasses
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Annotated
 
@@ -14,14 +15,17 @@ from pynteracta_dtm.cli._common import (
     EXIT_AUTH,
     EXIT_BIGQUERY,
     OutputFormat,
+    OutputOption,
     auth_errors,
     config_errors,
     fail,
     get_state,
     login_command,
+    output_state,
     print_json,
     print_table,
 )
+from pynteracta_dtm.cli._progress import progress
 
 app = typer.Typer(
     help="Sign in to Google for BigQuery, check and close the session.", no_args_is_help=True
@@ -136,12 +140,13 @@ def status(
             help="Also renew the session and test access to BigQuery (needs the network).",
         ),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Show where the session is kept, for which account and since when."""
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with config_errors():
         resolved = state.resolve()
-    with auth_errors(state):
+    with auth_errors(state), progress() if check else nullcontext():
         info = auth.session_status(resolved, check=check)
     if state.output is OutputFormat.JSON:
         print_json(dataclasses.asdict(info))

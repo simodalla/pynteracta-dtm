@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import structlog
 from google.cloud.bigquery import QueryJobConfig
 
-from pynteracta_dtm import _exports, _tables, _views, auth, export, reading
+from pynteracta_dtm import _exports, _progress, _tables, _views, auth, export, reading
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm._exports import ExportDeclaration, SourceKind
 from pynteracta_dtm._files import atomic
@@ -296,7 +296,8 @@ def plan_exports(
         client = auth.bigquery_client(resolved)
         try:
             planner = _Planner(client, target, _views.list_objects(client, target.views))
-            for local, declaration in to_plan:
+            for position, (local, declaration) in enumerate(to_plan, 1):
+                _progress.report("Checking exports", local.name, position, len(to_plan))
                 planned[local.name] = planner.plan(local, declaration)
             contents = planner.contents
         finally:
@@ -353,8 +354,9 @@ class _Runner:
     def run(self) -> tuple[DeclaredExport, ...]:
         """Scrive le esportazioni in ordine di nome; dopo uno stop le restanti non si tentano."""
         done = []
-        for item in self.plan.exports:
+        for position, item in enumerate(self.plan.exports, 1):
             if self.stopped is None:
+                _progress.report("Exporting", item.name, position, len(self.plan.exports))
                 done.append(self._export(item))
             else:
                 done.append(replace(item, outcome="not_attempted"))

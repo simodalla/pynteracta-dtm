@@ -132,7 +132,8 @@ Every view is reported, also when some are not valid; in that case the command e
 `step` is the check that refused the view, `local` or `dry_run`. The positions given by BigQuery are
 those of the file. A view that would process more bytes than `max_bytes_billed` is still valid: it
 is marked with `over_limit` and a warning. `estimated_bytes` is `null` when BigQuery refuses the dry
-run because of the cap.
+run because of the cap. In the table the estimate has a unit, such as `1.0 GiB`; in JSON it is a
+number of bytes.
 
 BigQuery allows a query to return two columns with the same name, for example `SELECT title, *`, but
 not a view: `views check` reports them as not valid and names the columns. Use an alias, or
@@ -219,12 +220,12 @@ writes; at the end it checks the published views that depend on the replaced one
 | Option | Meaning |
 | --- | --- |
 | `--dry-run` | show the plan, ask nothing and write nothing |
-| `--yes` | do not ask for confirmation; checks and refusals still apply |
+| `--yes`, `-y` | do not ask for confirmation; checks and refusals still apply |
 | `--adopt` | replace the named views even if they were not published by this tool |
 | `--force` | replace the named views even if they were edited by hand after the last deploy |
 
-Without an interactive terminal, or with `--output json`, the question cannot be asked: use `--yes`
-or `--dry-run`.
+Without an interactive terminal, or with the JSON output (`--output json` or the
+`PYNTERACTA_DTM_OUTPUT` variable), the question cannot be asked: use `--yes` or `--dry-run`.
 
 ### Permissions
 

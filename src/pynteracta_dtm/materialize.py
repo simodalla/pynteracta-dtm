@@ -38,7 +38,7 @@ from google.cloud.bigquery import (
     WriteDisposition,
 )
 
-from pynteracta_dtm import _tables, _views, auth
+from pynteracta_dtm import _progress, _tables, _views, auth
 from pynteracta_dtm._bigquery import (
     MATERIALIZE_TIMEOUT,
     READ_RETRY,
@@ -448,7 +448,8 @@ def plan_tables(
         try:
             objects = _views.list_objects(client, target.views)
             planner = _Planner(client, target, objects, now or _now())
-            for declaration in to_plan:
+            for position, declaration in enumerate(to_plan, 1):
+                _progress.report("Checking tables", declaration.name, position, len(to_plan))
                 planned[declaration.name] = planner.plan(declaration)
             contents = planner.contents
         finally:
@@ -660,8 +661,9 @@ class _Writer:
 
     def run(self) -> None:
         """Scrive le tabelle in ordine di nome e si ferma al primo problema."""
-        for view in self.plan.tables:
+        for position, view in enumerate(self.plan.tables, 1):
             if self.stopped is None:
+                _progress.report("Copying", view.name, position, len(self.plan.tables))
                 self._write(view)
 
     def tables(self) -> tuple[TableMaterialize, ...]:

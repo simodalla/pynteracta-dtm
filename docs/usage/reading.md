@@ -72,6 +72,7 @@ pynteracta-dtm --output json query --dry-run "SELECT example_id FROM EXAMPLE_TAB
 }
 ```
 
+In the table the bytes have a unit, such as `100.0 MiB` and `1.0 GiB`; in JSON they are whole numbers.
 An estimate over the cap is shown with `over_limit` set to `true` and exit code 0: nothing ran.
 `--dry-run` cannot be combined with `--export` (exit code 2).
 
@@ -119,6 +120,23 @@ there are; `preview --export` writes only the rows of the preview, so to write t
 
 A missing object gives exit code 5 with the dataset and the name; `--dataset custom` without
 `custom_dataset` in the profile gives exit code 3.
+
+### Choose the columns
+
+`--fields` takes the names of the columns to show, separated by commas:
+
+```bash
+pynteracta-dtm preview EXAMPLE_TABLE --fields example_name,example_id
+pynteracta-dtm preview EXAMPLE_TABLE --fields example_name,example_id --export example_rows.csv
+```
+
+Only those columns are read from BigQuery, shown and exported, in the order you give. Names are
+matched without regard to case, on top-level columns only: a nested column comes whole. Spaces
+around the names, empty names and repetitions are ignored.
+
+A column that does not exist or that is [hidden](#hidden-columns), and a list without any name, exit
+with 2: the message says which column and why, and no row is read. For a column that does not exist
+it also lists those you can ask for, without the hidden ones.
 
 ### Hidden columns
 
@@ -224,13 +242,13 @@ result = reading.run_query(profile, "SELECT example_id FROM EXAMPLE_TABLE", max_
 for row in result.rows:
     print(row["example_id"])
 
-rows = reading.preview(profile, "EXAMPLE_TABLE")
+rows = reading.preview(profile, "EXAMPLE_TABLE", fields=("example_name", "example_id"))
 export.export_query(profile, "SELECT * FROM EXAMPLE_TABLE", Path("example_rows.parquet"))
 ```
 
 `run_query` without `max_rows` returns every row. The functions never print or read from the
-terminal; errors derive from `DtmError`: `QueryRejectedError`, `CostLimitError`, `PreviewError`
-and `ExportFormatError` on top of those of the [catalog](catalog.md#from-python).
+terminal; errors derive from `DtmError`: `QueryRejectedError`, `CostLimitError`, `PreviewError`,
+`FieldSelectionError` for `fields` and `ExportFormatError` on top of those of the [catalog](catalog.md#from-python).
 
 ## Logs
 
@@ -244,7 +262,7 @@ On top of the [configuration exit codes](../getting-started/configuration.md#exi
 | Code | Meaning |
 | --- | --- |
 | 1 | the export file cannot be written |
-| 2 | the SQL is not a single read; SQL given both as argument and `--file`, or neither; `--dry-run` with `--export`; unknown export format or a value Parquet cannot hold; every column hidden |
+| 2 | the SQL is not a single read; SQL given both as argument and `--file`, or neither; `--dry-run` with `--export`; unknown export format or a value Parquet cannot hold; every column hidden; a column in `--fields` that is hidden or does not exist, or no column |
 | 3 | `project` or `read_dataset` missing; `--dataset custom` without `custom_dataset`; export library missing |
 | 4 | Google session missing, expired or revoked: run `pynteracta-dtm auth login` |
 | 5 | object missing or denied, query refused by BigQuery, BigQuery or network error |

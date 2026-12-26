@@ -288,8 +288,12 @@ def test_max_bytes_billed_option_changes_the_cap(results, catalog_config):
 
 
 @pytest.mark.criterio("05-C04")
-@pytest.mark.parametrize(("estimate", "over"), [(1_000, False), (GIB + 1, True)])
-def test_dry_run_option(results, catalog_config, estimate, over):
+@pytest.mark.criterio("12-C12")
+@pytest.mark.parametrize(
+    ("estimate", "shown", "over"),
+    [(1_000, "1000 B", False), (0, "0 B", False), (2 * GIB, "2.0 GiB", True)],
+)
+def test_dry_run_option(results, catalog_config, estimate, shown, over):
     results.query_result.estimated_bytes = estimate
 
     table = _cli(catalog_config, "query", "--dry-run", "SELECT 1")
@@ -299,8 +303,8 @@ def test_dry_run_option(results, catalog_config, estimate, over):
     cells = {row[0]: row[1] for row in bf.table_rows(table.stdout)}
     assert cells == {
         "statement_type": "SELECT",
-        "estimated_bytes": str(estimate),
-        "limit": str(GIB),
+        "estimated_bytes": shown,
+        "limit": "1.0 GiB",
         "over_limit": str(over).lower(),
     }
     assert json.loads(as_json.stdout) == {

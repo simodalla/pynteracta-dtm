@@ -172,7 +172,8 @@ def test_invalid_row_keeps_values_out_of_logs_and_message(
 ):
     tasks_bigquery.query_result = th.result([{**_row(1), **broken}])
 
-    result, _, logs = _run(catalog_config, caplog, "tasks", "list", *FILTERS)
+    # Con il formato json, che legge tutti i campi: la tabella non mostra "deleted".
+    result, _, logs = _run(catalog_config, caplog, "tasks", "list", *FILTERS, "-o", "json")
 
     assert result.exit_code == 7  # noqa: PLR2004
     _assert_logs_clean(logs)

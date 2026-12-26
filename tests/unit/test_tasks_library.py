@@ -17,6 +17,7 @@ from pynteracta_dtm import exceptions, tasks
 from pynteracta_dtm.exceptions import (
     ColumnProblem,
     DtmError,
+    FieldSelectionError,
     HiddenFieldsError,
     TaskFilterError,
     TaskNotFoundError,
@@ -402,3 +403,65 @@ def test_read_fields_without_network(tasks_bigquery):
     assert "state" not in hidden
     assert "completed_at" not in hidden
     assert tasks_bigquery.built == 0
+
+
+# --- Scelta dei campi (spec 12, T08) ---------------------------------------------------------
+
+chosen = ("title", "task_id", "due_at")
+
+
+@pytest.fixture
+def one(tasks_bigquery):
+    tasks_bigquery.query_result = th.result([th.task_row(1)], chosen)
+    return tasks_bigquery
+
+
+@pytest.mark.criterio("12-C17")
+def test_read_fields_follows_the_choice(tasks_bigquery):
+    assert tasks.read_fields([], fields=["Title", " task_id"]) == ("title", "task_id")
+    assert tasks.read_fields([], fields=["assignee_email"], names=True) == ("assignee_email",)
+    assert tasks.read_fields(["title"], fields=None)[:2] == ("task_id", "post_id")
+    with pytest.raises(FieldSelectionError):
+        tasks.read_fields(["title"], fields=["title"])
+    assert tasks_bigquery.built == 0
+
+
+@pytest.mark.criterio("12-C17")
+@pytest.mark.usefixtures("one")
+def test_the_fields_not_chosen_are_among_the_missing_ones(catalog_profile):
+    missing = tuple(f for f in tasks.Task.model_fields if f not in chosen)
+
+    result = tasks.list_tasks(catalog_profile(), fields=chosen)
+    pages = tasks.iter_tasks(catalog_profile(), fields=chosen)
+
+    assert result.hidden_fields == missing
+    assert pages.hidden_fields == missing
+    assert pages.fields == chosen
+    assert [[t.title for t in page] for page in pages] == [["Example task 1"]]
+
+
+@pytest.mark.criterio("12-C06")
+@pytest.mark.criterio("12-C17")
+@pytest.mark.usefixtures("one")
+@pytest.mark.parametrize("fmt", ["csv", "json", "yaml", "parquet"])
+def test_export_writes_the_chosen_fields_in_order(catalog_profile, tmp_path, fmt):
+    path = tmp_path / f"tasks.{fmt}"
+
+    written = tasks.export_tasks(catalog_profile(), path, fields=chosen)
+
+    assert written == 1
+    (row,) = _read_export(path, fmt)
+    assert tuple(row) == chosen
+    assert (row["title"], str(row["task_id"])) == ("Example task 1", "1")
+
+
+@pytest.mark.criterio("12-C08")
+@pytest.mark.criterio("12-C17")
+def test_pages_and_export_refuse_a_field_before_the_client(one, catalog_profile, tmp_path):
+    with pytest.raises(FieldSelectionError):
+        tasks.iter_tasks(catalog_profile(), fields=["example_field"])
+    with pytest.raises(FieldSelectionError):
+        tasks.export_tasks(catalog_profile(), tmp_path / "t.csv", fields=["example_field"])
+
+    assert one.built == 0
+    assert not (tmp_path / "t.csv").exists()

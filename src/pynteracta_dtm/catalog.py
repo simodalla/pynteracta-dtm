@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import structlog
 from google.cloud.bigquery import DatasetReference, SchemaField, TableReference
 
-from pynteracta_dtm import _labels, auth
+from pynteracta_dtm import _labels, _progress, auth
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm.exceptions import BigQueryError, ViewNameError
 
@@ -282,7 +282,8 @@ def list_objects(
     objects: list[CatalogObject] = []
     client = auth.bigquery_client(resolved)
     try:
-        for role, dataset_id in datasets:
+        for position, (role, dataset_id) in enumerate(datasets, 1):
+            _progress.report("Listing objects", dataset_id, position, len(datasets))
             with bigquery_errors(_where(project, dataset_id)):
                 items = list(
                     client.list_tables(
@@ -347,6 +348,7 @@ def table_schema(
 
     client = auth.bigquery_client(resolved)
     try:
+        _progress.report("Reading metadata", name)
         with bigquery_errors(where, not_found=not_found):
             table = client.get_table(
                 TableReference(DatasetReference(project, dataset_id), name),
@@ -507,6 +509,7 @@ def _with_labels(resolved: ResolvedProfile, mapping: FieldMap) -> FieldMap:
             labels="unavailable",
             labels_problem=f"profile '{resolved.name}' has no pynteracta_profile",
         )
+    _progress.report("Reading the labels from Interacta")
     result = _labels.fetch_labels(name, mapping.community_id)
     if isinstance(result, str):
         return dataclasses.replace(mapping, labels="unavailable", labels_problem=result)

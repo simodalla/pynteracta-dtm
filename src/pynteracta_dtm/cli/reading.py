@@ -15,13 +15,18 @@ from pynteracta_dtm import export, reading
 from pynteracta_dtm.cli._common import (
     EXIT_GENERIC,
     CliState,
+    FieldsOption,
     OutputFormat,
+    OutputOption,
     fail,
-    get_state,
+    field_list,
+    format_bytes,
+    output_state,
     print_json,
     print_table,
     read_errors,
 )
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.config import ResolvedProfile
 
 
@@ -95,7 +100,8 @@ def _export_format(state: CliState, path: Path | None, fmt: str | None) -> str |
 def _write(path: Path, fmt: str, write: Callable[[], int]) -> None:
     """Esegue la scrittura e stampa il riepilogo su stderr; un file non scrivibile dà 1."""
     try:
-        count = write()
+        with progress():
+            count = write()
     except OSError as exc:
         raise fail(f"cannot write '{path}' ({type(exc).__name__})", EXIT_GENERIC) from None
     typer.echo(f"Wrote {count} rows to {path} ({fmt})", err=True)
@@ -119,24 +125,26 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
     ] = None,
     export_path: ExportOption = None,
     export_format: ExportFormatOption = None,
+    output: OutputOption = None,
 ) -> None:
     """Run a read-only SQL query on the datamart, within the bytes billed cap.
 
     Unqualified table names are in the read dataset of the profile. With --export every row
     is written to the file, page by page.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     if dry_run and export_path is not None:
         raise typer.BadParameter("cannot be used with --dry-run", param_hint="--export")
     text = _sql_text(sql, file)
     fmt = _export_format(state, export_path, export_format)
     if dry_run:
-        with read_errors(state):
+        with read_errors(state), progress():
             plan = reading.dry_run(state.resolve(), text)
         if state.output is OutputFormat.JSON:
             print_json(reading.to_json(plan))
         else:
             values: dict[str, Any] = reading.to_json(plan)
+            values |= {key: format_bytes(values[key]) for key in ("estimated_bytes", "limit")}
             print_table(
                 ["Key", "Value"],
                 [
@@ -150,7 +158,8 @@ def query(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
         if export_path is not None and fmt is not None:
             _write(export_path, fmt, lambda: export.export_query(resolved, text, export_path, fmt))
             return
-        result = reading.run_query(resolved, text, max_rows=rows_shown(resolved, max_rows))
+        with progress():
+            result = reading.run_query(resolved, text, max_rows=rows_shown(resolved, max_rows))
     print_result(state, result)
 
 
@@ -177,23 +186,27 @@ def preview(  # noqa: PLR0913, PLR0917  (un parametro per opzione)
             help="Show N rows (default 10); never more than max_rows of the profile.",
         ),
     ] = None,
+    fields: FieldsOption = None,
     export_path: ExportOption = None,
     export_format: ExportFormatOption = None,
+    output: OutputOption = None,
 ) -> None:
     """Show a few rows of a table or view, without the hidden columns of the profile.
 
     Tables are read directly, at no cost; views with a capped query.
     """
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     fmt = _export_format(state, export_path, export_format)
     with read_errors(state):
         resolved = state.resolve()
-        result = reading.preview(
-            resolved,
-            name,
-            dataset=dataset.value,
-            max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
-        )
+        with progress():
+            result = reading.preview(
+                resolved,
+                name,
+                dataset=dataset.value,
+                max_rows=rows_shown(resolved, max_rows, reading.PREVIEW_ROWS),
+                fields=field_list(fields),
+            )
     if export_path is not None and fmt is not None:
         _write(export_path, fmt, lambda: export.export_result(result, export_path, fmt))
         return

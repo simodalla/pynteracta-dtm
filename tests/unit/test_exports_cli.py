@@ -74,14 +74,14 @@ def named(stdout):
 
 
 @pytest.mark.criterio("09-C05")
+@pytest.mark.criterio("12-C12")
 def test_check_of_valid_declarations_exits_0(repo, exports_bigquery):
     repo.write_export("example_e", CSV)
 
     result = repo.run(*CHECK)
 
     assert result.exit_code == EXIT_SUCCESS, result.stderr
-    limit = str(repo.profile().settings.max_bytes_billed)
-    assert table_rows(result.stdout) == [["example_e", "valid", str(ESTIMATE), limit, ""]]
+    assert table_rows(result.stdout) == [["example_e", "valid", "1000 B", "1.0 GiB", ""]]
     assert result.stderr == ""
     assert jobs(exports_bigquery) == []
     assert exports_bigquery.forbidden == []
@@ -175,7 +175,7 @@ def test_check_uses_the_lower_declared_limit(repo, exports_bigquery):
     result = repo.run(*CHECK)
 
     assert result.exit_code == EXIT_SUCCESS
-    assert named(result.stdout)[0][2:4] == [str(ESTIMATE), str(LIMIT)]
+    assert named(result.stdout)[0][2:4] == ["1000 B", "500 B"]
     assert [call.config.maximum_bytes_billed for call in dry_runs(exports_bigquery)] == [LIMIT]
     assert "Warning: 'example_e': the estimate" in result.stderr
 
@@ -342,6 +342,7 @@ def report_rows(stdout):
 
 
 @pytest.mark.criterio("09-C15")
+@pytest.mark.criterio("12-C12")
 @pytest.mark.usefixtures("wide")
 def test_dry_run_shows_the_plan_and_touches_nothing(repo, exports_bigquery, out, tmp_path):
     repo.write_export("example_a", CSV)
@@ -351,13 +352,12 @@ def test_dry_run_shows_the_plan_and_touches_nothing(repo, exports_bigquery, out,
     result = run(repo, out, "--dry-run")
 
     assert result.exit_code == EXIT_COST, result.stderr
-    limit = str(repo.profile().settings.max_bytes_billed)
     reason = f"the estimate is over the limit of {LIMIT} bytes"
     first, second = plan_rows(result.stdout)
     assert first[:6] == ["1", "example_a", SOURCE, "view", "csv", "example_a.csv"]
-    assert first[6:] == ["", "write", str(ESTIMATE), limit, ""]
+    assert first[6:] == ["", "write", "1000 B", "1.0 GiB", ""]
     assert second[:6] == ["2", "example_b", SOURCE, "view", "json", "example_b_2026-12-18.json"]
-    assert second[6:] == ["2026-12-18", "over_limit", str(ESTIMATE), str(LIMIT), reason]
+    assert second[6:] == ["2026-12-18", "over_limit", "1000 B", "500 B", reason]
     assert str(out) in result.stdout
     assert "Warning: 'example_b': the estimate (1000 bytes) is over the limit" in result.stderr
     assert report_rows(result.stdout) == []
@@ -546,7 +546,7 @@ def test_the_table_shows_the_plan_and_then_the_report(three, exports_bigquery, o
     assert [row[1] for row in plan_rows(result.stdout)] == list(NAMES)
     rows = len(ROWS)
     assert report_rows(result.stdout) == [
-        [str(n), name, "written", f"{name}.csv", str(rows), str(BILLED), f"example-job-{n}", ""]
+        [str(n), name, "written", f"{name}.csv", str(rows), "10.0 MiB", f"example-job-{n}", ""]
         for n, name in enumerate(NAMES, 1)
     ]
     assert result.stdout.index("Action") < result.stdout.index("Outcome")
@@ -919,3 +919,19 @@ def test_run_of_an_unknown_name_exits_2(repo, exports_bigquery, out):
     assert "example_x" in result.stderr
     assert exports_bigquery.built == 0
     assert not out.parent.exists()
+
+
+# --- Byte leggibili (spec 12) ----------------------------------------------------------------
+
+
+@pytest.mark.criterio("12-C12")
+@pytest.mark.usefixtures("wide")
+def test_billed_bytes_have_a_unit_in_the_report_and_are_an_integer_in_json(repo, out):
+    repo.write_export("example_e", CSV)
+
+    shown = run(repo, out)
+    as_json = run(repo, out, output="json")
+
+    ((*_, billed, _job, _reason),) = report_rows(shown.stdout)
+    assert billed == "10.0 MiB"
+    assert json.loads(as_json.stdout)["exports"][0]["bytes_billed"] == BILLED

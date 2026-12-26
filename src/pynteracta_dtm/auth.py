@@ -26,7 +26,7 @@ from google.oauth2.credentials import Credentials
 from pynteracta import google_oauth, google_session
 from pynteracta.google_session import GoogleSignIn, ManualSignIn
 
-from pynteracta_dtm import __version__
+from pynteracta_dtm import __version__, _progress
 from pynteracta_dtm._bigquery import READ_RETRY, READ_TIMEOUT, bigquery_errors
 from pynteracta_dtm._session_store import (
     HINTS,
@@ -245,6 +245,7 @@ def _probe_dataset(project: str, dataset: str, credentials: Any) -> None:
         BigQueryError: accesso negato, dataset non trovato, errore di BigQuery o di rete. Il
             messaggio nomina progetto e dataset, non riporta il testo di BigQuery.
     """
+    _progress.report("Reading metadata", dataset)
     with bigquery_errors(f"dataset '{dataset}' of project '{project}'"):
         client = bigquery.Client(project=project, credentials=credentials)
         try:
@@ -498,6 +499,7 @@ def bigquery_client(resolved: ResolvedProfile) -> bigquery.Client:
         AuthenticationError: nessuna sessione custodita.
     """
     project: str = resolved.require("project")
+    _progress.report("Connecting")
     return bigquery.Client(project=project, credentials=credentials(resolved))
 
 
@@ -515,6 +517,7 @@ def _location(resolved: ResolvedProfile) -> str:
 def _check(resolved: ResolvedProfile) -> CheckResult:
     """Rinnova l'access token e ripete la prova su BigQuery del login."""
     _, project, dataset = _required(resolved)
+    _progress.report("Checking the session")
     try:
         creds = credentials(resolved)
         with requests.Session() as http:

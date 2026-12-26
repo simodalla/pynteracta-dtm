@@ -327,6 +327,19 @@ def test_dry_run_and_yes_exclude_each_other(deploy_bigquery, repo):
 # Errori d'uso, profilo e sessione
 
 
+@pytest.mark.criterio("12-C05")
+def test_y_is_yes(deploy_bigquery, repo):
+    refused = repo.run("views", "deploy", "--dry-run", "-y")
+    assert refused.exit_code == EXIT_USAGE
+    assert deploy_bigquery.writes == []
+
+    result = repo.run("views", "deploy", "-y")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert "?" not in result.stderr
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a", "example_b"]
+
+
 @pytest.mark.criterio("07-C04")
 @pytest.mark.criterio("07-C05")
 @pytest.mark.parametrize("option", ["--adopt", "--force"])

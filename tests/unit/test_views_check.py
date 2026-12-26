@@ -297,7 +297,7 @@ def test_cli_check_of_valid_views(views_bigquery, content_repo):
     result = content_repo.run("views", "check")
 
     assert result.exit_code == EXIT_SUCCESS, result.stderr
-    assert table_rows(result.stdout) == [["example_a", "valid", "", str(ESTIMATE), "", ""]]
+    assert table_rows(result.stdout) == [["example_a", "valid", "", "1000 B", "", ""]]
     assert result.stderr == ""
 
 
@@ -347,13 +347,14 @@ def test_cli_check_prints_the_warnings(views_bigquery, content_repo):
 
 
 @pytest.mark.criterio("06-C07")
+@pytest.mark.criterio("12-C12")
 def test_cli_check_reports_the_estimate_over_the_cap(views_bigquery, content_repo):
     content_repo.write("example_a", SQL)
 
     result = content_repo.run("--max-bytes-billed", str(LIMIT), "views", "check")
 
     assert result.exit_code == EXIT_SUCCESS
-    assert table_rows(result.stdout)[0][3] == f"{ESTIMATE} (over limit)"
+    assert table_rows(result.stdout)[0][3] == "1000 B (over limit)"
     assert "max_bytes_billed" in result.stderr
 
 

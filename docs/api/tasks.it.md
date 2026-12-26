@@ -7,7 +7,7 @@ sorgente.
 Le funzioni sollevano `ConfigurationError`, `AuthenticationError`, `BigQueryError` e
 `CostLimitError` come l'[API della lettura](reading.md), più `ViewSchemaError` quando una vista
 non ha le colonne attese, `TaskNotFoundError` da `get_task`, `TaskFilterError` per un filtro non
-valido e `HiddenFieldsError` quando tutti i campi sono nascosti. Derivano tutte da `DtmError` e
+valido, `FieldSelectionError` per una scelta di `fields` non ammessa e `HiddenFieldsError` quando tutti i campi sono nascosti. Derivano tutte da `DtmError` e
 sono documentate con l'[API della configurazione](config.md#pynteracta_dtm.exceptions).
 
 ::: pynteracta_dtm.tasks

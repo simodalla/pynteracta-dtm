@@ -156,9 +156,10 @@ pynteracta-dtm auth status --check
 
 also renews the session with Google and reads the read dataset again. It exits with 0 when both
 work, 4 when the session is missing or refused by Google, 5 when BigQuery refuses access or the
-network does not answer. Put it at the start of scheduled jobs.
+network does not answer. Put it at the start of scheduled jobs. On a terminal, a line shows the
+[progress](configuration.md#progress) while it waits.
 
-With `--output json` the status is a JSON document:
+With `--output json`, before or after the command, the status is a JSON document:
 
 ```json
 {

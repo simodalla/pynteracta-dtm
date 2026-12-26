@@ -17,6 +17,7 @@ from pynteracta_dtm.exceptions import (
     CostLimitError,
     DtmError,
     ExportFormatError,
+    FieldSelectionError,
     PreviewError,
     QueryRejectedError,
 )
@@ -214,3 +215,22 @@ def test_run_sends_the_parameters_to_the_dry_run_and_the_job(reading_bigquery, c
     configs = [c.config for c in reading_bigquery.calls if c.method in {"dry_run", "query"}]
     for config in configs:
         assert config.query_parameters == list(parameters)
+
+
+@pytest.mark.criterio("12-C17")
+def test_preview_accepts_a_choice_of_columns(reading_bigquery, catalog_profile):
+    columns = [bf.column("example_id", "INTEGER"), bf.column("example_name")]
+    rows = [{"example_id": 1, "example_name": "Example Person"}]
+    reading_bigquery.add(
+        bf.READ_DATASET, "EXAMPLE_TABLE", bf.FakeObject("TABLE", columns=columns, rows=rows)
+    )
+    resolved = catalog_profile()
+
+    chosen = reading.preview(resolved, "EXAMPLE_TABLE", fields=("example_name",))
+    everything = reading.preview(resolved, "EXAMPLE_TABLE")
+
+    assert chosen.rows == ({"example_name": "Example Person"},)
+    assert everything == reading.preview(resolved, "EXAMPLE_TABLE", fields=None)
+    assert everything.rows == tuple(rows)
+    with pytest.raises(FieldSelectionError):
+        reading.preview(resolved, "EXAMPLE_TABLE", fields=["example_missing"])

@@ -10,7 +10,15 @@ from typing import Annotated
 import typer
 
 from pynteracta_dtm import catalog
-from pynteracta_dtm.cli._common import OutputFormat, auth_errors, get_state, print_json, print_table
+from pynteracta_dtm.cli._common import (
+    OutputFormat,
+    OutputOption,
+    auth_errors,
+    output_state,
+    print_json,
+    print_table,
+)
+from pynteracta_dtm.cli._progress import progress
 from pynteracta_dtm.exceptions import ViewNameError
 
 app = typer.Typer(
@@ -41,10 +49,11 @@ def list_command(
             "has no custom_dataset).",
         ),
     ] = None,
+    output: OutputOption = None,
 ) -> None:
     """List the tables and views of the profile datasets."""
-    state = get_state(ctx)
-    with auth_errors(state):
+    state = output_state(ctx, output)
+    with auth_errors(state), progress():
         objects = catalog.list_objects(state.resolve(), None if dataset is None else dataset.value)
     if state.output is OutputFormat.JSON:
         print_json([catalog.to_json(o) for o in objects])
@@ -65,12 +74,14 @@ def schema_command(
     dataset: Annotated[
         DatasetChoice, typer.Option("--dataset", help=_DATASET_HELP)
     ] = DatasetChoice.READ,
+    output: OutputOption = None,
 ) -> None:
     """Show the columns of a table or view, nested columns included."""
-    state = get_state(ctx)
+    state = output_state(ctx, output)
     with auth_errors(state):
         resolved = state.resolve()
-        schema = catalog.table_schema(resolved, name, dataset=dataset.value)
+        with progress():
+            schema = catalog.table_schema(resolved, name, dataset=dataset.value)
     if state.output is OutputFormat.JSON:
         print_json(catalog.to_json(schema))
         return
@@ -110,10 +121,11 @@ def fields_command(
             "profile named by pynteracta_profile.",
         ),
     ] = False,
+    output: OutputOption = None,
 ) -> None:
     """Map the Interacta fields of a community view to its columns."""
-    state = get_state(ctx)
-    with auth_errors(state):
+    state = output_state(ctx, output)
+    with auth_errors(state), progress():
         mapping = catalog.field_map(state.resolve(), view, dataset=dataset.value, labels=labels)
     if mapping.labels == "unavailable":
         typer.echo(f"Warning: labels not available: {mapping.labels_problem}", err=True)

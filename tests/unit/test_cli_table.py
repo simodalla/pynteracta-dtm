@@ -38,6 +38,7 @@ def test_title_and_headers_keep_their_style(monkeypatch):
         file=stream, force_terminal=True, color_system="standard", no_color=False, width=40
     )
     monkeypatch.setattr(_common, "Console", lambda: console)
+    monkeypatch.setattr(_common, "stdout_is_terminal", lambda: True)
 
     print_table(["Header"], [["cell"]], title="Title")
 

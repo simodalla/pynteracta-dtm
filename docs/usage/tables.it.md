@@ -112,10 +112,14 @@ soli metadati e dry run; poi chiede una volta conferma e scrive.
 | Opzione | Significato |
 | --- | --- |
 | `--dry-run` | mostra il piano, non chiede nulla e non scrive nulla |
-| `--yes` | non chiede conferma; controlli e rifiuti restano validi |
+| `--yes`, `-y` | non chiede conferma; controlli e rifiuti restano validi |
 
-Senza un terminale interattivo, o con `--output json`, la domanda non si può fare: si usa `--yes`
-o `--dry-run`.
+Senza un terminale interattivo, o con l'uscita JSON (`--output json` o la variabile
+`PYNTERACTA_DTM_OUTPUT`), la domanda non si può fare: si usa `--yes` o `--dry-run`.
+
+Una copia può durare molti minuti: a terminale, una riga mostra
+l'[avanzamento](../getting-started/configuration.md#progress), con il nome della tabella e il tempo
+trascorso.
 
 ### Permessi { #permissions }
 
@@ -151,6 +155,7 @@ il comando non elimina mai nulla.
 Per ogni tabella il piano mostra la vista di origine, la modalità, il giorno che uno storico
 scriverà, la stima dei byte e il tetto, poi le colonne che cambiano e cosa cambia nella
 dichiarazione (`source`, `timezone`, `description`, `retention_days`). Non mostra mai righe di dati.
+Nella tabella i byte hanno un'unità, come `1.0 GiB`; in JSON sono numeri interi.
 
 **Se anche una sola tabella non è `create` o `update`, non si scrive nulla**: il comando esce con 7
 se una non è valida, altrimenti con 9 se una è rifiutata, altrimenti con 6. Per scrivere le altre,
