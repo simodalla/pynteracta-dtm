@@ -1,6 +1,6 @@
 # 13 – Colonne non aggiornate delle viste invariate: avviso e `views deploy --refresh`
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_13_schema-viste-invariate`
 Requisiti del PRD: RF-017, RF-019, RF-020; toccati RF-013 (output), RF-014 (libreria), RF-023
 (nessun codice di uscita nuovo), RF-024 (guida), RNF-003, RNF-004, RNF-005, RNF-006, RNF-007,
