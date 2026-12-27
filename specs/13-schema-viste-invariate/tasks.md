@@ -48,7 +48,7 @@ Nota sui controlli:
   3. Aggiungere `keeps_columns` e `read_errors_after`.
   4. Rilanciare tutti i test: quelli esistenti restano verdi senza modifiche.
 
-### [ ] T03 – Confronto delle colonne in un punto solo e avvisi di `views check`
+### [x] T03 – Confronto delle colonne in un punto solo e avvisi di `views check`
 
 - Criteri: 13-C01, 13-C02, 13-C03
 - Dipende da: T01

@@ -24,6 +24,8 @@ KEYS = {
         "over_limit",
         "depends_on",
         "affected_by",
+        "columns",
+        "stale_schema",
         "warnings",
     ],
     "diff": ["name", "outcome", "changed", "reason", "diff", "edited"],
@@ -68,6 +70,7 @@ def test_json_of_the_cli_is_the_result_of_the_library(repo, command, function):
 )
 def test_json_of_check_has_these_keys_and_values(repo, command):
     result = repo.run("views", *command, "example_b", output="json")
+    stale = None if "--published" in command else False
 
     (shown,) = json.loads(result.stdout)
     assert list(shown.items()) == [
@@ -79,6 +82,8 @@ def test_json_of_check_has_these_keys_and_values(repo, command):
         ("over_limit", False),
         ("depends_on", []),
         ("affected_by", []),
+        ("columns", None),
+        ("stale_schema", stale),
         ("warnings", []),
     ]
 

@@ -271,13 +271,6 @@ def _protected(published: Published, *, adopt: bool, force: bool) -> str | None:
     return None
 
 
-def _column_changes(published: Published | None, tried: DryRun) -> ColumnChanges | None:
-    if published is None or published.table is None:
-        return None
-    changes = _views.column_changes(published.table.schema, tried.schema)
-    return None if changes is None else ColumnChanges(*changes)
-
-
 def _unpublished() -> _views.Published:
     """Una vista vuota, da cui confrontare il testo di una da creare."""
     return _views.Published(sql="", description=None, legacy=False)
@@ -438,7 +431,7 @@ class _Planner:
             )
         view = replace(
             view,
-            columns=_column_changes(published, tried),
+            columns=_views.compared_columns(self.files[view.name].sql, published, tried)[0],
             estimated_bytes=tried.estimated_bytes,
             over_limit=tried.over_limit,
         )
@@ -732,7 +725,7 @@ class _Publisher:
         return replace(
             view,
             reason=None,
-            columns=_column_changes(content.published, tried),
+            columns=_views.compared_columns(content.file.sql, content.published, tried)[0],
             estimated_bytes=tried.estimated_bytes,
             over_limit=tried.over_limit,
             warnings=tuple(text for text in view.warnings if text != _COLUMNS_LATER),
