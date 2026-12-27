@@ -24,6 +24,8 @@ KEYS = {
         "over_limit",
         "depends_on",
         "affected_by",
+        "columns",
+        "stale_schema",
         "warnings",
     ],
     "diff": ["name", "outcome", "changed", "reason", "diff", "edited"],
@@ -60,6 +62,30 @@ def test_json_of_the_cli_is_the_result_of_the_library(repo, command, function):
     assert shown == [views.to_json(item) for item in function(repo.profile())]
     assert [item["name"] for item in shown] == ["example_a", "example_b"]
     assert all(list(item) == KEYS[command[0]] for item in shown)
+
+
+@pytest.mark.criterio("13-C03")
+@pytest.mark.parametrize(
+    "command", [["check"], ["check", "--published"]], ids=["files", "published"]
+)
+def test_json_of_check_has_these_keys_and_values(repo, command):
+    result = repo.run("views", *command, "example_b", output="json")
+    stale = None if "--published" in command else False
+
+    (shown,) = json.loads(result.stdout)
+    assert list(shown.items()) == [
+        ("name", "example_b"),
+        ("outcome", "valid"),
+        ("step", None),
+        ("reason", None),
+        ("estimated_bytes", 1000),
+        ("over_limit", False),
+        ("depends_on", []),
+        ("affected_by", []),
+        ("columns", None),
+        ("stale_schema", stale),
+        ("warnings", []),
+    ]
 
 
 @pytest.mark.criterio("06-C16")

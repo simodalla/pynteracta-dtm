@@ -124,6 +124,8 @@ Every view is reported, also when some are not valid; in that case the command e
     "over_limit": false,
     "depends_on": [],
     "affected_by": [],
+    "columns": null,
+    "stale_schema": false,
     "warnings": []
   }
 ]
@@ -140,10 +142,46 @@ not a view: `views check` reports them as not valid and names the columns. Use a
 `* EXCEPT (title)`. A column without a name, as in `SELECT COUNT(*)`, is not valid either: write
 `SELECT COUNT(*) AS n`.
 
-When the view is already published, a warning lists the columns that the file would remove, add or
-change type. A renamed column appears as one removed and one added. The warning can appear also when
-the file is equal to the published view: in that case what the view reads has changed, for example
-after a rename in the datamart. It does not change the outcome or the exit code.
+When the view is already published, `views check` compares the columns that the file returns with
+those that BigQuery lists for the published view. A renamed column appears as one removed and one
+added. The differences are in `columns` (`removed`, `added` and `retyped`; `null` when there are
+none) and in a warning; they do not change the outcome or the exit code. `stale_schema` tells two
+cases apart:
+
+- `false`: the SQL of the file is different from the published one, and the warning lists the
+  columns that the file would remove, add or change type;
+- `true`: the SQL is the same, and it is BigQuery that lists columns the view does not return any
+  more. See [Columns that BigQuery has not updated](#columns-that-bigquery-has-not-updated).
+
+### Columns that BigQuery has not updated
+
+BigQuery records the columns of a view when the view is saved, and does not compute them again when
+what the view reads changes. Take a view, `example_all_tasks`, that reads everything from another
+one:
+
+```sql
+SELECT * FROM example_custom.example_tasks
+```
+
+If `example_tasks` is replaced and now returns `example_due` in place of `example_deadline`,
+`example_all_tasks` returns the new column at once, but BigQuery keeps listing the old one:
+
+- a query that names the old column fails, because the view does not return it any more;
+- `catalog schema`, `preview --fields`, the BigQuery console and the external tools that read the
+  schema still show the old columns, and not the new ones.
+
+The same happens to a view that reads everything from a view of the datamart, after a rename there.
+`views check` reports it with a warning of its own, which names the columns and gives the remedy:
+
+```text
+Warning: 'example_all_tasks': BigQuery still lists the old columns of the published view, which already returns the new ones: removed 'example_deadline'; added 'example_due'. To update them: views deploy --refresh example_all_tasks
+```
+
+The description of the view does not count: the columns are not updated also when only the
+description of the file differs. `views deploy` gives the same warning in its plan, and writes the
+view again only when you ask for it: see
+[Update the columns of a view that did not change](#update-the-columns-of-a-view-that-did-not-change).
+`views check --published` does not compare the columns.
 
 ### Views that use other views
 
@@ -215,7 +253,7 @@ pynteracta-dtm views deploy example_open_tasks
 
 `views deploy` publishes the files as views of the custom dataset, all of them or only those you
 name. It first makes a plan, with metadata and dry runs only; then it asks once for confirmation and
-writes; at the end it checks the published views that depend on the replaced ones.
+writes; at the end it checks the published views that depend on the replaced or refreshed ones.
 
 | Option | Meaning |
 | --- | --- |
@@ -223,6 +261,7 @@ writes; at the end it checks the published views that depend on the replaced one
 | `--yes`, `-y` | do not ask for confirmation; checks and refusals still apply |
 | `--adopt` | replace the named views even if they were not published by this tool |
 | `--force` | replace the named views even if they were edited by hand after the last deploy |
+| `--refresh` | write again the named views whose SQL is equal to the file, so that BigQuery updates the columns it lists for them |
 
 Without an interactive terminal, or with the JSON output (`--output json` or the
 `PYNTERACTA_DTM_OUTPUT` variable), the question cannot be asked: use `--yes` or `--dry-run`.
@@ -250,14 +289,22 @@ depends on:
 | --- | --- |
 | `create` | the view is not published |
 | `replace` | the published view is different from the file |
+| `refresh` | the published view is equal to the file, BigQuery has not updated its columns and you named it with `--refresh`: it is written again |
 | `mark` | the published view is equal to the file; only the mark of this tool is written |
 | `unchanged` | nothing to write |
 | `invalid` | the view does not pass the checks of `views check` |
 | `refused` | publishing would touch something to protect |
 
 It also shows the differences line by line, the columns removed, added or with another type, the
-published views that depend on the replaced ones, and the warnings. **If even one view is `invalid`
-or `refused`, nothing is published.** To publish the others, name them.
+published views that depend on the replaced or refreshed ones, and the warnings. **If even one view
+is `invalid` or `refused`, nothing is published.** To publish the others, name them.
+
+The views that are equal to the file get a dry run too, only to compare their columns with those
+that BigQuery lists. A view whose columns [BigQuery has not updated](#columns-that-bigquery-has-not-updated)
+stays `unchanged`: the plan shows the columns and the warning with the command, nothing is written
+and the exit code is 0. If the dry run of such a view is refused, or goes over the cap without
+giving the columns, a warning says that the columns could not be compared, and the plan is still
+publishable.
 
 A view that uses another one of the same plan can be refused by the dry run only because the other
 is not published yet. The plan says that it is to be checked again, with the reason: the check is
@@ -294,6 +341,41 @@ on BigQuery, the description of a column set by hand was kept when the new SQL r
 with the same name and type. BigQuery does not document this, and these descriptions are not in the
 file: do not rely on them.
 
+### Update the columns of a view that did not change
+
+```bash
+pynteracta-dtm views deploy example_all_tasks --refresh --dry-run
+pynteracta-dtm views deploy example_all_tasks --refresh
+```
+
+`--refresh` needs the names of the views. For each named view whose SQL is equal to the file and
+whose columns BigQuery has not updated, the action is `refresh`: the view is written again in place,
+and BigQuery computes its columns. Sending exactly the published text would change nothing, so the
+text sent differs from it only in what [does not count](#when-two-texts-are-equal) when two texts
+are compared: afterwards `views diff` still says `equal`, and the mark is the same.
+
+- A named view whose columns are up to date stays `unchanged`: nothing is written.
+- A named view whose SQL is different from the published one is replaced, or created, exactly as
+  without the option.
+- A view without the mark, or edited by hand, is refreshed only if you also give `--adopt` or
+  `--force`. With `--refresh` alone only its mark is written, and a warning says which option is
+  missing.
+- If the file differs only in the description, one write updates the description and the columns.
+- A view that you did not name is never written for its columns, even if the plan says that
+  BigQuery has not updated them.
+
+After the write the command reads the view once more:
+
+- if BigQuery lists the new columns, the outcome is `refreshed`;
+- if it still lists the old ones, the outcome is `stale`, with a warning. It is not an error: the
+  write is not repeated and the exit code does not change. Save the view again from the BigQuery
+  console;
+- if the view cannot be read again, the outcome is `refreshed`, with a warning that the columns were
+  not checked: run `views check`.
+
+BigQuery limits how often the same view can be updated. A refresh that comes too soon after another
+write of the same view is refused, with exit code 5: run the command again later.
+
 ### When a deploy stops
 
 Every write is sent once, and never tried again automatically. At the first problem the command stops:
@@ -303,6 +385,8 @@ happened to each view:
 | Outcome | Meaning |
 | --- | --- |
 | `created`, `replaced`, `marked` | written |
+| `refreshed` | written again to update its columns |
+| `stale` | written again, but BigQuery still lists the old columns |
 | `unchanged` | there was nothing to write |
 | `invalid` | refused by the check repeated before its turn |
 | `refused` | changed, or appeared, after the plan |
@@ -316,9 +400,18 @@ starts from where it stopped: the views already published are `unchanged`.
 
 ### Views that depend on the replaced ones
 
-After the writes, also when the deploy stopped, the published views that depend on the replaced ones
-are checked with a dry run, as `views check --published` does. If one does not work the command exits
-with 7, but the deploy stays: nothing is rolled back. With `--output json` they are in `downstream`.
+After the writes, also when the deploy stopped, the published views that depend on the replaced or
+refreshed ones are checked with a dry run, as `views check --published` does. If one does not work
+the command exits with 7, but the deploy stays: nothing is rolled back. With `--output json` they
+are in `downstream`.
+
+Replacing or refreshing a view can leave behind the columns that BigQuery lists for the views that
+read it. For each of them that works, the command compares the columns: if BigQuery has not updated
+them, the report gives the columns, `stale_schema: true` and a warning. The warning gives the
+`views deploy --refresh` command when the view has a file; when it has none, save the view again
+where it is managed. These views are never written by the deploy that reports them, and the exit
+code does not change. A view named with `--refresh` in the same command can still be `unchanged`,
+because at the time of the plan its columns were up to date: run the command once more.
 
 ### From a script
 
@@ -329,6 +422,11 @@ pynteracta-dtm --profile example --output json views deploy --yes
 Standard output holds a single JSON object with `views`, `downstream`, `warnings` and, after the
 writes, `stopped` (why the deploy stopped, or `null`) and `downstream_error`. With `--dry-run`, or
 when nothing can be published, the object is the plan, and every `outcome` is `null`.
+
+Every view has `columns` and `stale_schema`, as in `views check`. After a refresh `stale_schema` is
+`false` for `refreshed`, `true` for `stale`, and `null` when the columns were not checked again. The
+views in `downstream` have `name`, `outcome`, `reason`, `columns`, `stale_schema` and `warnings`; in
+a plan only the name is known.
 
 ## Guide for coding agents
 
@@ -376,6 +474,13 @@ if plan.publishable and not plan.empty:
         print(view.name, view.outcome)
 ```
 
+To update the columns of a view, name it and pass `refresh=True`; without names `plan_views` raises
+`DeployOptionError`, before any request:
+
+```python
+plan = deploy.plan_views(profile, ["example_all_tasks"], refresh=True)
+```
+
 `deploy_views` raises `DeployPlanError`, before any write, for a plan that cannot be published. When a
 deploy stops it raises `DeployStoppedError`, or its subclass `UncertainWriteError` if it is not known
 whether a write happened; both carry the `report`.
@@ -387,8 +492,10 @@ the [catalog](catalog.md#from-python).
 ## Logs
 
 The logs of these commands report view names, dry run job ids, bytes, counts and outcomes. They
-never contain the SQL or the descriptions of the views, nor the reasons given by BigQuery. Every
-write of `views deploy` leaves an event with the dataset, the view, the action and the outcome.
+never contain the SQL or the descriptions of the views, the names of the columns, nor the reasons
+given by BigQuery. Every write of `views deploy` leaves an event with the dataset, the view, the
+action and the outcome; the plan and the end of a deploy also say how many views have columns that
+BigQuery has not updated.
 
 ## Exit codes
 
@@ -397,7 +504,7 @@ On top of the [configuration exit codes](../getting-started/configuration.md#exi
 | Code | Meaning |
 | --- | --- |
 | 1 | a file or a directory cannot be written; `views deploy`: not confirmed |
-| 2 | a name is not a view file, or not a published standard view; `views deploy`: options that cannot be used together, or a confirmation that cannot be asked |
+| 2 | a name is not a view file, or not a published standard view; `views deploy`: options that cannot be used together, `--adopt`, `--force` or `--refresh` without names, or a confirmation that cannot be asked |
 | 3 | `project`, `custom_dataset` or `content_dir` missing, or `content_dir` is not an existing directory |
 | 4 | Google session missing, expired or revoked: run `pynteracta-dtm auth login` |
 | 5 | custom dataset missing or denied, BigQuery or network error; `views deploy`: a write refused by BigQuery, or dependent views that could not be checked |

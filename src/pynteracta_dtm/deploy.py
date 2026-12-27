@@ -13,10 +13,15 @@ Ogni vista pubblicata porta un'etichetta BigQuery con l'impronta del suo SQL e d
 descrizione. Così lo strumento riconosce ciò che ha pubblicato e non sostituisce da sé una vista
 pubblicata in altro modo o modificata a mano.
 
+BigQuery registra le colonne di una vista quando la si salva, e non le ricalcola se cambia ciò
+che la vista legge. Il piano dice quali viste uguali al file hanno le colonne non aggiornate
+(``stale_schema``); con ``refresh`` e i loro nomi si riscrivono, uguali al file, per farle
+ricalcolare. Lo stesso si dice, dopo la pubblicazione, delle viste a valle, che non si scrivono mai.
+
 Viste non valide e rifiuti sono esiti del piano, non errori. Nessuna funzione chiede conferme,
 scrive sullo standard output o legge lo standard input. I log riportano nomi delle viste,
-conteggi, byte ed esiti: mai il testo SQL, le descrizioni, i nomi delle colonne o i motivi di
-BigQuery.
+conteggi, byte ed esiti, e quante viste hanno le colonne non aggiornate: mai il testo SQL, le
+descrizioni, i nomi delle colonne o i motivi di BigQuery.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
-from google.cloud.bigquery import Table, TableReference
+from google.cloud.bigquery import SchemaField, Table, TableReference
 
 from pynteracta_dtm import _progress, _views, auth
 from pynteracta_dtm._bigquery import WRITE_TIMEOUT, write_failure
@@ -67,12 +72,16 @@ __all__ = [
     "to_json",
 ]
 
-type DeployAction = Literal["create", "replace", "mark", "unchanged", "invalid", "refused"]
+type DeployAction = Literal[
+    "create", "replace", "refresh", "mark", "unchanged", "invalid", "refused"
+]
 """Che cosa prevede il piano per una vista."""
 
 type DeployOutcome = Literal[
     "created",
     "replaced",
+    "refreshed",
+    "stale",
     "marked",
     "unchanged",
     "invalid",
@@ -88,12 +97,25 @@ type DeployStop = Literal[
 ]
 """Perché la pubblicazione si è fermata."""
 
-_DONE: dict[str, DeployOutcome] = {"create": "created", "replace": "replaced", "mark": "marked"}
+_DONE: dict[str, DeployOutcome] = {
+    "create": "created",
+    "replace": "replaced",
+    "refresh": "refreshed",
+    "mark": "marked",
+}
 _CHANGES = frozenset({"create", "replace"})
-_WRITES = _CHANGES | {"mark"}
+# Aggiornare le colonne è una scrittura, ma non cambia ciò che le altre viste vedono.
+_WRITES = _CHANGES | {"refresh", "mark"}
 _BLOCKING = frozenset({"invalid", "refused"})
 
 _COLUMNS_LATER = "the columns that change will be known only when it is checked again"
+_STILL_STALE = (
+    "BigQuery did not update its columns after the write: save the view again from the BigQuery "
+    "console"
+)
+_NOT_CHECKED_AGAIN = (
+    "its columns were not checked again after the write: check them with 'views check'"
+)
 
 _log = structlog.get_logger("pynteracta_dtm.deploy")
 
@@ -104,10 +126,13 @@ class ViewDeploy:
 
     Attributes:
         name: il nome della vista.
-        action: ``create``, ``replace``, ``mark`` (si scrive solo il contrassegno), ``unchanged``,
-            ``invalid`` (il file non passa il controllo) o ``refused`` (la pubblicazione toccherebbe
-            qualcosa da proteggere).
-        outcome: come è andata; ``None`` in un piano, perché nulla è stato scritto.
+        action: ``create``, ``replace``, ``refresh`` (la vista si riscrive, uguale al file, per
+            far aggiornare le colonne che BigQuery riporta), ``mark`` (si scrive solo il
+            contrassegno), ``unchanged``, ``invalid`` (il file non passa il controllo) o ``refused``
+            (la pubblicazione toccherebbe qualcosa da proteggere).
+        outcome: come è andata; ``None`` in un piano, perché nulla è stato scritto. Per una vista
+            da aggiornare è ``refreshed``, oppure ``stale`` se dopo la scrittura BigQuery riporta
+            ancora colonne diverse da quelle attese: non è un errore, e la scrittura non si ripete.
         recheck: se BigQuery per ora rifiuta la vista, ma il piano crea o sostituisce una vista da
             cui dipende: si riprova prima di pubblicarla.
         step: per una vista non valida, il passo che l'ha rifiutata.
@@ -117,7 +142,12 @@ class ViewDeploy:
         changed: per una vista pubblicata, cosa è diverso: ``sql``, ``description`` o tutte e due.
         diff: le differenze in formato unificato, dal pubblicato al file; per una vista da creare il
             testo intero.
-        columns: le colonne che cambiano; ``None`` se non cambiano o non si conoscono.
+        columns: le colonne che cambiano, oppure quelle non aggiornate; ``None`` se sono uguali a
+            quelle che BigQuery riporta o non si conoscono.
+        stale_schema: se le colonne sono non aggiornate: il SQL del file è uguale a quello
+            pubblicato, la vista restituisce già le colonne nuove e BigQuery riporta ancora le
+            vecchie. Dopo l'aggiornamento è ``False`` se la rilettura dà le colonne attese, ``True``
+            se dà ancora le altre e ``None`` se la rilettura non è riuscita.
         estimated_bytes: i byte che leggerebbe, dalla prova a secco.
         over_limit: se la stima supera il tetto ai byte del profilo; non blocca.
         depends_on: le altre viste del dataset personalizzato che il suo SQL cita.
@@ -134,6 +164,7 @@ class ViewDeploy:
     changed: tuple[DiffPart, ...] = ()
     diff: str | None = field(default=None, repr=False)
     columns: ColumnChanges | None = None
+    stale_schema: bool | None = False
     estimated_bytes: int | None = None
     over_limit: bool = False
     depends_on: tuple[str, ...] = ()
@@ -148,19 +179,31 @@ class _Content:
         file: il file letto, che non si rilegge.
         published: la vista pubblicata, con la risorsa letta da BigQuery; ``None`` se non c'è.
         after: le viste che il piano crea o sostituisce e da cui questa dipende.
+        schema: per una vista da aggiornare, le colonne della prova a secco: quelle che BigQuery
+            deve riportare dopo la scrittura.
     """
 
     file: ViewFile
     published: Published | None
     after: frozenset[str]
+    schema: tuple[SchemaField, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class _Reader:
-    """Una vista a valle: il nome come lo dà BigQuery e le viste da sostituire da cui dipende."""
+    """Una vista a valle.
+
+    Attributes:
+        raw_name: il nome come lo dà BigQuery.
+        uses: le viste da sostituire o da aggiornare da cui dipende.
+        schema: le colonne che BigQuery ne riporta, lette con il piano.
+        has_file: se nel repository c'è il suo file.
+    """
 
     raw_name: str
     uses: frozenset[str]
+    schema: tuple[SchemaField, ...] = ()
+    has_file: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,8 +216,10 @@ class DeployPlan:
         views: le viste considerate, nell'ordine in cui si pubblicherebbero: ognuna dopo quelle da
             cui dipende, e a parità in ordine di nome.
         downstream: le viste standard pubblicate che dipendono, anche tramite altre, da una da
-            sostituire, e che il piano non crea o sostituisce: potrebbero smettere di funzionare.
-        warnings: le viste pubblicate di cui non si sa se dipendono da una da sostituire.
+            sostituire o da aggiornare, e che il piano non crea o sostituisce: potrebbero smettere
+            di funzionare, o avere le colonne non aggiornate.
+        warnings: le viste pubblicate di cui non si sa se dipendono da una da sostituire o da
+            aggiornare.
     """
 
     project: str
@@ -202,8 +247,10 @@ class DeployReport:
 
     Attributes:
         views: le viste del piano, nello stesso ordine, ognuna con il suo esito.
-        downstream: l'esito della prova a secco delle viste che dipendono da quelle sostituite; una
-            non valida non annulla la pubblicazione.
+        downstream: l'esito della prova a secco delle viste che dipendono da quelle sostituite o
+            aggiornate; una non valida non annulla la pubblicazione. Per una valida dice anche se
+            BigQuery ne riporta colonne diverse da quelle che restituisce: lo strumento non la
+            scrive, e l'avviso indica il comando solo se la vista ha un file.
         stopped: perché la pubblicazione si è fermata prima della fine; ``None`` se è completa.
         downstream_error: perché alcune viste a valle non sono state provate: ``session`` o
             ``bigquery``; ``None`` se lo sono state tutte.
@@ -226,16 +273,32 @@ def _view_json(view: ViewDeploy) -> dict[str, Any]:
 def to_json(result: DeployPlan | DeployReport) -> dict[str, Any]:
     """Un piano o un resoconto come dizionario adatto a ``json.dumps``.
 
-    Le viste hanno le stesse chiavi in tutti e due; in un piano gli esiti sono ``None``.
+    Le viste, e le viste a valle, hanno le stesse chiavi in tutti e due; in un piano gli esiti
+    sono ``None``, e delle viste a valle si sa solo il nome.
     """
     data: dict[str, Any] = {"views": [_view_json(view) for view in result.views]}
     if isinstance(result, DeployPlan):
         data["downstream"] = [
-            {"name": name, "outcome": None, "reason": None} for name in result.downstream
+            {
+                "name": name,
+                "outcome": None,
+                "reason": None,
+                "columns": None,
+                "stale_schema": None,
+                "warnings": [],
+            }
+            for name in result.downstream
         ]
     else:
         data["downstream"] = [
-            {"name": view.name, "outcome": view.outcome, "reason": view.reason}
+            {
+                "name": view.name,
+                "outcome": view.outcome,
+                "reason": view.reason,
+                "columns": _views.columns_json(view.columns),
+                "stale_schema": view.stale_schema,
+                "warnings": list(view.warnings),
+            }
             for view in result.downstream
         ]
         data |= {"stopped": result.stopped, "downstream_error": result.downstream_error}
@@ -271,11 +334,22 @@ def _protected(published: Published, *, adopt: bool, force: bool) -> str | None:
     return None
 
 
-def _column_changes(published: Published | None, tried: DryRun) -> ColumnChanges | None:
-    if published is None or published.table is None:
-        return None
-    changes = _views.column_changes(published.table.schema, tried.schema)
-    return None if changes is None else ColumnChanges(*changes)
+def _only_marked(published: Published, *, adopt: bool, force: bool) -> str | None:
+    """Perché di una vista uguale al file si scrive solo il contrassegno, e non si aggiornano le
+    colonne, senza chiederlo per nome come per una sostituzione.
+    """
+    state = _views.marker_state(published)
+    if state == "unmarked" and not adopt:
+        return (
+            "only its mark is written, because it was not published by pynteracta-dtm: to update "
+            "its columns give its name with --adopt too"
+        )
+    if state == "edited" and not force:
+        return (
+            "only its mark is written, because it was changed by hand after the last deploy: to "
+            "update its columns give its name with --force too"
+        )
+    return None
 
 
 def _unpublished() -> _views.Published:
@@ -347,7 +421,8 @@ class _Planner:
     """Gli elementi comuni al piano di ogni vista.
 
     Le viste si danno nell'ordine di pubblicazione: ``written`` raccoglie quelle da creare o
-    sostituire, che chi viene dopo non può ancora vedere.
+    sostituire, che chi viene dopo non può ancora vedere; ``schemas`` le colonne della prova a
+    secco di quelle da aggiornare.
     """
 
     target: Target
@@ -360,7 +435,9 @@ class _Planner:
     considered: frozenset[str]
     adopt: bool
     force: bool
+    refresh: bool
     written: set[str] = field(default_factory=set)
+    schemas: dict[str, tuple[SchemaField, ...]] = field(default_factory=dict)
 
     def plan(self, name: str) -> ViewDeploy:
         """Che cosa accadrebbe a una vista, con dipendenze e avvisi."""
@@ -411,10 +488,46 @@ class _Planner:
         changed = _views.changed_parts(file, published)
         if not changed:
             managed = _views.marker_state(published) == "managed"
-            return ViewDeploy(name, "unchanged" if managed else "mark")
+            return self._equal(ViewDeploy(name, "unchanged" if managed else "mark"), published)
         diff = _views.unified_diff(name, changed, file, published)
         view = ViewDeploy(name, "replace", changed=tuple(changed), diff=diff)
         return self._checked(view, published)
+
+    def _equal(self, view: ViewDeploy, published: Published) -> ViewDeploy:
+        """La vista uguale al file, con le colonne non aggiornate se ne ha.
+
+        La prova a secco serve solo a confrontare le colonne e non cambia l'azione: dire che una
+        vista invariata è rotta spetta al controllo. Un file che non passa il controllo locale non
+        si prova.
+        """
+        tried = None if view.name in self.invalid else self.try_file(view.name)
+        if tried is None or tried.reason is not None or not tried.schema:
+            return replace(view, warnings=(_views.COLUMNS_NOT_COMPARED,))
+        view = self._compared(view, published, tried)
+        if not (view.stale_schema and self.refresh):
+            return self._warned(view)
+        if only_marked := _only_marked(published, adopt=self.adopt, force=self.force):
+            return replace(view, warnings=(only_marked,))
+        return self._refreshed(view, tried)
+
+    def _compared(self, view: ViewDeploy, published: Published | None, tried: DryRun) -> ViewDeploy:
+        """La vista con le colonne della prova diverse da quelle riportate, e se sono non
+        aggiornate.
+        """
+        columns, stale = _views.compared_columns(self.files[view.name].sql, published, tried)
+        return replace(view, columns=columns, stale_schema=stale)
+
+    def _warned(self, view: ViewDeploy) -> ViewDeploy:
+        """La vista con l'avviso che indica il rimedio, se le sue colonne sono non aggiornate."""
+        if not view.stale_schema or view.columns is None:
+            return view
+        warning = _views.columns_warning(view.name, view.columns, stale=True)
+        return replace(view, warnings=(*view.warnings, warning))
+
+    def _refreshed(self, view: ViewDeploy, tried: DryRun) -> ViewDeploy:
+        """La vista da aggiornare: dopo la scrittura BigQuery deve riportare le colonne provate."""
+        self.schemas[view.name] = tried.schema
+        return replace(view, action="refresh")
 
     def _checked(self, view: ViewDeploy, published: Published | None) -> ViewDeploy:
         """La vista da creare o sostituire dopo il controllo del file, che viene prima dei
@@ -437,22 +550,37 @@ class _Planner:
                 view, action="invalid", step="dry_run", reason=tried.reason, warnings=notes
             )
         view = replace(
-            view,
-            columns=_column_changes(published, tried),
+            self._compared(view, published, tried),
             estimated_bytes=tried.estimated_bytes,
             over_limit=tried.over_limit,
         )
-        return replace(view, action="refused", reason=protected) if protected else view
+        if protected:
+            return replace(self._warned(view), action="refused", reason=protected)
+        if view.stale_schema and self.refresh:
+            return self._refreshed(view, tried)
+        return self._warned(view)
 
 
 def _log_views(
-    event: str, dataset: str, views: Sequence[ViewDeploy], key: str, **values: str | None
+    event: str,
+    dataset: str,
+    views: Sequence[ViewDeploy],
+    key: str,
+    *,
+    downstream: Sequence[ViewCheck] = (),
+    **values: str | None,
 ) -> None:
-    """Un evento con i conteggi e, al livello di dettaglio, uno per vista."""
+    """Un evento con i conteggi e, al livello di dettaglio, uno per vista.
+
+    Delle colonne non aggiornate va nei log solo quante viste le hanno, a valle comprese.
+    """
     for view in views:
         _log.debug(f"{event}.view", view=view.name, **{key: getattr(view, key)})
     counts = Counter(str(getattr(view, key)) for view in views)
-    _log.info(event, dataset=dataset, count=len(views), **counts, **values)
+    stale = {view.name for view in (*views, *downstream) if view.stale_schema}
+    _log.info(
+        event, dataset=dataset, count=len(views), **counts, stale_columns=len(stale), **values
+    )
 
 
 def plan_views(
@@ -461,30 +589,36 @@ def plan_views(
     *,
     adopt: bool = False,
     force: bool = False,
+    refresh: bool = False,
 ) -> DeployPlan:
     """Decide che cosa accadrebbe pubblicando i file, senza scrivere nulla.
 
     Legge i file e i metadati del dataset personalizzato e controlla con una prova a secco, senza
-    costi, ogni vista da creare o sostituire. Le viste pubblicate senza file non si toccano.
+    costi, ogni vista da creare o sostituire. Prova a secco anche le viste uguali al file, solo per
+    confrontarne le colonne con quelle che BigQuery riporta: se non sono aggiornate la vista lo
+    dice, con un avviso, e la sua azione non cambia. Le viste pubblicate senza file non si toccano.
 
     Args:
         resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.
         names: le viste da pubblicare; nessun nome considera tutti i file.
         adopt: sostituisce le viste nominate anche se non hanno il contrassegno dello strumento.
         force: sostituisce le viste nominate anche se sono state modificate a mano.
+        refresh: fa aggiornare le colonne che BigQuery riporta per le viste nominate che le hanno
+            non aggiornate: l'azione è ``refresh``. Per una vista senza contrassegno o modificata a
+            mano serve anche ``adopt`` o ``force``; senza, se ne scrive solo il contrassegno.
 
     Returns:
         Il piano. Una vista non valida o rifiutata è un esito, e rende il piano non pubblicabile.
 
     Raises:
-        DeployOptionError: ``adopt`` o ``force`` senza nomi.
+        DeployOptionError: ``adopt``, ``force`` o ``refresh`` senza nomi, prima di ogni richiesta.
         ConfigurationError: campo mancante o cartella del repository assente.
         UnknownViewError: un nome non ha un file, prima di ogni richiesta.
         AuthenticationError: sessione Google assente o rifiutata.
         BigQueryError: errore di BigQuery o della rete diverso dal rifiuto del SQL di una vista.
     """
-    if (adopt or force) and not names:
-        raise DeployOptionError("--adopt and --force need the names of the views to replace")
+    if (adopt or force or refresh) and not names:
+        raise DeployOptionError("--adopt, --force and --refresh need the names of the views")
     target = _views.target_of(resolved)
     wanted = _views.unique_names(names)
     paths = _views.view_paths(target)
@@ -530,6 +664,7 @@ def plan_views(
             frozenset(considered),
             adopt,
             force,
+            refresh,
         )
         views: list[ViewDeploy] = []
         for position, name in enumerate(_ordered(considered, dependencies.upstream), 1):
@@ -540,34 +675,39 @@ def plan_views(
                 files[name],
                 read(name) if name in standard else None,
                 frozenset(dependencies.upstream.get(name, set()) & planner.written),
+                planner.schemas.get(name, ()),
             )
             for name in (view.name for view in views if view.action in _WRITES)
         }
+        # Sostituire o aggiornare una vista può lasciare indietro le colonne di chi la legge.
+        touched = {view.name for view in views if view.action in {"replace", "refresh"}}
+        readers = {
+            name: _Reader(
+                objects[name].raw_name,
+                frozenset(dependencies.upstream[name] & touched),
+                # La vista è già stata letta per il piano: nessuna richiesta in più.
+                tuple(read(name).table.schema),
+                name in paths,
+            )
+            for name in sorted(standard - planner.written)
+            if dependencies.upstream.get(name, set()) & touched
+        }
     finally:
         client.close()
-    replaced = {view.name for view in views if view.action == "replace"}
-    downstream = sorted(
-        name
-        for name in standard - planner.written
-        if dependencies.upstream.get(name, set()) & replaced
-    )
     warnings = [
-        f"it is not known whether '{name}' depends on a view to be replaced: {reason}"
+        f"it is not known whether '{name}' depends on a view to be replaced or refreshed: {reason}"
         for name, reason in dependencies.unknown.items()
-        if replaced and name not in planner.written
+        if touched and name not in planner.written
     ]
     _log_views("views.planned", target.dataset, views, "action")
     return DeployPlan(
         target.project,
         target.dataset,
         tuple(views),
-        tuple(downstream),
+        tuple(readers),
         tuple(warnings),
         contents,
-        {
-            name: _Reader(objects[name].raw_name, frozenset(dependencies.upstream[name] & replaced))
-            for name in downstream
-        },
+        readers,
     )
 
 
@@ -590,15 +730,31 @@ def _create(client: Any, target: Target, file: ViewFile) -> None:
     client.create_table(table, exists_ok=False, retry=None, timeout=WRITE_TIMEOUT)
 
 
-def _update(client: Any, file: ViewFile, published: Published, *, only_marker: bool) -> None:
+def _refresh_text(file: ViewFile, published: Published) -> str:
+    """Il SQL da inviare perché BigQuery ricalcoli le colonne di una vista uguale al file.
+
+    BigQuery le ricalcola solo se il testo ricevuto è diverso, carattere per carattere, da quello
+    che ha. Il testo inviato resta uguale al file per il confronto delle viste, e quindi per il
+    contrassegno: è il SQL del file, oppure, se è già quello pubblicato, lo stesso con uno spazio
+    in coda. Due aggiornamenti di seguito alternano le due forme, e il testo non cresce.
+    """
+    current = str(published.table.view_query or "")
+    return f"{file.sql} " if current == file.sql else file.sql
+
+
+def _update(
+    client: Any, file: ViewFile, published: Published, *, only_marker: bool, sql: str | None = None
+) -> None:
     """Aggiorna sul posto la vista letta con il piano, inviando solo i campi che cambiano.
 
     La risorsa letta porta il suo ``etag``: se la vista è cambiata nel frattempo BigQuery rifiuta.
+    ``sql`` è il testo da inviare al posto di quello del file, a cui è uguale per il confronto
+    delle viste.
     """
     table = Table.from_api_repr(copy.deepcopy(published.table.to_api_repr()))
     fields = ["labels"]
     if not only_marker:
-        table.view_query = file.sql
+        table.view_query = file.sql if sql is None else sql
         table.description = file.description
         fields = ["view_query", "description", "labels"]
     table.labels = _marked(table.labels, file)
@@ -659,15 +815,21 @@ class _Publisher:
 
     def _publish(self, view: ViewDeploy) -> None:
         content = self.plan._contents[view.name]
-        if view.action in _CHANGES and content.after & self._changed():
-            checked = self._check_again(view, content)
-            if checked is None:
+        expected = content.schema
+        if view.action != "mark" and content.after & self._changed():
+            tried = self._try_again(view, content)
+            if tried is None:
                 return
-            view = checked
+            expected = tried.schema
+            if view.action != "refresh":
+                view = self._checked_again(view, content, tried)
         self.sending = view
         try:
             if content.published is None:
                 _create(self.client, self.target, content.file)
+            elif view.action == "refresh":
+                text = _refresh_text(content.file, content.published)
+                _update(self.client, content.file, content.published, only_marker=False, sql=text)
             else:
                 only_marker = view.action == "mark"
                 _update(self.client, content.file, content.published, only_marker=only_marker)
@@ -675,8 +837,33 @@ class _Publisher:
             self._failed(view, exc)
         else:
             self.results[view.name] = replace(view, outcome=_DONE[view.action])
-        self._log_write(view)
-        self.sending = None
+        try:
+            if self.results[view.name].outcome == "refreshed":
+                self._verify(view, expected)
+        finally:
+            self._log_write(view)
+            self.sending = None
+
+    def _verify(self, view: ViewDeploy, expected: Sequence[SchemaField]) -> None:
+        """Rilegge una volta le colonne di una vista appena aggiornata e dice se sono le attese.
+
+        L'esito è già registrato: la scrittura è riuscita, e un'interruzione qui non la rende
+        incerta. Se la lettura non riesce resta solo da ricontrollare.
+        """
+        done = replace(self.results[view.name], stale_schema=None)
+        self.results[view.name] = done
+        try:
+            reported = self._reread(view).table.schema
+        except DtmError:
+            reported = ()
+        if not reported or not expected:
+            done = replace(done, warnings=(*done.warnings, _NOT_CHECKED_AGAIN))
+        elif _views.column_changes(reported, expected) is None:
+            done = replace(done, stale_schema=False)
+        else:
+            warnings = (*done.warnings, _STILL_STALE)
+            done = replace(done, outcome="stale", stale_schema=True, warnings=warnings)
+        self.results[view.name] = done
 
     def _log_write(self, view: ViewDeploy) -> None:
         _log.info(
@@ -704,19 +891,28 @@ class _Publisher:
         È una lettura sola, e se non la trova non vuol dire che non arriverà: non si sa.
         """
         content = self.plan._contents[view.name]
-        table = None if content.published is None else content.published.table
-        raw_name = view.name if table is None else str(table.table_id)
-        objects = {view.name: _views.Object(raw_name, _views.VIEW)}
         try:
-            found = _views.read_published(self.client, self.target, view.name, objects)
+            found = self._reread(view)
         except (DtmError, KeyboardInterrupt):
             return "unknown"
         marker = _views.fingerprint(content.file.sql, content.file.description)
         written = found.marker == marker and _views.marker_state(found) == "managed"
+        if view.action == "refresh" and content.published is not None:
+            # Il contrassegno può essere quello di prima: la nuova versione ha il testo inviato.
+            text = _refresh_text(content.file, content.published)
+            written = written and str(found.table.view_query or "") == text
         return "published" if written else "unknown"
 
-    def _check_again(self, view: ViewDeploy, content: _Content) -> ViewDeploy | None:
-        """La vista provata contro quelle appena pubblicate; ``None`` se ci si ferma."""
+    def _reread(self, view: ViewDeploy) -> Published:
+        """La vista come è pubblicata adesso, con una lettura sola."""
+        content = self.plan._contents[view.name]
+        table = None if content.published is None else content.published.table
+        raw_name = view.name if table is None else str(table.table_id)
+        objects = {view.name: _views.Object(raw_name, _views.VIEW)}
+        return _views.read_published(self.client, self.target, view.name, objects)
+
+    def _try_again(self, view: ViewDeploy, content: _Content) -> DryRun | None:
+        """La prova a secco della vista contro quelle appena pubblicate; ``None`` se ci si ferma."""
         text = _views.definition_text(content.file)
         try:
             tried = _views.dry_run(self.client, self.target, view.name, text, definition=True)
@@ -729,30 +925,35 @@ class _Publisher:
         if tried.reason is not None:
             self._stop("invalid", replace(view, step="dry_run"), "invalid", tried.reason)
             return None
+        return tried
+
+    def _checked_again(self, view: ViewDeploy, content: _Content, tried: DryRun) -> ViewDeploy:
+        """La vista da creare o sostituire con ciò che dice la prova ripetuta."""
         return replace(
             view,
             reason=None,
-            columns=_column_changes(content.published, tried),
+            columns=_views.compared_columns(content.file.sql, content.published, tried)[0],
             estimated_bytes=tried.estimated_bytes,
             over_limit=tried.over_limit,
             warnings=tuple(text for text in view.warnings if text != _COLUMNS_LATER),
         )
 
     def check_downstream(self) -> None:
-        """Prova a secco le viste che dipendono da quelle sostituite, anche dopo uno stop.
+        """Prova a secco le viste che dipendono da quelle sostituite o aggiornate, anche dopo uno
+        stop, e ne confronta le colonne con quelle che BigQuery riporta.
 
         Un errore qui non è un errore della pubblicazione, che è già avvenuta.
         """
-        replaced = {name for name, view in self.results.items() if view.outcome == "replaced"}
-        names = [name for name, found in self.plan._readers.items() if found.uses & replaced]
+        done = {"replaced", "refreshed", "stale"}
+        touched = {name for name, view in self.results.items() if view.outcome in done}
+        names = [name for name, found in self.plan._readers.items() if found.uses & touched]
         cause = "interrupted"
         try:
             for position, name in enumerate(names, 1):
                 _progress.report("Checking dependent views", name, position, len(names))
                 text = _views.read_text(self.target, self.plan._readers[name].raw_name)
-                self.downstream[name] = as_check(
-                    name, _views.dry_run(self.client, self.target, name, text)
-                )
+                tried = _views.dry_run(self.client, self.target, name, text)
+                self.downstream[name] = self._downstream(name, tried)
         except AuthenticationError as exc:
             self.downstream_error, cause = "session", str(exc)
         except BigQueryError as exc:
@@ -761,9 +962,31 @@ class _Publisher:
             self.stopped = self.stopped or "interrupted"
         if left := [f"'{name}'" for name in names if name not in self.downstream]:
             self.warnings.append(
-                "these views, which depend on the replaced ones, were not checked: "
+                "these views, which depend on the replaced or refreshed ones, were not checked: "
                 f"{', '.join(left)} ({cause})"
             )
+
+    def _downstream(self, name: str, tried: DryRun) -> ViewCheck:
+        """L'esito di una vista a valle, con le colonne non aggiornate se ne ha.
+
+        Le colonne riportate sono quelle lette con il piano: scrivere una vista a monte non le
+        cambia. Una vista che questa esecuzione ha appena aggiornato prende ciò che ha già detto
+        la sua rilettura.
+        """
+        check = as_check(name, tried)
+        reader = self.plan._readers[name]
+        own = self.results.get(name)
+        if check.outcome != "valid":
+            return check
+        if own is not None and own.outcome in {"refreshed", "stale"}:
+            return replace(check, stale_schema=own.stale_schema)
+        if not reader.schema or not tried.schema:
+            return check
+        columns = _views.changed_columns(reader.schema, tried.schema)
+        if columns is None:
+            return replace(check, stale_schema=False)
+        warning = _views.columns_warning(name, columns, stale=True, has_file=reader.has_file)
+        return replace(check, columns=columns, stale_schema=True, warnings=(warning,))
 
     def report(self) -> DeployReport:
         return DeployReport(
@@ -792,8 +1015,10 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
     Scrive, nell'ordine del piano, il contenuto letto per farlo: i file non si rileggono. Una vista
     che dipende da una appena creata o sostituita si prova di nuovo a secco prima di pubblicarla.
     Ogni scrittura si invia una volta sola; al primo problema ci si ferma, senza tornare indietro.
+    Dopo la scrittura di una vista da aggiornare si rileggono una volta le colonne che BigQuery
+    riporta: se non sono quelle attese l'esito è ``stale``, senza errori e senza altre scritture.
     Alla fine, anche se ci si è fermati, si provano a secco le viste che dipendono da quelle
-    sostituite.
+    sostituite o aggiornate, e si dice quali hanno le colonne non aggiornate: nessuna si scrive.
 
     Args:
         resolved: il profilo risolto, lo stesso del piano.
@@ -826,7 +1051,14 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
     finally:
         client.close()
     report = publisher.report()
-    _log_views("views.deployed", target.dataset, report.views, "outcome", stopped=report.stopped)
+    _log_views(
+        "views.deployed",
+        target.dataset,
+        report.views,
+        "outcome",
+        downstream=report.downstream,
+        stopped=report.stopped,
+    )
     if report.stopped is not None:
         error = UncertainWriteError if report.stopped == "uncertain" else DeployStoppedError
         raise error(f"the deploy stopped: {_STOPPED[report.stopped]}", report)

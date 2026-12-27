@@ -15,7 +15,10 @@ Con ``dry_runs_only=True`` (spec 06) il client permette, oltre ai metadati, solo
 programmabili per testo con ``dry_runs``: una ``query`` vera è vietata come una scrittura.
 
 Con ``view_writes=True`` (spec 07) permette in più di creare e aggiornare le viste del dataset
-personalizzato, e nient'altro: ogni scrittura finisce in ``writes`` e cambia l'``etag``.
+personalizzato, e nient'altro: ogni scrittura finisce in ``writes`` e cambia l'``etag``. Come
+BigQuery, ricalcola le colonne di una vista solo quando il testo SQL ricevuto è diverso, carattere
+per carattere, da quello che ha (spec 13); ``keeps_columns`` nomina le viste che non le ricalcolano
+mai e ``read_errors_after`` l'errore di ``get_table`` da quando una vista è stata scritta.
 
 Con ``table_writes=True`` (spec 08) permette invece di creare tabelle del dataset personalizzato,
 di aggiornarne descrizione, etichette e partizione, e di lanciare job di copia verso una tabella che
@@ -389,6 +392,10 @@ class FakeBigQueryClient:
         self.write_errors: dict[str, tuple[BaseException, bool]] = {}
         # Nome della vista → esiti delle prove a secco da quando è stata scritta.
         self.dry_runs_after: dict[str, dict[str, FakeQuery]] = {}
+        # Viste le cui colonne non si ricalcolano nemmeno con un testo SQL diverso.
+        self.keeps_columns: set[str] = set()
+        # Nome della vista → eccezione di ``get_table`` da quando è stata scritta.
+        self.read_errors_after: dict[str, BaseException] = {}
         self._versions = 0
         self.dry_runs: dict[str, FakeQuery] = {}  # parte del testo SQL → esito
         self.query_result = FakeQuery()
@@ -545,29 +552,43 @@ class FakeBigQueryClient:
         if error is None and existing is not None and table.etag not in {None, existing.etag}:
             error, applied = api_exceptions.PreconditionFailed("Precondition check failed"), False
         if applied:
-            obj = existing or self.add(
-                CUSTOM_DATASET, name, FakeObject("TABLE") if self.table_writes else None
-            )
-            if "schema" in resource and method == "create_table":
-                obj.columns = list(resource["schema"].get("fields", []))
-            if "timePartitioning" in resource:
-                partitioning = resource["timePartitioning"]
-                obj.time_partitioning = partitioning and dict(partitioning)
-                default = self.partition_defaults.get(CUSTOM_DATASET)
-                if method == "create_table" and default and "expirationMs" not in partitioning:
-                    # Come BigQuery: la scadenza predefinita del dataset vale alla creazione.
-                    obj.time_partitioning["expirationMs"] = str(default)
-            if "view" in resource:
-                obj.view_query = resource["view"]["query"]
-                obj.columns = self._programmed(obj.view_query or "").columns
-            if "description" in resource:
-                obj.description = resource["description"]
-            obj.labels = {**obj.labels, **(resource.get("labels") or {})}
-            self._touch(obj)
-            self.dry_runs |= self.dry_runs_after.get(name, {})
+            self._apply(method, name, existing, resource)
         if error is not None:
             raise error
         return table
+
+    def _apply(
+        self, method: str, name: str, existing: FakeObject | None, resource: dict[str, Any]
+    ) -> None:
+        """Esegue una scrittura ammessa sull'oggetto, che crea se manca."""
+        obj = existing or self.add(
+            CUSTOM_DATASET, name, FakeObject("TABLE") if self.table_writes else None
+        )
+        if "schema" in resource and method == "create_table":
+            obj.columns = list(resource["schema"].get("fields", []))
+        if "timePartitioning" in resource:
+            partitioning = resource["timePartitioning"]
+            obj.time_partitioning = partitioning and dict(partitioning)
+            default = self.partition_defaults.get(CUSTOM_DATASET)
+            if method == "create_table" and default and "expirationMs" not in partitioning:
+                # Come BigQuery: la scadenza predefinita del dataset vale alla creazione.
+                obj.time_partitioning["expirationMs"] = str(default)
+        if "view" in resource:
+            text = resource["view"]["query"]
+            # Lo stesso identico testo non fa ricalcolare le colonne.
+            computed = existing is None or (
+                text != obj.view_query and name not in self.keeps_columns
+            )
+            obj.view_query = text
+            if computed:
+                obj.columns = self._programmed(text or "").columns
+        if "description" in resource:
+            obj.description = resource["description"]
+        obj.labels = {**obj.labels, **(resource.get("labels") or {})}
+        self._touch(obj)
+        self.dry_runs |= self.dry_runs_after.get(name, {})
+        if name in self.read_errors_after:
+            self.errors[f"{CUSTOM_DATASET}.{name}"] = self.read_errors_after[name]
 
     def _table_job(  # noqa: PLR0913
         self,

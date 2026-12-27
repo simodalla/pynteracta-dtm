@@ -146,6 +146,87 @@ def test_fake_dry_runs_can_change_after_a_write(deploy_bigquery):
     assert [field.name for field in job.schema] == ["example_n"]
 
 
+@pytest.mark.criterio("13-C06")
+def test_fake_computes_the_columns_again_when_the_sql_text_changes(deploy_bigquery):
+    deploy_bigquery.add(
+        CUSTOM_DATASET, "example_a", FakeObject(view_query=SQL, columns=[column("example_old")])
+    )
+    deploy_bigquery.query_result = FakeQuery(columns=[column("example_new")])
+    found = read(deploy_bigquery, "example_a")
+    found.view_query = f"{SQL} "
+
+    deploy_bigquery.update_table(found, ["view_query"], retry=None, timeout=1)
+
+    changed = read(deploy_bigquery, "example_a")
+    assert changed.view_query == f"{SQL} "
+    assert [item.name for item in changed.schema] == ["example_new"]
+
+
+def stale(client, name="example_a"):
+    """Una vista con le colonne vecchie, mentre la prova a secco dà quelle nuove."""
+    client.add(CUSTOM_DATASET, name, FakeObject(view_query=SQL, columns=[column("example_old")]))
+    client.query_result = FakeQuery(columns=[column("example_new")])
+    return read(client, name)
+
+
+def columns(client, name="example_a"):
+    return [item.name for item in read(client, name).schema]
+
+
+@pytest.mark.criterio("13-C06")
+def test_fake_keeps_the_columns_when_the_sql_text_is_the_same(deploy_bigquery):
+    found = stale(deploy_bigquery)
+    found.view_query, found.description = SQL, "Example"
+
+    deploy_bigquery.update_table(found, ["view_query", "description", "labels"], retry=None)
+
+    assert columns(deploy_bigquery) == ["example_old"]
+    assert read(deploy_bigquery, "example_a").description == "Example"
+
+
+@pytest.mark.criterio("13-C11")
+def test_fake_can_keep_the_columns_of_a_view(deploy_bigquery):
+    deploy_bigquery.keeps_columns.add("example_a")
+    found = stale(deploy_bigquery)
+    other = stale(deploy_bigquery, "example_b")
+    found.view_query = other.view_query = f"{SQL} "
+
+    deploy_bigquery.update_table(found, ["view_query"], retry=None)
+    deploy_bigquery.update_table(other, ["view_query"], retry=None)
+
+    assert read(deploy_bigquery, "example_a").view_query == f"{SQL} "
+    assert columns(deploy_bigquery) == ["example_old"]
+    assert columns(deploy_bigquery, "example_b") == ["example_new"]
+
+
+@pytest.mark.criterio("13-C20")
+def test_fake_read_errors_start_after_the_write_of_the_view(deploy_bigquery):
+    deploy_bigquery.read_errors_after["example_a"] = api_exceptions.ServiceUnavailable("down")
+    found = stale(deploy_bigquery)
+    other = stale(deploy_bigquery, "example_b")
+    other.view_query = found.view_query = f"{SQL} "
+
+    deploy_bigquery.update_table(other, ["view_query"], retry=None)
+    assert columns(deploy_bigquery) == ["example_old"]
+    deploy_bigquery.update_table(found, ["view_query"], retry=None)
+
+    with pytest.raises(api_exceptions.ServiceUnavailable):
+        read(deploy_bigquery, "example_a")
+    assert columns(deploy_bigquery, "example_b") == ["example_new"]
+
+
+@pytest.mark.criterio("13-C21")
+@pytest.mark.parametrize("field", ["schema", "expires", "friendly_name", "view_use_legacy_sql"])
+def test_fake_still_refuses_every_other_field(deploy_bigquery, field):
+    found = stale(deploy_bigquery)
+
+    with pytest.raises(Forbidden):
+        deploy_bigquery.update_table(found, ["view_query", field], retry=None)
+
+    assert deploy_bigquery.writes == []
+    assert columns(deploy_bigquery) == ["example_old"]
+
+
 # --- Scritture ammesse -----------------------------------------------------------------------
 
 
@@ -182,6 +263,33 @@ ERRORS = {
 }
 
 
+def assert_only_allowed_writes(client, repo, never):
+    """Solo creazioni e aggiornamenti di viste con un file, una volta l'una; prove con il tetto."""
+    assert client.forbidden == []
+    files = {name.removesuffix(".sql") for name in repo.files()}
+    written = [write.name for write in client.writes]
+    assert len(written) == len(set(written))
+    assert set(written) <= files - never
+    assert {w.method for w in client.writes} <= {"create_table", "update_table"}
+    for write in client.writes:
+        assert write.retry is None
+        assert set(write.resource) <= {"tableReference", "view", "description", "labels"}
+    assert set(client.methods()) <= {
+        "list_tables",
+        "get_table",
+        "dry_run",
+        "create_table",
+        "update_table",
+        "close",
+    }
+    tried = [call for call in client.calls if call.method == "dry_run"]
+    assert tried
+    for call in tried:
+        assert call.config.dry_run is True
+        assert call.config.maximum_bytes_billed == DEFAULT_MAX_BYTES_BILLED
+        assert call.config.destination is None
+
+
 @pytest.mark.criterio("07-C18")
 @pytest.mark.parametrize("error", ERRORS.values(), ids=ERRORS)
 def test_only_views_with_a_file_are_written(deploy_bigquery, repo, error):
@@ -191,30 +299,69 @@ def test_only_views_with_a_file_are_written(deploy_bigquery, repo, error):
 
     repo.run("views", "deploy", "--yes")
 
-    assert deploy_bigquery.forbidden == []
-    files = {name.removesuffix(".sql") for name in repo.files()}
-    written = [write.name for write in deploy_bigquery.writes]
-    assert len(written) == len(set(written))
-    assert set(written) <= files - {"example_unchanged"}
-    assert {w.method for w in deploy_bigquery.writes} <= {"create_table", "update_table"}
-    for write in deploy_bigquery.writes:
-        assert write.retry is None
-        assert set(write.resource) <= {"tableReference", "view", "description", "labels"}
+    assert_only_allowed_writes(deploy_bigquery, repo, never={"example_unchanged"})
     assert deploy_bigquery.datasets[READ_DATASET] == before
-    assert set(deploy_bigquery.methods()) <= {
-        "list_tables",
-        "get_table",
-        "dry_run",
-        "create_table",
-        "update_table",
-        "close",
-    }
+
+
+@pytest.fixture
+def stale_repo(deploy_bigquery, repo):
+    """Il repository di prima, in cui ogni vista pubblicata ha le colonne non aggiornate."""
+    for view in deploy_bigquery.datasets[CUSTOM_DATASET].values():
+        view.columns = [column("example_old")]
+    deploy_bigquery.query_result = FakeQuery(columns=[column("example_new")])
+    return repo
+
+
+REFRESH = ["example_unchanged", "example_equal", "--refresh"]
+
+
+@pytest.mark.criterio("13-C21")
+@pytest.mark.parametrize("error", ERRORS.values(), ids=ERRORS)
+@pytest.mark.parametrize("options", [[], ["--adopt"]], ids=["refresh", "adopt"])
+def test_refresh_writes_only_the_named_views_with_a_file(
+    deploy_bigquery, stale_repo, error, options
+):
+    if error is not None:
+        deploy_bigquery.write_errors["example_unchanged"] = (error, False)
+    before = dict(deploy_bigquery.datasets[READ_DATASET])
+
+    stale_repo.run("views", "deploy", "--yes", *REFRESH, *options)
+
+    named = {"example_unchanged", "example_equal"}
+    never = {name.removesuffix(".sql") for name in stale_repo.files()} - named
+    assert_only_allowed_writes(deploy_bigquery, stale_repo, never)
+    assert deploy_bigquery.datasets[READ_DATASET] == before
+    # Il SQL si riscrive solo per aggiornare le colonne di una vista nominata.
+    again = {write.name for write in deploy_bigquery.writes if "view" in write.resource}
+    assert again <= (named if options else {"example_unchanged"})
+    if error is None:
+        assert again
+        assert columns(deploy_bigquery, "example_unchanged") == ["example_new"]
+    for name in ("example_managed", "example_unmanaged", "example_legacy"):
+        assert columns(deploy_bigquery, name) == ["example_old"]
+
+
+@pytest.mark.criterio("13-C21")
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["check"],
+        ["check", "--published"],
+        ["deploy", "--dry-run"],
+        ["deploy", "--dry-run", *REFRESH],
+        ["deploy", "--dry-run", *REFRESH, "--adopt"],
+        ["deploy", "--yes", "example_unchanged"],
+    ],
+    ids=" ".join,
+)
+def test_commands_that_do_not_refresh_write_nothing(deploy_bigquery, stale_repo, command):
+    result = stale_repo.run("views", *command)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert (deploy_bigquery.writes, deploy_bigquery.forbidden) == ([], [])
     tried = [call for call in deploy_bigquery.calls if call.method == "dry_run"]
     assert tried
-    for call in tried:
-        assert call.config.dry_run is True
-        assert call.config.maximum_bytes_billed == DEFAULT_MAX_BYTES_BILLED
-        assert call.config.destination is None
+    assert all(c.config.maximum_bytes_billed == DEFAULT_MAX_BYTES_BILLED for c in tried)
 
 
 @pytest.mark.criterio("07-C18")
@@ -282,6 +429,7 @@ def test_the_command_without_the_fake_is_stopped_by_the_network_guard(content_re
 QUOTED_PROJECT = re.compile(r"`([a-z][a-z0-9-]{4,28}[a-z0-9])`?\.`?\w")
 DOMAIN = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 PLACE = re.compile(r"\b(?:FROM|JOIN)\s+`?(?:[\w-]+\.)?(\w+)\.\w+")
+SPEC_13 = ROOT / "specs" / "13-schema-viste-invariate"
 SPEC_FILES = [
     *sorted((ROOT / "tests" / "unit").glob("test_deploy_*.py")),
     ROOT / "tests" / "integration" / "test_deploy_live.py",
@@ -290,10 +438,19 @@ SPEC_FILES = [
     # le traduzioni italiane delle pagine (spec 11)
     *sorted((ROOT / "docs").rglob("views.it.md")),
     ROOT / "src" / "pynteracta_dtm" / "resources" / "guide.md",
+    # colonne non aggiornate (spec 13): anche i documenti del metodo
+    *(SPEC_13 / name for name in ("spec.md", "plan.md", "tasks.md")),
 ]
+# I documenti del metodo nominano file e moduli del repository, tra apici inversi come i progetti.
+OWN_NAMES = (
+    {path.stem for path in (ROOT / "src" / "pynteracta_dtm").glob("*.py")}
+    | {path.stem for path in (ROOT / "docs" / "usage").glob("*.md")}
+    | {"pyproject", "mkdocs"}
+)
 
 
 @pytest.mark.criterio("07-C24")
+@pytest.mark.criterio("13-C22")
 @pytest.mark.parametrize("path", SPEC_FILES, ids=lambda p: str(p.relative_to(ROOT)))
 def test_spec_files_use_only_fake_values(path):
     text = path.read_text(encoding="utf-8")
@@ -301,6 +458,8 @@ def test_spec_files_use_only_fake_values(path):
     # `dataset.object` e `project.dataset.object` sono i segnaposto con cui la guida spiega i nomi.
     placeholders = {"dataset", "project"}
     quoted = set(QUOTED_PROJECT.findall(text)) - placeholders
+    if path.parent == SPEC_13:
+        quoted -= OWN_NAMES
     assert quoted <= {"example-project", "other-project"}
     assert set(DOMAIN.findall(text)) <= {"example.com"}
     assert set(PLACE.findall(text)) <= {"example_read", "example_custom"}
@@ -334,6 +493,7 @@ def run_live(marker, **values):
 
 
 @pytest.mark.criterio("07-C24")
+@pytest.mark.criterio("13-C22")
 @pytest.mark.parametrize("values", [{}, {"DTM_IT_ALLOW_WRITES": "0"}], ids=["missing", "not-1"])
 def test_live_test_is_skipped_without_its_variable(values):
     result = run_live("integration", **values)
@@ -345,6 +505,7 @@ def test_live_test_is_skipped_without_its_variable(values):
 
 
 @pytest.mark.criterio("07-C24")
+@pytest.mark.criterio("13-C22")
 def test_live_test_is_not_in_the_normal_run():
     result = run_live("not integration", DTM_IT_ALLOW_WRITES="1")
 

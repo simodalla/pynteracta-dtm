@@ -1,16 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
-"""La pubblicazione da Python e il suo JSON (spec 07)."""
+"""La pubblicazione da Python e il suo JSON (spec 07).
+
+In fondo, l'aggiornamento delle colonne chiesto da Python (spec 13).
+"""
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 import json
 import sys
+import typing
 
 import pytest
 from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, column
 from google.api_core import exceptions as api_exceptions
 
-from pynteracta_dtm import _views, deploy
+from pynteracta_dtm import _views, deploy, views
 from pynteracta_dtm.exceptions import (
     DeployOptionError,
     DeployPlanError,
@@ -33,11 +39,16 @@ VIEW_KEYS = [
     "changed",
     "diff",
     "columns",
+    "stale_schema",
     "estimated_bytes",
     "over_limit",
     "depends_on",
     "warnings",
 ]
+
+
+# Una vista a valle di cui BigQuery non riporta colonne: non c'è nulla da confrontare.
+NOT_COMPARED = {"reason": None, "columns": None, "stale_schema": None, "warnings": []}
 
 
 @pytest.fixture
@@ -72,7 +83,7 @@ def test_json_of_a_plan(repo):
         "retyped": [{"name": "example_n", "published": "INTEGER", "file": "STRING"}],
     }
     assert data["views"][0]["changed"] == ["sql"]
-    assert data["downstream"] == [{"name": "example_user", "outcome": None, "reason": None}]
+    assert data["downstream"] == [{"name": "example_user", "outcome": None, **NOT_COMPARED}]
     assert data["warnings"] == []
 
 
@@ -88,7 +99,7 @@ def test_json_of_a_report(repo):
         ("example_c", "created"),
     ]
     assert all(list(view) == VIEW_KEYS for view in data["views"])
-    assert data["downstream"] == [{"name": "example_user", "outcome": "valid", "reason": None}]
+    assert data["downstream"] == [{"name": "example_user", "outcome": "valid", **NOT_COMPARED}]
     assert (data["stopped"], data["downstream_error"]) == (None, None)
 
 
@@ -171,3 +182,130 @@ def test_json_is_one_object_after_an_interruption(deploy_bigquery, repo):
     assert data["stopped"] == "uncertain"
     assert data["views"][1]["found"] == "published"
     assert data["downstream"][0]["outcome"] == "valid"
+
+
+# --- Colonne non aggiornate ------------------------------------------------------------------
+
+SQL = "SELECT example_id FROM example_read.EXAMPLE_TABLE"
+USER = f"SELECT * FROM {CUSTOM_DATASET}.example_a"
+BEFORE = [column("example_old")]
+AFTER = [column("example_new")]
+CHANGED = {"removed": ["example_old"], "added": ["example_new"], "retyped": []}
+
+
+@pytest.fixture
+def stale(deploy_bigquery, content_repo):
+    """``example_a`` gestita, uguale al file e con le colonne non aggiornate; una vista la legge."""
+    marker = {_views.MARKER_LABEL: _views.fingerprint(SQL, None)}
+    view = FakeObject(view_query=SQL, labels=marker, columns=BEFORE)
+    deploy_bigquery.add(CUSTOM_DATASET, "example_a", view)
+    deploy_bigquery.add(CUSTOM_DATASET, "example_user", FakeObject(view_query=USER, columns=BEFORE))
+    deploy_bigquery.query_result = FakeQuery(columns=AFTER)
+    content_repo.write("example_a", SQL)
+    return content_repo
+
+
+@pytest.mark.criterio("13-C15")
+def test_refresh_from_python_gives_the_actions_of_the_cli(deploy_bigquery, stale):
+    profile = stale.profile()
+
+    plain = deploy.to_json(deploy.plan_views(profile, ["example_a"]))
+    plan = deploy.to_json(deploy.plan_views(profile, ["example_a"], refresh=True))
+    shown = stale.run("views", "deploy", "example_a", "--refresh", "--dry-run", output="json")
+
+    assert [view["action"] for view in plain["views"]] == ["unchanged"]
+    assert [view["action"] for view in plan["views"]] == ["refresh"]
+    assert json.loads(shown.stdout) == plan
+    assert deploy_bigquery.writes == []
+
+
+@pytest.mark.criterio("13-C15")
+def test_refresh_without_names_is_an_error_of_the_package(deploy_bigquery, stale):
+    with pytest.raises(DtmError) as raised:
+        deploy.plan_views(stale.profile(), refresh=True)
+
+    assert type(raised.value) is DeployOptionError
+    assert "--refresh" in str(raised.value)
+    assert deploy_bigquery.built == 0
+
+
+@pytest.mark.criterio("13-C15")
+def test_json_of_a_plan_and_a_report_with_a_refresh(deploy_bigquery, stale):
+    profile = stale.profile()
+    plan = deploy.plan_views(profile, ["example_a"], refresh=True)
+
+    planned = deploy.to_json(plan)
+    done = deploy.to_json(deploy.deploy_views(profile, plan))
+
+    for data in (planned, done):
+        assert json.loads(json.dumps(data)) == data
+        assert all(list(view) == VIEW_KEYS for view in data["views"])
+    (before,), (after,) = planned["views"], done["views"]
+    assert (before["action"], before["outcome"]) == ("refresh", None)
+    assert (before["columns"], before["stale_schema"]) == (CHANGED, True)
+    assert (after["action"], after["outcome"]) == ("refresh", "refreshed")
+    assert (after["columns"], after["stale_schema"]) == (CHANGED, False)
+    (user,) = done["downstream"]
+    assert (user["name"], user["columns"], user["stale_schema"]) == ("example_user", CHANGED, True)
+    assert len(user["warnings"]) == 1
+
+
+@pytest.mark.criterio("13-C15")
+def test_json_of_a_refresh_that_stays_stale(deploy_bigquery, stale):
+    deploy_bigquery.keeps_columns.add("example_a")
+    profile = stale.profile()
+
+    data = deploy.to_json(
+        deploy.deploy_views(profile, deploy.plan_views(profile, ["example_a"], refresh=True))
+    )
+
+    assert json.loads(json.dumps(data)) == data
+    (view,) = data["views"]
+    assert (view["outcome"], view["stale_schema"]) == ("stale", True)
+    assert data["stopped"] is None
+
+
+@pytest.mark.criterio("13-C15")
+def test_check_and_plan_have_the_new_fields(stale):
+    profile = stale.profile()
+
+    (checked,) = views.check_views(profile, ["example_a"])
+    (planned,) = deploy.plan_views(profile, ["example_a"]).views
+
+    changes = deploy.ColumnChanges(removed=("example_old",), added=("example_new",))
+    assert (checked.columns, checked.stale_schema) == (changes, True)
+    assert (planned.columns, planned.stale_schema) == (changes, True)
+    assert views.ColumnChanges is deploy.ColumnChanges
+    for kind in (views.ViewCheck, deploy.ViewDeploy):
+        names = [found.name for found in dataclasses.fields(kind)]
+        assert names.index("columns") + 1 == names.index("stale_schema")
+        assert "stale_schema" in inspect.getdoc(kind)
+
+
+@pytest.mark.criterio("13-C15")
+def test_new_actions_and_outcomes_are_public():
+    actions = typing.get_args(deploy.DeployAction.__value__)
+    outcomes = typing.get_args(deploy.DeployOutcome.__value__)
+
+    assert "refresh" in actions
+    assert {"refreshed", "stale"} <= set(outcomes)
+    assert "refresh" in inspect.signature(deploy.plan_views).parameters
+    for text in ("refresh", "refreshed", "stale"):
+        assert f"``{text}``" in inspect.getdoc(deploy.ViewDeploy)
+    assert "refresh" in inspect.getdoc(deploy.plan_views)
+    assert "refresh" in inspect.getdoc(deploy)
+
+
+@pytest.mark.criterio("13-C15")
+def test_library_never_prints_nor_reads_with_a_refresh(deploy_bigquery, stale, capsys, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", None)
+    configure_logging("debug")
+    profile = stale.profile()
+
+    views.to_json(views.check_views(profile)[0])
+    plan = deploy.plan_views(profile, ["example_a"], refresh=True)
+    assert deploy_bigquery.writes == []
+    deploy.to_json(deploy.deploy_views(profile, plan))
+
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a"]
+    assert capsys.readouterr().out == ""

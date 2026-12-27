@@ -6,6 +6,10 @@ Le viste del dataset personalizzato si tengono come file nel repository dei cont
 Nessuna funzione scrive su BigQuery: si leggono metadati e si lanciano prove a secco, che non
 hanno costi; le uniche scritture sono i file del repository.
 
+Il controllo dice anche se BigQuery riporta, per una vista uguale al suo file, colonne che non
+sono più quelle che la vista restituisce (``stale_schema``): succede quando cambia ciò che la
+vista legge, perché BigQuery registra le colonne solo al salvataggio.
+
 Viste non valide e differenze sono esiti, non errori. Gli errori arrivano come eccezioni di
 :mod:`pynteracta_dtm.exceptions`:
 
@@ -29,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pynteracta_dtm import _progress, _sql, _views, auth
 from pynteracta_dtm._files import atomic
-from pynteracta_dtm._views import Published, Target
+from pynteracta_dtm._views import ColumnChanges, Published, Target
 from pynteracta_dtm._views import view_paths as _paths
 from pynteracta_dtm.content import (
     VIEW_SUFFIX,
@@ -52,6 +56,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CheckOutcome",
     "CheckStep",
+    "ColumnChanges",
     "DiffOutcome",
     "DiffPart",
     "Edited",
@@ -117,8 +122,14 @@ class ViewCheck:
             valida.
         depends_on: le altre viste del dataset personalizzato che il suo SQL cita.
         affected_by: le viste non valide da cui dipende, direttamente o tramite altre.
-        warnings: quali colonne cambiano rispetto alla vista pubblicata, perché l'esito potrebbe
-            cambiare dopo la pubblicazione, o cosa non si è potuto controllare.
+        columns: le colonne del file diverse da quelle che BigQuery riporta per la vista
+            pubblicata; ``None`` se sono uguali o se non si confrontano.
+        stale_schema: se le colonne sono non aggiornate: il SQL del file è uguale a quello
+            pubblicato, la vista restituisce già le colonne nuove e BigQuery riporta ancora le
+            vecchie. ``None`` nel controllo delle viste pubblicate, che non confronta le colonne.
+        warnings: quali colonne cambiano rispetto alla vista pubblicata o non sono aggiornate,
+            perché l'esito potrebbe cambiare dopo la pubblicazione, o cosa non si è potuto
+            controllare.
     """
 
     name: str
@@ -129,6 +140,8 @@ class ViewCheck:
     over_limit: bool = False
     depends_on: tuple[str, ...] = ()
     affected_by: tuple[str, ...] = ()
+    columns: ColumnChanges | None = None
+    stale_schema: bool | None = None
     warnings: tuple[str, ...] = ()
 
 
@@ -161,6 +174,8 @@ class ViewDiff:
 def to_json(result: PullResult | ViewCheck | ViewDiff) -> dict[str, Any]:
     """Un esito come dizionario adatto a ``json.dumps``."""
     values = dataclasses.asdict(result)
+    if isinstance(result, ViewCheck):
+        values["columns"] = _views.columns_json(result.columns)
     return {key: list(v) if isinstance(v, tuple) else v for key, v in values.items()}
 
 
@@ -289,20 +304,25 @@ def as_check(name: str, tried: _views.DryRun) -> ViewCheck:
     )
 
 
-def _column_warnings(
-    read: Callable[[str], Published], standard: set[str], tried: dict[str, _views.DryRun]
-) -> dict[str, str]:
-    """L'avviso per ogni file valido le cui colonne non sono quelle della vista pubblicata."""
-    notes: dict[str, str] = {}
+type _Compared = dict[str, tuple[ColumnChanges, bool]]
+"""Per ogni vista con colonne diverse da quelle riportate: le colonne, e se sono non aggiornate."""
+
+
+def _compared_columns(
+    read: Callable[[str], Published],
+    standard: set[str],
+    files: dict[str, ViewFile],
+    tried: dict[str, _views.DryRun],
+) -> _Compared:
+    """Le colonne di ogni file valido che non sono quelle riportate per la vista pubblicata."""
+    found: _Compared = {}
     for name in sorted(standard & set(tried)):
         if not tried[name].schema:
             continue
-        view = read(name)
-        changes = _views.column_changes(view.table.schema, tried[name].schema)
-        if changes is not None and not view.legacy:
-            text = _views.column_text(changes)
-            notes[name] = f"its columns differ from those of the published view: {text}"
-    return notes
+        columns, stale = _views.compared_columns(files[name].sql, read(name), tried[name])
+        if columns is not None:
+            found[name] = (columns, stale)
+    return found
 
 
 def _finish(
@@ -310,18 +330,26 @@ def _finish(
     graph: _views.Graph,
     warnings: dict[str, list[str]],
     names: list[str],
+    compared: _Compared | None = None,
 ) -> list[ViewCheck]:
-    """Gli esiti delle viste ``names`` con dipendenze, viste non valide a monte e avvisi."""
+    """Gli esiti delle viste ``names`` con dipendenze, viste non valide a monte e avvisi.
+
+    Con ``compared`` anche le colonne diverse da quelle riportate: chi non c'è non ne ha.
+    """
     invalid = {name for name, result in results.items() if result.outcome == "invalid"}
-    return [
-        dataclasses.replace(
+    finished = []
+    for name in sorted(names):
+        result = dataclasses.replace(
             results[name],
             depends_on=tuple(sorted(graph.get(name, ()))),
             affected_by=tuple(sorted((_views.reachable(graph, name) & invalid) - {name})),
             warnings=tuple(warnings.get(name, ())),
         )
-        for name in sorted(names)
-    ]
+        if compared is not None:
+            columns, stale = compared.get(name, (None, False))
+            result = dataclasses.replace(result, columns=columns, stale_schema=stale)
+        finished.append(result)
+    return finished
 
 
 def _unpublished(
@@ -399,19 +427,24 @@ def _check_files(resolved: ResolvedProfile, target: Target, wanted: list[str]) -
         cited = set().union(*upstream.values())
         notes = _unpublished(read, standard, {n: file for n, file in files.items() if n in cited})
         notes |= unread
-        columns = _column_warnings(
+        compared = _compared_columns(
             read,
             standard,
+            files,
             {n: t for n, t in tried.items() if n in shown and t.reason is None},
         )
     finally:
         client.close()
+    columns = {
+        name: _views.columns_warning(name, found, stale=stale)
+        for name, (found, stale) in compared.items()
+    }
     warnings = {
         name: [columns[n] for n in (name,) if n in columns]
         + [notes[other] for other in sorted(names - {name}) if other in notes]
         for name, names in upstream.items()
     }
-    return _finish(checked, graph, warnings, shown)
+    return _finish(checked, graph, warnings, shown, compared)
 
 
 def _check_published(
@@ -467,7 +500,9 @@ def check_views(
     intestazione, una sola lettura, nessun ciclo di dipendenze) e poi dalla prova a secco di
     BigQuery, che vede le altre viste come sono pubblicate. Anche le viste da cui quelle nominate
     dipendono passano dalla prova, ma tra gli esiti non ci sono. Se le colonne di un file non sono
-    quelle della vista pubblicata, un avviso dice quali cambiano.
+    quelle che BigQuery riporta per la vista pubblicata, l'esito dice quali, e un avviso distingue
+    due casi: il file le cambierebbe, oppure il SQL è uguale e sono le colonne riportate a non
+    essere aggiornate.
 
     Con ``published`` controlla invece le viste standard pubblicate, con la prova a secco di una
     lettura di ciascuna, e non legge i file: serve dopo la ricostruzione del datamart.

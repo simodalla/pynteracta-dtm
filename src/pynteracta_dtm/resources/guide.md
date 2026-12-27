@@ -186,8 +186,16 @@ The `views` commands accept view names; without names they work on all the views
   that uses another view whose file changed is checked against the published one, and a view that
   uses one not published yet is refused until that one is published. `views deploy` publishes them in
   the right order and checks them again.
-- A warning also lists the columns that a published view would lose, gain or change type. Who uses
-  that view may depend on them: tell the person.
+- `columns` lists the columns that differ from those that BigQuery lists for the published view
+  (`removed`, `added`, `retyped`); a warning says the same in words. `stale_schema` tells two cases
+  apart:
+    - `false`: the SQL of the file changed, and once it is published the view would lose, gain or
+      change type of those columns. Who uses that view may depend on them: tell the person.
+    - `true`: the SQL is equal to the published one, but something that the view reads changed,
+      typically behind a `SELECT *`. The view already returns the new columns, while BigQuery still
+      lists the old columns: `catalog schema`, `preview --fields` and other tools show the old ones,
+      and a query on a removed column fails. Tell the person which columns changed and that
+      `views deploy --refresh` with the name of the view updates them; do not run it on your own.
 - Every column needs a name: write `COUNT(*) AS n`, not `COUNT(*)`.
 
 ### Reading the result of `views diff`
@@ -215,20 +223,35 @@ use one of these options:
 
 - `--dry-run` shows the plan and writes nothing. You can always use it. Show the person the whole
   plan: what happens to each view, the differences, the columns that change, the published views
-  that depend on the replaced ones (`downstream`) and the warnings.
+  that depend on the replaced or refreshed ones (`downstream`) and the warnings.
 - `--yes` publishes without asking. Use it only after the person has seen the plan and said yes, and
   for the same views. If the files change after that, show a new plan.
 - `--adopt` replaces a published view that was not published by this tool. `--force` replaces one that
   was edited by hand after the last deploy. Both need the names of the views, and both overwrite the
   work of somebody else: use them only if the person asks for it after seeing the plan.
+- `--refresh` writes again a view whose SQL is equal to the file, so that BigQuery updates the
+  columns it lists for it. It needs the names of the views; a view that was not published by this
+  tool, or was edited by hand, also needs `--adopt` or `--force`, and without them only its mark is
+  written. Use it only if the person asks for it after seeing the plan.
 
-In the plan, `action` is `create`, `replace`, `mark` (the view is equal to the file, only the mark of
-this tool is written), `unchanged`, `invalid` or `refused`. If one view is `invalid` or `refused`
-nothing is published: fix it, or name the other views. `recheck` means that the view uses another one
-of the same plan and is checked again before it is published.
+In the plan, `action` is `create`, `replace`, `refresh` (the view is written again, equal to the
+file, to update its columns), `mark` (the view is equal to the file, only the mark of this tool is
+written), `unchanged`, `invalid` or `refused`. If one view is `invalid` or `refused` nothing is
+published: fix it, or name the other views. `recheck` means that the view uses another one of the
+same plan and is checked again before it is published. `columns` and `stale_schema` mean what they
+mean in `views check`: an `unchanged` view with `stale_schema: true` is not written, and its warning
+gives the command to show to the person.
 
 After a deploy, `outcome` says what happened to each view. A deploy stops at the first problem and
 does not go back: the views already published stay, the others are `not_attempted`.
+
+- For a view to refresh, `outcome` is `refreshed`, or `stale` if BigQuery still lists the old
+  columns after the write: it is not an error and the command exits with 0. Do not run it again:
+  report the warning. `stale_schema: null` means that the columns could not be read again after the
+  write: check them with `views check`.
+- The views in `downstream` are never written. One with `stale_schema: true` still works, but
+  BigQuery lists its old columns: report its warning, which gives the command if the view has a
+  file.
 
 - If it exits with 9, something in the custom dataset is protected, or changed after the plan. Read
   `reason` and ask; do not add an option on your own.

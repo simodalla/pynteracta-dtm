@@ -126,6 +126,8 @@ Ogni vista viene riportata, anche quando alcune non sono valide; in quel caso il
     "over_limit": false,
     "depends_on": [],
     "affected_by": [],
+    "columns": null,
+    "stale_schema": false,
     "warnings": []
   }
 ]
@@ -141,11 +143,47 @@ BigQuery ammette che una query restituisca due colonne con lo stesso nome, per e
 Si usa un alias, o `* EXCEPT (title)`. Non è valida nemmeno una colonna senza nome, come in
 `SELECT COUNT(*)`: si scrive `SELECT COUNT(*) AS n`.
 
-Quando la vista è già pubblicata, un avviso elenca le colonne che il file toglierebbe, aggiungerebbe
-o di cui cambierebbe il tipo. Una colonna rinominata compare come una tolta e una aggiunta. L'avviso
-può comparire anche quando il file è uguale alla vista pubblicata: in quel caso è cambiato ciò che
-la vista legge, per esempio dopo una ridenominazione nel datamart. Non cambia l'esito né il codice
-di uscita.
+Quando la vista è già pubblicata, `views check` confronta le colonne che il file restituisce con
+quelle che BigQuery riporta per la vista pubblicata. Una colonna rinominata compare come una tolta e
+una aggiunta. Le differenze stanno in `columns` (`removed`, `added` e `retyped`; `null` quando non
+ce ne sono) e in un avviso; non cambiano l'esito né il codice di uscita. `stale_schema` distingue
+due casi:
+
+- `false`: il SQL del file è diverso da quello pubblicato, e l'avviso elenca le colonne che il file
+  toglierebbe, aggiungerebbe o di cui cambierebbe il tipo;
+- `true`: il SQL è lo stesso, ed è BigQuery a riportare colonne che la vista non restituisce più. Si
+  veda [Colonne che BigQuery non ha aggiornato](#columns-that-bigquery-has-not-updated).
+
+### Colonne che BigQuery non ha aggiornato { #columns-that-bigquery-has-not-updated }
+
+BigQuery registra le colonne di una vista quando la vista viene salvata, e non le ricalcola quando
+cambia ciò che la vista legge. Si prenda una vista, `example_all_tasks`, che legge tutto da
+un'altra:
+
+```sql
+SELECT * FROM example_custom.example_tasks
+```
+
+Se `example_tasks` viene sostituita e ora restituisce `example_due` al posto di `example_deadline`,
+`example_all_tasks` restituisce subito la colonna nuova, ma BigQuery continua a riportare quella
+vecchia:
+
+- una query che nomina la colonna vecchia fallisce, perché la vista non la restituisce più;
+- `catalog schema`, `preview --fields`, la console di BigQuery e gli strumenti esterni che leggono
+  lo schema mostrano ancora le colonne vecchie, e non quelle nuove.
+
+Lo stesso succede a una vista che legge tutto da una vista del datamart, dopo una ridenominazione
+lì. `views check` lo segnala con un avviso proprio, che nomina le colonne e indica il rimedio:
+
+```text
+Warning: 'example_all_tasks': BigQuery still lists the old columns of the published view, which already returns the new ones: removed 'example_deadline'; added 'example_due'. To update them: views deploy --refresh example_all_tasks
+```
+
+La descrizione della vista non conta: le colonne non sono aggiornate anche quando del file è
+diversa solo la descrizione. `views deploy` dà lo stesso avviso nel suo piano, e riscrive la vista
+solo quando lo si chiede: si veda
+[Aggiornare le colonne di una vista che non è cambiata](#update-the-columns-of-a-view-that-did-not-change).
+`views check --published` non confronta le colonne.
 
 ### Viste che usano altre viste { #views-that-use-other-views }
 
@@ -217,7 +255,7 @@ pynteracta-dtm views deploy example_open_tasks
 
 `views deploy` pubblica i file come viste del dataset personalizzato, tutti o solo quelli indicati.
 Prima prepara un piano, con soli metadati e dry run; poi chiede una volta conferma e scrive; alla
-fine controlla le viste pubblicate che dipendono da quelle sostituite.
+fine controlla le viste pubblicate che dipendono da quelle sostituite o aggiornate.
 
 | Opzione | Significato |
 | --- | --- |
@@ -225,6 +263,7 @@ fine controlla le viste pubblicate che dipendono da quelle sostituite.
 | `--yes`, `-y` | non chiede conferma; controlli e rifiuti restano validi |
 | `--adopt` | sostituisce le viste indicate anche se non sono state pubblicate da questo strumento |
 | `--force` | sostituisce le viste indicate anche se sono state modificate a mano dopo l'ultima pubblicazione |
+| `--refresh` | riscrive le viste indicate il cui SQL è uguale al file, perché BigQuery aggiorni le colonne che ne riporta |
 
 Senza un terminale interattivo, o con l'uscita JSON (`--output json` o la variabile
 `PYNTERACTA_DTM_OUTPUT`), la domanda non si può fare: si usa `--yes` o `--dry-run`.
@@ -252,14 +291,23 @@ dipende:
 | --- | --- |
 | `create` | la vista non è pubblicata |
 | `replace` | la vista pubblicata è diversa dal file |
+| `refresh` | la vista pubblicata è uguale al file, BigQuery non ne ha aggiornato le colonne ed è stata indicata con `--refresh`: viene riscritta |
 | `mark` | la vista pubblicata è uguale al file; si scrive solo il contrassegno di questo strumento |
 | `unchanged` | niente da scrivere |
 | `invalid` | la vista non supera i controlli di `views check` |
 | `refused` | la pubblicazione toccherebbe qualcosa da proteggere |
 
 Il piano mostra anche le differenze riga per riga, le colonne tolte, aggiunte o con un altro tipo,
-le viste pubblicate che dipendono da quelle sostituite, e gli avvisi. **Se anche una sola vista è
-`invalid` o `refused`, non si pubblica nulla.** Per pubblicare le altre, le si indica per nome.
+le viste pubblicate che dipendono da quelle sostituite o aggiornate, e gli avvisi. **Se anche una
+sola vista è `invalid` o `refused`, non si pubblica nulla.** Per pubblicare le altre, le si indica
+per nome.
+
+Anche le viste uguali al file hanno un dry run, solo per confrontarne le colonne con quelle che
+BigQuery riporta. Una vista di cui [BigQuery non ha aggiornato](#columns-that-bigquery-has-not-updated)
+le colonne resta `unchanged`: il piano mostra le colonne e l'avviso con il comando, non si scrive
+nulla e il codice di uscita è 0. Se il dry run di una vista così è rifiutato, o supera il tetto senza
+dare le colonne, un avviso dice che le colonne non si sono potute confrontare, e il piano resta
+pubblicabile.
 
 Una vista che ne usa un'altra dello stesso piano può essere rifiutata dal dry run solo perché
 l'altra non è ancora pubblicata. Il piano dice che va ricontrollata, con il motivo: il controllo si
@@ -299,6 +347,43 @@ impostata a mano si è conservata quando il nuovo SQL restituiva quella colonna 
 tipo. BigQuery non lo documenta, e queste descrizioni non stanno nel file: non ci si deve fare
 affidamento.
 
+### Aggiornare le colonne di una vista che non è cambiata { #update-the-columns-of-a-view-that-did-not-change }
+
+```bash
+pynteracta-dtm views deploy example_all_tasks --refresh --dry-run
+pynteracta-dtm views deploy example_all_tasks --refresh
+```
+
+`--refresh` vuole i nomi delle viste. Per ogni vista indicata il cui SQL è uguale al file e di cui
+BigQuery non ha aggiornato le colonne, l'azione è `refresh`: la vista viene riscritta sul posto, e
+BigQuery ne ricalcola le colonne. Inviare esattamente il testo pubblicato non cambierebbe nulla,
+quindi il testo inviato ne differisce solo in ciò che [non conta](#when-two-texts-are-equal) quando
+si confrontano due testi: dopo, `views diff` dice ancora `equal`, e il contrassegno è lo stesso.
+
+- Una vista indicata che ha le colonne aggiornate resta `unchanged`: non si scrive nulla.
+- Una vista indicata il cui SQL è diverso da quello pubblicato viene sostituita, o creata,
+  esattamente come senza l'opzione.
+- Una vista senza il contrassegno, o modificata a mano, viene aggiornata solo se si dà anche
+  `--adopt` o `--force`. Con il solo `--refresh` se ne scrive solo il contrassegno, e un avviso dice
+  quale opzione manca.
+- Se il file è diverso solo nella descrizione, una sola scrittura aggiorna la descrizione e le
+  colonne.
+- Una vista che non è stata indicata non viene mai scritta per le sue colonne, anche se il piano
+  dice che BigQuery non le ha aggiornate.
+
+Dopo la scrittura il comando rilegge la vista una volta:
+
+- se BigQuery riporta le colonne nuove, l'esito è `refreshed`;
+- se riporta ancora quelle vecchie, l'esito è `stale`, con un avviso. Non è un errore: la scrittura
+  non si ripete e il codice di uscita non cambia. Si salva di nuovo la vista dalla console di
+  BigQuery;
+- se la vista non si può rileggere, l'esito è `refreshed`, con un avviso che dice che le colonne non
+  sono state ricontrollate: si lancia `views check`.
+
+BigQuery limita la frequenza con cui la stessa vista può essere aggiornata. Un aggiornamento che
+arriva troppo presto dopo un'altra scrittura della stessa vista viene rifiutato, con codice di
+uscita 5: si rilancia il comando più tardi.
+
 ### Quando una pubblicazione si ferma { #when-a-deploy-stops }
 
 Ogni scrittura viene inviata una volta, e mai ritentata in automatico. Al primo problema il comando
@@ -308,6 +393,8 @@ finale dice cosa è successo a ogni vista:
 | Esito | Significato |
 | --- | --- |
 | `created`, `replaced`, `marked` | scritta |
+| `refreshed` | riscritta per aggiornarne le colonne |
+| `stale` | riscritta, ma BigQuery riporta ancora le colonne vecchie |
 | `unchanged` | non c'era niente da scrivere |
 | `invalid` | rifiutata dal controllo ripetuto prima del suo turno |
 | `refused` | cambiata, o comparsa, dopo il piano |
@@ -322,9 +409,18 @@ Rilanciarlo riparte da dove si era fermato: le viste già pubblicate risultano `
 ### Viste che dipendono da quelle sostituite { #views-that-depend-on-the-replaced-ones }
 
 Dopo le scritture, anche quando la pubblicazione si è fermata, le viste pubblicate che dipendono da
-quelle sostituite vengono controllate con un dry run, come fa `views check --published`. Se una non
-funziona il comando esce con 7, ma la pubblicazione resta: non si annulla nulla. Con
-`--output json` stanno in `downstream`.
+quelle sostituite o aggiornate vengono controllate con un dry run, come fa
+`views check --published`. Se una non funziona il comando esce con 7, ma la pubblicazione resta:
+non si annulla nulla. Con `--output json` stanno in `downstream`.
+
+Sostituire o aggiornare una vista può lasciare indietro le colonne che BigQuery riporta per le viste
+che la leggono. Per ognuna di quelle che funzionano il comando confronta le colonne: se BigQuery non
+le ha aggiornate, il report dà le colonne, `stale_schema: true` e un avviso. L'avviso indica il
+comando `views deploy --refresh` quando la vista ha un file; quando non lo ha, la si salva di nuovo
+dove viene gestita. Queste viste non vengono mai scritte dalla pubblicazione che le segnala, e il
+codice di uscita non cambia. Una vista indicata con `--refresh` nello stesso comando può restare
+`unchanged`, perché al momento del piano le sue colonne erano aggiornate: si lancia il comando
+un'altra volta.
 
 ### Da uno script { #from-a-script }
 
@@ -336,6 +432,11 @@ Lo standard output contiene un solo oggetto JSON con `views`, `downstream`, `war
 scritture, `stopped` (perché la pubblicazione si è fermata, oppure `null`) e `downstream_error`.
 Con `--dry-run`, o quando non si può pubblicare nulla, l'oggetto è il piano, e ogni `outcome` è
 `null`.
+
+Ogni vista ha `columns` e `stale_schema`, come in `views check`. Dopo un aggiornamento
+`stale_schema` è `false` per `refreshed`, `true` per `stale`, e `null` quando le colonne non sono
+state ricontrollate. Le viste in `downstream` hanno `name`, `outcome`, `reason`, `columns`,
+`stale_schema` e `warnings`; in un piano se ne sa solo il nome.
 
 ## Guida per i coding agent { #guide-for-coding-agents }
 
@@ -383,6 +484,13 @@ if plan.publishable and not plan.empty:
         print(view.name, view.outcome)
 ```
 
+Per aggiornare le colonne di una vista la si indica e si passa `refresh=True`; senza nomi
+`plan_views` solleva `DeployOptionError`, prima di qualsiasi richiesta:
+
+```python
+plan = deploy.plan_views(profile, ["example_all_tasks"], refresh=True)
+```
+
 `deploy_views` solleva `DeployPlanError`, prima di qualsiasi scrittura, per un piano che non si può
 pubblicare. Quando una pubblicazione si ferma solleva `DeployStoppedError`, o la sua sottoclasse
 `UncertainWriteError` se non si sa se una scrittura è avvenuta; entrambe portano il `report`.
@@ -394,8 +502,10 @@ quelli del [catalogo](catalog.md#from-python).
 ## Log { #logs }
 
 I log di questi comandi riportano nomi delle viste, id dei job dei dry run, byte, conteggi ed esiti.
-Non contengono mai il SQL o le descrizioni delle viste, né i motivi dati da BigQuery. Ogni scrittura
-di `views deploy` lascia un evento con il dataset, la vista, l'azione e l'esito.
+Non contengono mai il SQL o le descrizioni delle viste, i nomi delle colonne, né i motivi dati da
+BigQuery. Ogni scrittura di `views deploy` lascia un evento con il dataset, la vista, l'azione e
+l'esito; il piano e la fine di una pubblicazione dicono anche quante viste hanno colonne che
+BigQuery non ha aggiornato.
 
 ## Codici di uscita { #exit-codes }
 
@@ -404,7 +514,7 @@ In aggiunta ai [codici di uscita della configurazione](../getting-started/config
 | Codice | Significato |
 | --- | --- |
 | 1 | un file o una cartella non si possono scrivere; `views deploy`: non confermato |
-| 2 | un nome non è un file di vista, o non è una vista standard pubblicata; `views deploy`: opzioni che non si possono usare insieme, o una conferma che non si può chiedere |
+| 2 | un nome non è un file di vista, o non è una vista standard pubblicata; `views deploy`: opzioni che non si possono usare insieme, `--adopt`, `--force` o `--refresh` senza nomi, o una conferma che non si può chiedere |
 | 3 | `project`, `custom_dataset` o `content_dir` mancante, oppure `content_dir` non è una cartella esistente |
 | 4 | sessione Google mancante, scaduta o revocata: lanciare `pynteracta-dtm auth login` |
 | 5 | dataset personalizzato mancante o negato, errore di BigQuery o di rete; `views deploy`: una scrittura rifiutata da BigQuery, o viste dipendenti che non si sono potute controllare |

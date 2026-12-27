@@ -138,6 +138,10 @@ A column that does not exist or that is [hidden](#hidden-columns), and a list wi
 with 2: the message says which column and why, and no row is read. For a column that does not exist
 it also lists those you can ask for, without the hidden ones.
 
+For a view of the custom dataset, the columns you can ask for are those that BigQuery lists for it.
+They can lag behind what the view returns, when something that the view reads has changed: see
+[Columns that BigQuery has not updated](views.md#columns-that-bigquery-has-not-updated).
+
 ### Hidden columns
 
 When this tool is used by an AI agent, the rows it shows reach the model. The `hidden_columns`

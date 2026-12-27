@@ -156,6 +156,9 @@ DTM_IT_ALLOW_WRITES=1 uv run pytest -m integration -s tests/integration/test_exp
   process is killed, the cleanup does not run: look for the prefix then too.
 - The account needs the permission to delete in the custom dataset, which `views deploy` and
   `tables materialize` themselves do not need.
+- The deploy test also checks, twice in a row, that `views deploy --refresh` makes BigQuery update
+  the columns it lists for a view that reads everything from another one. It waits some seconds
+  between the two rounds, because BigQuery refuses updates of the same view that are too close.
 - The materialization test checks that a replaced table keeps its description and labels, that a
   second run on the same day does not duplicate the rows of a history, and that the expiration of
   the partitions is set and removed. With `-s` it also prints what BigQuery does not document: the

@@ -505,6 +505,111 @@ def test_readme_and_home_mention_deploy(page):
     assert "`views deploy`" in (REPO_ROOT / page).read_text(encoding="utf-8")
 
 
+# --- Colonne non aggiornate (spec 13) --------------------------------------------------------
+
+STALE_ANCHOR = "columns-that-bigquery-has-not-updated"
+REFRESH_ANCHOR = "update-the-columns-of-a-view-that-did-not-change"
+
+
+def section_of(page, anchor):
+    """Il testo della sezione con questa ancora, su una riga sola; nelle pagine inglesi l'ancora
+    viene dal titolo.
+    """
+    text = page.read_text(encoding="utf-8")
+    title = anchor.replace("-", " ")
+    heading = rf"^##+ (?:.*\{{ #{anchor} \}}|(?i:{title}))$"
+    (found,) = re.findall(rf"(?ms){heading}\n(.*?)(?=^##+ |\Z)", text)
+    return " ".join(found.split())
+
+
+@pytest.mark.criterio("13-C16")
+@pytest.mark.parametrize("page", with_translation(VIEWS_PAGE), ids=lambda p: p.name)
+def test_views_page_explains_the_columns_that_bigquery_does_not_update(page):
+    text = section_of(page, STALE_ANCHOR)
+
+    for item in (
+        "SELECT * FROM example_custom.example_tasks",
+        "`catalog schema`",
+        "`preview --fields`",
+        "BigQuery still lists the old columns of the published view",
+        "views deploy --refresh example_all_tasks",
+        f"(#{REFRESH_ANCHOR})",
+    ):
+        assert item in text, item
+    check = section_of(page, "check-the-views")
+    for item in ('"columns": null', '"stale_schema": false', "`stale_schema`", "`columns`"):
+        assert item in check, item
+    assert f"(#{STALE_ANCHOR})" in check
+
+
+@pytest.mark.criterio("13-C16")
+@pytest.mark.parametrize("page", with_translation(VIEWS_PAGE), ids=lambda p: p.name)
+def test_views_page_covers_refresh(page):
+    text = section_of(page, REFRESH_ANCHOR)
+
+    for item in (
+        "views deploy example_all_tasks --refresh",
+        "`refresh`",
+        "`refreshed`",
+        "`stale`",
+        "`unchanged`",
+        "`--adopt`",
+        "`--force`",
+        "(#when-two-texts-are-equal)",
+        "`views check`",
+    ):
+        assert item in text, item
+    _, _, deploy_text = page.read_text(encoding="utf-8").partition("{ #deploy-the-files }\n")
+    if not deploy_text:
+        _, _, deploy_text = page.read_text(encoding="utf-8").partition("\n## Deploy the files\n")
+    for row in ("| `--refresh` |", "| `refresh` |", "| `refreshed` |", "| `stale` |"):
+        assert row in deploy_text, row
+    for item in ("`stale_schema`", "`downstream`", "refresh=True"):
+        assert item in deploy_text, item
+
+
+@pytest.mark.criterio("13-C16")
+@pytest.mark.parametrize("page", with_translation(VIEWS_PAGE), ids=lambda p: p.name)
+def test_views_page_says_what_happens_to_the_views_downstream(page):
+    text = section_of(page, "views-that-depend-on-the-replaced-ones")
+
+    for item in ("`stale_schema: true`", "`views deploy --refresh`", "`downstream`"):
+        assert item in text, item
+
+
+@pytest.mark.criterio("13-C16")
+@pytest.mark.parametrize(
+    ("page", "anchor"),
+    [
+        (path, anchor)
+        for english, anchor in (
+            (CATALOG_PAGE, "show-the-columns-of-a-table-or-view"),
+            (READING_PAGE, "choose-the-columns"),
+        )
+        for path in with_translation(english)
+    ],
+    ids=lambda value: value.name if isinstance(value, Path) else "",
+)
+def test_catalog_and_reading_pages_point_to_the_views_page(page, anchor):
+    text = section_of(page, anchor)
+
+    assert f"(views.md#{STALE_ANCHOR})" in text
+    assert "BigQuery" in text
+
+
+@pytest.mark.criterio("13-C16")
+def test_translations_of_the_views_page_keep_the_anchors():
+    english = VIEWS_PAGE.read_text(encoding="utf-8")
+    (italian,) = with_translation(VIEWS_PAGE)[1:]
+    anchors = re.findall(r"(?m)^##+ .*\{ #([\w-]+) \}$", italian.read_text(encoding="utf-8"))
+
+    titles = re.findall(r"(?m)^##+ (.+)$", english)
+    assert len(anchors) == len(titles)
+    assert {STALE_ANCHOR, REFRESH_ANCHOR} <= set(anchors)
+    # Il titolo che c'era resta, per non cambiare l'ancora.
+    assert "### Views that depend on the replaced ones\n" in english
+
+
 # --- Tabelle materializzate (spec 08) --------------------------------------------------------
 
 

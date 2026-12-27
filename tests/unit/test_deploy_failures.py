@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Pubblicazioni che si fermano: rifiuti, errori certi ed esiti incerti (spec 07)."""
+"""Pubblicazioni che si fermano: rifiuti, errori certi ed esiti incerti (spec 07).
+
+In fondo, gli stessi errori per la scrittura di una vista da aggiornare (spec 13).
+"""
 
 from __future__ import annotations
 
@@ -7,13 +10,15 @@ import json
 
 import pytest
 import requests
-from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeObject, FakeQuery
+from bigquery_fakes import CUSTOM_DATASET, PROJECT, FakeObject, FakeQuery, column
 from google.api_core import exceptions as api_exceptions
 from google.auth.credentials import AnonymousCredentials
 from google.auth.transport.requests import AuthorizedSession
 from google.cloud import bigquery
 
 from pynteracta_dtm import _views, auth, deploy
+from pynteracta_dtm.cli import views as cli_views
+from pynteracta_dtm.cli._common import EXIT_BIGQUERY, EXIT_REFUSED, EXIT_UNCERTAIN
 from pynteracta_dtm.exceptions import (
     AuthenticationError,
     BigQueryError,
@@ -298,3 +303,109 @@ def test_view_that_cannot_be_checked_again_is_not_attempted(
     assert report.stopped == stopped
     assert outcomes(report) == [("example_b", "created"), ("example_a", "not_attempted")]
     assert [w.name for w in deploy_bigquery.writes] == ["example_b"]
+
+
+# --- Vista da aggiornare ---------------------------------------------------------------------
+
+RATE_LIMIT = "Exceeded rate limits: too many table update operations for this table"
+
+
+@pytest.fixture
+def stale(deploy_bigquery, content_repo):
+    """Tre viste gestite e uguali al file, con le colonne non aggiornate."""
+    for name in NAMES:
+        view = FakeObject(view_query=SQL, labels=mark(SQL), columns=[column("example_old")])
+        deploy_bigquery.add(CUSTOM_DATASET, name, view)
+        content_repo.write(name, SQL)
+    deploy_bigquery.query_result = FakeQuery(columns=[column("example_new")])
+    return content_repo
+
+
+@pytest.fixture
+def stop_refresh(deploy_bigquery, stale):
+    """Aggiorna le tre viste e restituisce l'eccezione; ``before`` gira dopo il piano."""
+
+    def _stop(before=None, kind=DeployStoppedError):
+        plan = deploy.plan_views(stale.profile(), NAMES, refresh=True)
+        assert [view.action for view in plan.views] == ["refresh"] * 3
+        if before is not None:
+            before()
+        with pytest.raises(kind) as raised:
+            deploy.deploy_views(stale.profile(), plan)
+        assert deploy_bigquery.methods()[-1] == "close"
+        assert deploy_bigquery.forbidden == []
+        return raised.value
+
+    return _stop
+
+
+@pytest.mark.criterio("13-C12")
+@pytest.mark.parametrize(
+    "error", [UNCERTAIN["network"], UNCERTAIN["timeout"], UNCERTAIN["unavailable"]]
+)
+@pytest.mark.parametrize("applied", [True, False], ids=["written", "not-written"])
+def test_uncertain_refresh_is_read_once_and_never_sent_again(
+    deploy_bigquery, stop_refresh, error, applied
+):
+    deploy_bigquery.write_errors["example_b"] = (error, applied)
+
+    report = stop_refresh(kind=UncertainWriteError).report
+
+    assert report.stopped == "uncertain"
+    assert outcomes(report) == [
+        ("example_a", "refreshed"),
+        ("example_b", "uncertain"),
+        ("example_c", "not_attempted"),
+    ]
+    # Il contrassegno è lo stesso di prima: che la nuova versione ci sia lo dice il testo.
+    assert report.views[1].found == ("published" if applied else "unknown")
+    assert [w.name for w in deploy_bigquery.writes] == ["example_a", "example_b"]
+    assert all(write.retry is None for write in deploy_bigquery.writes)
+    assert cli_views._deploy_code(report) == EXIT_UNCERTAIN
+
+
+@pytest.mark.criterio("13-C12")
+def test_refresh_of_a_view_changed_after_the_plan_is_refused(deploy_bigquery, stop_refresh):
+    report = stop_refresh(lambda: deploy_bigquery.edit("example_a", description="By hand")).report
+
+    assert report.stopped == "refused"
+    assert outcomes(report) == [
+        ("example_a", "refused"),
+        ("example_b", "not_attempted"),
+        ("example_c", "not_attempted"),
+    ]
+    assert "changed after the plan" in report.views[0].reason
+    assert sql_of(deploy_bigquery, "example_a") == SQL
+    assert [w.name for w in deploy_bigquery.writes] == ["example_a"]
+    assert cli_views._deploy_code(report) == EXIT_REFUSED
+
+
+@pytest.mark.criterio("13-C12")
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (api(api_exceptions.BadRequest), "Example reason"),
+        (
+            api_exceptions.Forbidden(
+                RATE_LIMIT, errors=[{"reason": "rateLimitExceeded", "message": RATE_LIMIT}]
+            ),
+            RATE_LIMIT,
+        ),
+    ],
+    ids=["refused", "rate-limit"],
+)
+def test_refresh_that_bigquery_refuses_fails(deploy_bigquery, stop_refresh, error, reason):
+    deploy_bigquery.write_errors["example_b"] = (error, False)
+
+    report = stop_refresh().report
+
+    assert report.stopped == "failed"
+    assert outcomes(report) == [
+        ("example_a", "refreshed"),
+        ("example_b", "failed"),
+        ("example_c", "not_attempted"),
+    ]
+    assert report.views[1].reason == reason
+    assert [w.name for w in deploy_bigquery.writes] == ["example_a", "example_b"]
+    assert [sql_of(deploy_bigquery, name) for name in NAMES] == [f"{SQL} ", SQL, SQL]
+    assert cli_views._deploy_code(report) == EXIT_BIGQUERY

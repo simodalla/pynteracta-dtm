@@ -8,6 +8,7 @@ from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, column
 from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import _views, deploy
+from pynteracta_dtm.config import DEFAULT_MAX_BYTES_BILLED
 from pynteracta_dtm.exceptions import BigQueryError, DeployOptionError, UnknownViewError
 
 SQL = "SELECT example_id FROM example_read.EXAMPLE_TABLE"
@@ -82,6 +83,7 @@ def test_managed_view_that_differs_is_to_be_replaced(deploy_bigquery, content_re
 
 
 @pytest.mark.criterio("07-C03")
+@pytest.mark.criterio("13-C04")
 @pytest.mark.parametrize(
     ("published", "expected"),
     [
@@ -105,7 +107,11 @@ def test_equal_view_is_unchanged_or_only_marked(
     (view,) = result.views
     assert (view.action, view.diff, view.changed) == (expected, None, ())
     assert (result.publishable, result.empty) == (True, expected == "unchanged")
-    assert "dry_run" not in deploy_bigquery.methods()
+    # Anche una vista uguale al file si prova a secco, per confrontarne le colonne (spec 13).
+    (tried,) = [call for call in deploy_bigquery.calls if call.method == "dry_run"]
+    assert tried.config.maximum_bytes_billed == DEFAULT_MAX_BYTES_BILLED
+    assert (view.columns, view.stale_schema, view.warnings) == (None, False, ())
+    assert (view.estimated_bytes, view.over_limit) == (None, False)
 
 
 @pytest.mark.criterio("07-C03")
@@ -180,13 +186,15 @@ def test_view_changed_by_hand_needs_force(deploy_bigquery, content_repo, plan, p
 
 @pytest.mark.criterio("07-C04")
 @pytest.mark.criterio("07-C05")
-@pytest.mark.parametrize("option", ["adopt", "force"])
+@pytest.mark.criterio("13-C05")
+@pytest.mark.parametrize("option", ["adopt", "force", "refresh"])
 def test_options_need_names(deploy_bigquery, content_repo, option):
     content_repo.write("example_a", SQL)
 
-    with pytest.raises(DeployOptionError, match="names"):
+    with pytest.raises(DeployOptionError) as raised:
         deploy.plan_views(content_repo.profile(), **{option: True})
 
+    assert str(raised.value) == "--adopt, --force and --refresh need the names of the views"
     assert deploy_bigquery.built == 0
 
 

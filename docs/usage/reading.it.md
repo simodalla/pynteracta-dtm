@@ -143,6 +143,11 @@ Una colonna che non esiste o che è [nascosta](#hidden-columns), e un elenco sen
 con 2: il messaggio dice quale colonna e perché, e nessuna riga viene letta. Per una colonna che non
 esiste elenca anche quelle che si possono chiedere, senza quelle nascoste.
 
+Per una vista del dataset personalizzato, le colonne che si possono chiedere sono quelle che
+BigQuery ne riporta. Possono restare indietro rispetto a ciò che la vista restituisce, quando è
+cambiato qualcosa che la vista legge: si veda
+[Colonne che BigQuery non ha aggiornato](views.md#columns-that-bigquery-has-not-updated).
+
 ### Colonne nascoste { #hidden-columns }
 
 Quando lo strumento è usato da un AI agent, le righe che mostra arrivano
