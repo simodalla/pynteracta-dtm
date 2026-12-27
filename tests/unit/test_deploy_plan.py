@@ -186,13 +186,15 @@ def test_view_changed_by_hand_needs_force(deploy_bigquery, content_repo, plan, p
 
 @pytest.mark.criterio("07-C04")
 @pytest.mark.criterio("07-C05")
-@pytest.mark.parametrize("option", ["adopt", "force"])
+@pytest.mark.criterio("13-C05")
+@pytest.mark.parametrize("option", ["adopt", "force", "refresh"])
 def test_options_need_names(deploy_bigquery, content_repo, option):
     content_repo.write("example_a", SQL)
 
-    with pytest.raises(DeployOptionError, match="names"):
+    with pytest.raises(DeployOptionError) as raised:
         deploy.plan_views(content_repo.profile(), **{option: True})
 
+    assert str(raised.value) == "--adopt, --force and --refresh need the names of the views"
     assert deploy_bigquery.built == 0
 
 

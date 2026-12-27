@@ -88,7 +88,7 @@ Nota sui controlli:
      piano, senza `refresh`.
   4. Aggiornare, uno per uno, i test esistenti che contano le prove a secco.
 
-### [ ] T05 – Piano: `refresh` e azione `refresh`
+### [x] T05 – Piano: `refresh` e azione `refresh`
 
 - Criteri: 13-C05, 13-C07, 13-C08, 13-C09, 13-C10, 13-C18, 13-C19
 - Dipende da: T04
