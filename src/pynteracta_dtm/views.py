@@ -6,6 +6,10 @@ Le viste del dataset personalizzato si tengono come file nel repository dei cont
 Nessuna funzione scrive su BigQuery: si leggono metadati e si lanciano prove a secco, che non
 hanno costi; le uniche scritture sono i file del repository.
 
+Il controllo dice anche se BigQuery riporta, per una vista uguale al suo file, colonne che non
+sono più quelle che la vista restituisce (``stale_schema``): succede quando cambia ciò che la
+vista legge, perché BigQuery registra le colonne solo al salvataggio.
+
 Viste non valide e differenze sono esiti, non errori. Gli errori arrivano come eccezioni di
 :mod:`pynteracta_dtm.exceptions`:
 

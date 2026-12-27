@@ -13,6 +13,11 @@ Ogni vista pubblicata porta un'etichetta BigQuery con l'impronta del suo SQL e d
 descrizione. Così lo strumento riconosce ciò che ha pubblicato e non sostituisce da sé una vista
 pubblicata in altro modo o modificata a mano.
 
+BigQuery registra le colonne di una vista quando la si salva, e non le ricalcola se cambia ciò
+che la vista legge. Il piano dice quali viste uguali al file hanno le colonne non aggiornate
+(``stale_schema``); con ``refresh`` e i loro nomi si riscrivono, uguali al file, per farle
+ricalcolare. Lo stesso si dice, dopo la pubblicazione, delle viste a valle, che non si scrivono mai.
+
 Viste non valide e rifiuti sono esiti del piano, non errori. Nessuna funzione chiede conferme,
 scrive sullo standard output o legge lo standard input. I log riportano nomi delle viste,
 conteggi, byte ed esiti: mai il testo SQL, le descrizioni, i nomi delle colonne o i motivi di

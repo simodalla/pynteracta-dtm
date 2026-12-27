@@ -209,7 +209,7 @@ Nota sui controlli:
   4. In `_warn_report` emettere gli avvisi nuovi delle viste e quelli delle viste a valle.
   5. Aggiornare i testi «replaced or refreshed».
 
-### [ ] T12 – Libreria e JSON
+### [x] T12 – Libreria e JSON
 
 - Criteri: 13-C15
 - Dipende da: T10
