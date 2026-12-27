@@ -190,7 +190,7 @@ Nota sui controlli:
      colonne.
   4. In `to_json` aggiungere `columns`, `stale_schema` e `warnings` alle viste a valle.
 
-### [ ] T11 – CLI: `--refresh`, domanda e avvisi
+### [x] T11 – CLI: `--refresh`, domanda e avvisi
 
 - Criteri: 13-C04, 13-C05, 13-C11, 13-C20, 13-C23
 - Dipende da: T10

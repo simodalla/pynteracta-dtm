@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""``views deploy`` dalla riga di comando (spec 07)."""
+"""``views deploy`` dalla riga di comando (spec 07).
+
+In fondo, ``--refresh`` e gli avvisi sulle colonne non aggiornate (spec 13).
+"""
 
 from __future__ import annotations
 
@@ -7,7 +10,7 @@ import json
 
 import pytest
 import typer
-from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, table_rows
+from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, column, table_rows
 from google.api_core import exceptions as api_exceptions
 
 from pynteracta_dtm import _views, deploy
@@ -110,6 +113,11 @@ def test_report_shows_outcomes_and_downstream(capsys):
         (
             ["create", "replace", "replace", "mark", "unchanged"],
             "Publish 4 views to dataset 'example_custom' (1 new, 2 replaced, 1 only marked)?",
+        ),
+        (["refresh"], "Publish 1 view to dataset 'example_custom' (1 refreshed)?"),
+        (
+            ["create", "refresh", "refresh", "mark"],
+            "Publish 4 views to dataset 'example_custom' (1 new, 2 refreshed, 1 only marked)?",
         ),
     ],
 )
@@ -536,3 +544,274 @@ def test_help_says_that_deploy_writes(content_repo):
     assert "deploy" in group
     for option in ("--dry-run", "--yes", "--adopt", "--force"):
         assert option in command
+
+
+# --- Colonne non aggiornate ------------------------------------------------------------------
+
+BEFORE = [column("example_old")]
+AFTER = [column("example_new")]
+LISTED = "removed 'example_old'; added 'example_new'"
+STALE = (
+    "Warning: 'example_a': BigQuery still lists the old columns of the published view, which "
+    f"already returns the new ones: {LISTED}. To update them: views deploy --refresh example_a"
+)
+STILL = (
+    "Warning: 'example_a': BigQuery did not update its columns after the write: save the view "
+    "again from the BigQuery console"
+)
+NOT_CHECKED = (
+    "Warning: 'example_a': its columns were not checked again after the write: check them with "
+    "'views check'"
+)
+NO_FILE = (
+    f"Warning: 'example_user': BigQuery still lists its old columns ({LISTED}) and it has no "
+    "file: save it again where it is managed"
+)
+QUESTION = "Publish 1 view to dataset 'example_custom' (1 refreshed)? [y/N]"
+CHANGED = {"removed": ["example_old"], "added": ["example_new"], "retyped": []}
+
+
+def lines(text):
+    """Le righe dello standard error, senza quelle spezzate dal terminale simulato."""
+    return [line for line in text.splitlines() if line.startswith("Warning:")]
+
+
+@pytest.fixture
+def stale(deploy_bigquery, content_repo):
+    """``example_a`` gestita e uguale al file, con le colonne non aggiornate."""
+    view = FakeObject(view_query=OLD, labels=mark(OLD), columns=BEFORE)
+    deploy_bigquery.add(CUSTOM_DATASET, "example_a", view)
+    deploy_bigquery.query_result = FakeQuery(columns=AFTER)
+    content_repo.write("example_a", OLD)
+    return content_repo
+
+
+@pytest.mark.criterio("13-C05")
+@pytest.mark.parametrize("options", [("--yes",), ("--dry-run",), ()])
+def test_refresh_without_names_exits_2(deploy_bigquery, stale, options):
+    result = stale.run("views", "deploy", "--refresh", *options, terminal=True)
+
+    assert result.exit_code == EXIT_USAGE
+    assert "--adopt, --force and --refresh need the names of the views" in result.stderr
+    assert result.stdout == ""
+    assert deploy_bigquery.built == 0
+
+
+@pytest.mark.criterio("13-C04")
+@pytest.mark.parametrize("options", [("--yes",), ("--dry-run",), ()], ids=["yes", "dry-run", "ask"])
+def test_stale_columns_without_refresh_are_only_a_warning(deploy_bigquery, stale, options):
+    result = stale.run("views", "deploy", *options, terminal=True)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert table_rows(result.stdout)[0][1:3] == ["example_a", "unchanged"]
+    assert f"Columns of 'example_a': {LISTED}" in result.stdout
+    assert lines(result.stderr) == [STALE]
+    assert "?" not in result.stderr
+    assert "Nothing to publish" in result.stderr
+    assert deploy_bigquery.writes == []
+
+
+@pytest.mark.criterio("13-C04")
+@pytest.mark.parametrize("option", ["--yes", "--dry-run"])
+def test_json_of_stale_columns_without_refresh(deploy_bigquery, stale, option):
+    result = stale.run("views", "deploy", option, output="json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    (view,) = json.loads(result.stdout)["views"]
+    assert (view["action"], view["columns"], view["stale_schema"]) == ("unchanged", CHANGED, True)
+    assert view["warnings"] == [STALE.removeprefix("Warning: 'example_a': ")]
+    assert lines(result.stderr) == [STALE]
+    assert deploy_bigquery.writes == []
+
+
+@pytest.mark.criterio("13-C23")
+def test_refresh_asks_once_and_shows_the_columns(deploy_bigquery, stale):
+    result = stale.run("views", "deploy", "example_a", "--refresh", terminal=True, answer="y\n")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert result.stderr.count(QUESTION) == 1
+    assert "?" not in result.stdout
+    assert f"Columns of 'example_a': {LISTED}" in result.stdout
+    assert [row[1:3] for row in table_rows(result.stdout)] == [
+        ["example_a", "refresh"],
+        ["example_a", "refreshed"],
+    ]
+    # L'avviso con il rimedio non serve a chi lo sta già applicando.
+    assert lines(result.stderr) == []
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a"]
+    assert deploy_bigquery.datasets[CUSTOM_DATASET]["example_a"].columns == AFTER
+
+
+@pytest.mark.criterio("13-C23")
+@pytest.mark.parametrize("answer", ["n\n", "\n", ""], ids=["no", "enter", "end-of-input"])
+def test_refresh_that_is_not_confirmed_writes_nothing(deploy_bigquery, stale, answer):
+    result = stale.run("views", "deploy", "example_a", "--refresh", terminal=True, answer=answer)
+
+    assert result.exit_code == EXIT_GENERIC
+    assert result.stderr.count(QUESTION) == 1
+    assert "Nothing was published" in result.stderr
+    assert deploy_bigquery.writes == []
+
+
+@pytest.mark.criterio("13-C23")
+@pytest.mark.parametrize("output", ["table", "json"])
+def test_dry_run_with_refresh_shows_the_plan_only(deploy_bigquery, stale, output):
+    result = stale.run(
+        "views", "deploy", "example_a", "--refresh", "--dry-run", terminal=True, output=output
+    )
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert "?" not in result.stderr
+    assert deploy_bigquery.writes == []
+    if output == "json":
+        data = json.loads(result.stdout)
+        assert list(data) == ["views", "downstream", "warnings"]
+        (view,) = data["views"]
+        assert (view["action"], view["outcome"]) == ("refresh", None)
+        assert (view["columns"], view["stale_schema"]) == (CHANGED, True)
+    else:
+        assert table_rows(result.stdout) == [["1", "example_a", "refresh", "", ""]]
+
+
+@pytest.mark.criterio("13-C23")
+def test_json_of_a_refresh_is_one_object(deploy_bigquery, stale):
+    result = stale.run("views", "deploy", "example_a", "--refresh", "--yes", output="json")
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    data = json.loads(result.stdout)
+    assert list(data) == ["views", "downstream", "stopped", "downstream_error", "warnings"]
+    (view,) = data["views"]
+    assert (view["name"], view["action"], view["outcome"]) == ("example_a", "refresh", "refreshed")
+    assert (view["columns"], view["stale_schema"], view["warnings"]) == (CHANGED, False, [])
+    assert result.stderr == ""
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a"]
+
+
+@pytest.mark.criterio("13-C11")
+@pytest.mark.parametrize("output", ["table", "json"])
+def test_stale_outcome_is_a_warning_and_exits_0(deploy_bigquery, stale, output):
+    deploy_bigquery.keeps_columns.add("example_a")
+
+    result = stale.run("views", "deploy", "example_a", "--refresh", "--yes", output=output)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert lines(result.stderr) == [STILL]
+    assert "Error" not in result.stderr
+    if output == "json":
+        (view,) = json.loads(result.stdout)["views"]
+        assert (view["outcome"], view["stale_schema"]) == ("stale", True)
+    else:
+        assert table_rows(result.stdout)[1][1:3] == ["example_a", "stale"]
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a"]
+
+
+@pytest.mark.criterio("13-C20")
+@pytest.mark.parametrize("output", ["table", "json"])
+def test_columns_not_checked_again_are_a_warning_and_exit_0(deploy_bigquery, stale, output):
+    deploy_bigquery.read_errors_after["example_a"] = api_exceptions.ServiceUnavailable("down")
+
+    result = stale.run("views", "deploy", "example_a", "--refresh", "--yes", output=output)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert lines(result.stderr) == [NOT_CHECKED]
+    if output == "json":
+        (view,) = json.loads(result.stdout)["views"]
+        assert (view["outcome"], view["stale_schema"]) == ("refreshed", None)
+    else:
+        assert table_rows(result.stdout)[1][1:3] == ["example_a", "refreshed"]
+
+
+@pytest.mark.criterio("13-C13")
+@pytest.mark.parametrize("output", ["table", "json"])
+def test_stale_columns_of_a_downstream_view_are_a_warning(deploy_bigquery, repo, output):
+    deploy_bigquery.datasets[CUSTOM_DATASET]["example_user"].columns = BEFORE
+    deploy_bigquery.dry_runs["`example_user`"] = FakeQuery(columns=AFTER)
+
+    result = repo.run("views", "deploy", "--yes", output=output)
+
+    assert result.exit_code == EXIT_SUCCESS, result.stderr
+    assert lines(result.stderr) == [NO_FILE]
+    if output == "json":
+        (found,) = json.loads(result.stdout)["downstream"]
+        assert (found["name"], found["columns"], found["stale_schema"]) == (
+            "example_user",
+            CHANGED,
+            True,
+        )
+    else:
+        assert "Published views that depend on the replaced or refreshed ones: 'example_user'" in (
+            result.stdout
+        )
+        assert "Views that depend on the replaced or refreshed ones" in result.stdout
+        assert table_rows(result.stdout)[-1] == ["example_user", "valid", ""]
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a", "example_b"]
+
+
+@pytest.mark.criterio("13-C13")
+@pytest.mark.parametrize(
+    ("error", "code", "text"),
+    [
+        (
+            api_exceptions.BadRequest("Example reason"),
+            EXIT_INVALID_VIEWS,
+            "a view that depends on the replaced or refreshed ones is not valid any more",
+        ),
+        (
+            ConnectionError("down"),
+            EXIT_BIGQUERY,
+            "the views that depend on the replaced or refreshed ones were not all checked",
+        ),
+    ],
+    ids=["invalid", "not-checked"],
+)
+def test_downstream_problems_after_a_refresh(deploy_bigquery, stale, error, code, text):
+    user = f"SELECT 1 AS example_n FROM {CUSTOM_DATASET}.example_a"
+    deploy_bigquery.add(CUSTOM_DATASET, "example_user", FakeObject(view_query=user))
+    deploy_bigquery.dry_runs["`example_user`"] = FakeQuery(dry_run_error=error)
+
+    result = stale.run("views", "deploy", "example_a", "--refresh", "--yes")
+
+    assert result.exit_code == code
+    assert f"Error: {text}" in " ".join(result.stderr.split())
+    assert table_rows(result.stdout)[1][1:3] == ["example_a", "refreshed"]
+    if code == EXIT_BIGQUERY:
+        assert "which depend on the replaced or refreshed ones, were not checked" in " ".join(
+            result.stderr.split()
+        )
+
+
+@pytest.mark.criterio("13-C13")
+def test_report_warns_about_what_the_plan_did_not_say(capsys):
+    plan = plan_of(
+        view("example_a", "refresh", warnings=("said",)),
+        view("example_b", "refresh"),
+        warnings=("not known",),
+    )
+    report = deploy.DeployReport(
+        (
+            view("example_a", "refresh", outcome="stale", warnings=("said", "still old")),
+            view("example_b", "refresh", outcome="refreshed", warnings=("not checked again",)),
+        ),
+        (
+            ViewCheck("example_x", "valid", warnings=("no file",)),
+            ViewCheck("example_y", "valid"),
+        ),
+        warnings=("not known", "not checked"),
+    )
+
+    cli._warn_report(plan, report)
+
+    assert capsys.readouterr().err.splitlines() == [
+        "Warning: 'example_a': still old",
+        "Warning: 'example_b': not checked again",
+        "Warning: 'example_x': no file",
+        "Warning: not checked",
+    ]
+
+
+@pytest.mark.criterio("13-C23")
+def test_help_has_refresh(content_repo):
+    command = " ".join(content_repo.run("views", "deploy", "--help").stdout.split())
+
+    assert "--refresh" in command
+    assert "Update the columns that BigQuery lists for the named views" in command

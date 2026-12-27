@@ -945,7 +945,7 @@ class _Publisher:
             self.stopped = self.stopped or "interrupted"
         if left := [f"'{name}'" for name in names if name not in self.downstream]:
             self.warnings.append(
-                "these views, which depend on the replaced ones, were not checked: "
+                "these views, which depend on the replaced or refreshed ones, were not checked: "
                 f"{', '.join(left)} ({cause})"
             )
 

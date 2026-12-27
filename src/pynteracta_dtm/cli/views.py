@@ -175,7 +175,12 @@ _FOUND = {
     "published": "the new version is published",
     "unknown": "it is not known if the new version is published",
 }
-_COUNTED = {"create": "new", "replace": "replaced", "mark": "only marked"}
+_COUNTED = {
+    "create": "new",
+    "replace": "replaced",
+    "refresh": "refreshed",
+    "mark": "only marked",
+}
 
 
 def _print_columns(view: deploy.ViewDeploy) -> None:
@@ -215,12 +220,20 @@ def _print_plan(plan: deploy.DeployPlan) -> None:
         _print_columns(view)
     if plan.downstream:
         listed = ", ".join(f"'{name}'" for name in plan.downstream)
-        typer.echo(f"\nPublished views that depend on the replaced ones: {listed}")
+        typer.echo(f"\nPublished views that depend on the replaced or refreshed ones: {listed}")
     _warn_plan(plan)
 
 
 def _warn_report(plan: deploy.DeployPlan, report: deploy.DeployReport) -> None:
-    """Gli avvisi nuovi: quelli del piano sono già usciti con il piano."""
+    """Gli avvisi nuovi: quelli del piano sono già usciti con il piano.
+
+    Sono nuovi gli avvisi che una vista ha preso con la scrittura e quelli delle viste a valle.
+    """
+    planned = {view.name: view.warnings for view in plan.views}
+    for view in (*report.views, *report.downstream):
+        for warning in view.warnings:
+            if warning not in planned.get(view.name, ()):
+                _warn(f"'{view.name}': {warning}")
     for warning in report.warnings:
         if warning not in plan.warnings:
             _warn(warning)
@@ -247,12 +260,14 @@ def _print_report(report: deploy.DeployReport) -> None:
         print_table(
             ["View", "Outcome", "Reason"],
             [(view.name, view.outcome, view.reason) for view in report.downstream],
-            title="Views that depend on the replaced ones",
+            title="Views that depend on the replaced or refreshed ones",
         )
 
 
 def _question(plan: deploy.DeployPlan) -> str:
-    """La sola domanda, con quante viste si creano, si sostituiscono e si contrassegnano."""
+    """La sola domanda, con quante viste si creano, si sostituiscono, si aggiornano nelle colonne
+    e si contrassegnano.
+    """
     counts = {
         text: sum(v.action == action for v in plan.views) for action, text in _COUNTED.items()
     }
@@ -301,9 +316,13 @@ def _finish_deploy(
         return
     messages = [stopped] if stopped else []
     if report.downstream_error is not None:
-        messages.append("the views that depend on the replaced ones were not all checked")
+        messages.append(
+            "the views that depend on the replaced or refreshed ones were not all checked"
+        )
     elif any(view.outcome == "invalid" for view in report.downstream):
-        messages.append("a view that depends on the replaced ones is not valid any more")
+        messages.append(
+            "a view that depends on the replaced or refreshed ones is not valid any more"
+        )
     message = "; ".join(messages)
     if code == EXIT_AUTH:
         message += f". Run '{login_command(state)}'."
@@ -338,6 +357,16 @@ def deploy_command(  # noqa: PLR0913
             help="Replace the named views even if they were changed by hand after the last deploy.",
         ),
     ] = False,
+    refresh: Annotated[
+        bool,
+        typer.Option(
+            "--refresh",
+            help=(
+                "Update the columns that BigQuery lists for the named views, when their SQL is "
+                "equal to the file."
+            ),
+        ),
+    ] = False,
     output: OutputOption = None,
 ) -> None:
     """Publish the files as views of the custom dataset.
@@ -345,6 +374,9 @@ def deploy_command(  # noqa: PLR0913
     Shows the plan first and asks once before writing. Nothing is written if at least one view is
     not valid (7) or is refused to protect what is published (9). Exits with 10 if it is not known
     whether a write happened.
+
+    A view whose SQL is equal to the file is not written, even when BigQuery still lists its old
+    columns: the plan says so, and --refresh with the name of the view writes it again.
     """
     state = output_state(ctx, output)
     if dry_run and yes:
@@ -355,7 +387,9 @@ def deploy_command(  # noqa: PLR0913
     with view_errors(state, action="read"):
         resolved = state.resolve()
         with progress():
-            plan = deploy.plan_views(resolved, names or (), adopt=adopt, force=force)
+            plan = deploy.plan_views(
+                resolved, names or (), adopt=adopt, force=force, refresh=refresh
+            )
     if not as_json:
         _print_plan(plan)
     else:
