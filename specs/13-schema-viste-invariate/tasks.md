@@ -32,7 +32,7 @@ Nota sui controlli:
   1. Scrivere i due test, senza ripetere quelli che ci sono già.
   2. Vederli verdi senza toccare il codice.
 
-### [ ] T02 – Client finto fedele a ciò che fa BigQuery
+### [x] T02 – Client finto fedele a ciò che fa BigQuery
 
 - Criteri: prepara 13-C06, 13-C11, 13-C20 e 13-C21
 - Dipende da: T01

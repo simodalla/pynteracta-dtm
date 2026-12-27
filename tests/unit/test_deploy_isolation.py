@@ -162,6 +162,71 @@ def test_fake_computes_the_columns_again_when_the_sql_text_changes(deploy_bigque
     assert [item.name for item in changed.schema] == ["example_new"]
 
 
+def stale(client, name="example_a"):
+    """Una vista con le colonne vecchie, mentre la prova a secco dà quelle nuove."""
+    client.add(CUSTOM_DATASET, name, FakeObject(view_query=SQL, columns=[column("example_old")]))
+    client.query_result = FakeQuery(columns=[column("example_new")])
+    return read(client, name)
+
+
+def columns(client, name="example_a"):
+    return [item.name for item in read(client, name).schema]
+
+
+@pytest.mark.criterio("13-C06")
+def test_fake_keeps_the_columns_when_the_sql_text_is_the_same(deploy_bigquery):
+    found = stale(deploy_bigquery)
+    found.view_query, found.description = SQL, "Example"
+
+    deploy_bigquery.update_table(found, ["view_query", "description", "labels"], retry=None)
+
+    assert columns(deploy_bigquery) == ["example_old"]
+    assert read(deploy_bigquery, "example_a").description == "Example"
+
+
+@pytest.mark.criterio("13-C11")
+def test_fake_can_keep_the_columns_of_a_view(deploy_bigquery):
+    deploy_bigquery.keeps_columns.add("example_a")
+    found = stale(deploy_bigquery)
+    other = stale(deploy_bigquery, "example_b")
+    found.view_query = other.view_query = f"{SQL} "
+
+    deploy_bigquery.update_table(found, ["view_query"], retry=None)
+    deploy_bigquery.update_table(other, ["view_query"], retry=None)
+
+    assert read(deploy_bigquery, "example_a").view_query == f"{SQL} "
+    assert columns(deploy_bigquery) == ["example_old"]
+    assert columns(deploy_bigquery, "example_b") == ["example_new"]
+
+
+@pytest.mark.criterio("13-C20")
+def test_fake_read_errors_start_after_the_write_of_the_view(deploy_bigquery):
+    deploy_bigquery.read_errors_after["example_a"] = api_exceptions.ServiceUnavailable("down")
+    found = stale(deploy_bigquery)
+    other = stale(deploy_bigquery, "example_b")
+    other.view_query = found.view_query = f"{SQL} "
+
+    deploy_bigquery.update_table(other, ["view_query"], retry=None)
+    assert columns(deploy_bigquery) == ["example_old"]
+    deploy_bigquery.update_table(found, ["view_query"], retry=None)
+
+    with pytest.raises(api_exceptions.ServiceUnavailable):
+        read(deploy_bigquery, "example_a")
+    assert columns(deploy_bigquery, "example_b") == ["example_new"]
+
+
+@pytest.mark.criterio("13-C21")
+@pytest.mark.parametrize("field", ["schema", "expires", "friendly_name", "view_use_legacy_sql"])
+def test_fake_still_refuses_every_other_field(deploy_bigquery, field):
+    found = stale(deploy_bigquery)
+
+    with pytest.raises(Forbidden):
+        deploy_bigquery.update_table(found, ["view_query", field], retry=None)
+
+    assert deploy_bigquery.writes == []
+    assert columns(deploy_bigquery) == ["example_old"]
+
+
 # --- Scritture ammesse -----------------------------------------------------------------------
 
 
