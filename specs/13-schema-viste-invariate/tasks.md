@@ -106,7 +106,7 @@ Nota sui controlli:
   3. Completare `_Planner._action` con i casi di `refresh` della tabella del piano.
   4. Conservare in `_Content` le colonne della prova a secco.
 
-### [ ] T06 – Scrittura, rilettura ed esiti
+### [x] T06 – Scrittura, rilettura ed esiti
 
 - Criteri: 13-C06, 13-C09, 13-C10, 13-C11, 13-C18, 13-C20
 - Dipende da: T02, T05

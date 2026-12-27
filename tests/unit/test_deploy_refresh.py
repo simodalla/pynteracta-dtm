@@ -12,10 +12,11 @@ import pytest
 from bigquery_fakes import CUSTOM_DATASET, FakeObject, FakeQuery, column
 from google.api_core import exceptions as api_exceptions
 
-from pynteracta_dtm import _views, deploy
+from pynteracta_dtm import _views, deploy, views
 from pynteracta_dtm._bigquery import WRITE_TIMEOUT
 from pynteracta_dtm.config import DEFAULT_MAX_BYTES_BILLED
-from pynteracta_dtm.exceptions import BigQueryError
+from pynteracta_dtm.content import same_text
+from pynteracta_dtm.exceptions import BigQueryError, DeployStoppedError
 
 SQL = "SELECT example_id FROM example_read.EXAMPLE_TABLE"
 HEADER = '/* pynteracta-dtm\ndescription = "Example"\n*/\n'
@@ -39,6 +40,11 @@ FORCE = (
     "its columns give its name with --force too"
 )
 OTHER = "SELECT example_id, 1 AS example_n FROM example_read.EXAMPLE_TABLE"
+STILL = (
+    "BigQuery did not update its columns after the write: save the view again from the BigQuery "
+    "console"
+)
+NOT_CHECKED = "its columns were not checked again after the write: check them with 'views check'"
 EDITED = {LABEL: _views.fingerprint("SELECT 5 AS example_n", None)}
 
 
@@ -532,3 +538,308 @@ def test_equal_file_that_is_not_valid_locally_is_not_refreshed(deploy_bigquery, 
 
     assert (view.action, view.warnings) == ("unchanged", (NOT_COMPARED,))
     assert dry_runs(deploy_bigquery) == []
+
+
+# --- Scrittura e rilettura -------------------------------------------------------------------
+
+
+def outcomes(report):
+    return {view.name: view.outcome for view in report.views}
+
+
+def sent(write):
+    return write.resource["view"]["query"]
+
+
+@pytest.mark.criterio("13-C06")
+@pytest.mark.parametrize("ending", ["", "\n", " ;\r\n"], ids=["none", "newline", "semicolon"])
+def test_refresh_writes_the_view_once_with_another_text(
+    deploy_bigquery, content_repo, stale, run, ending
+):
+    published = stale(file=SQL + ending, labels={**mark(), "example_team": "x"})
+    etag = published.etag
+
+    report = run("example_a", refresh=True)
+
+    (view,) = report.views
+    assert (view.action, view.outcome, view.stale_schema) == ("refresh", "refreshed", False)
+    assert (view.columns, view.warnings) == (CHANGES, ())
+    (write,) = deploy_bigquery.writes
+    assert (write.method, write.etag) == ("update_table", etag)
+    assert set(write.fields) == {"view_query", "description", "labels"}
+    assert set(write.resource) == {"view", "description", "labels"}
+    # Lo stesso identico testo non farebbe ricalcolare le colonne a BigQuery.
+    assert sent(write) != SQL
+    assert same_text(sent(write), SQL)
+    assert sent(write).startswith(SQL)
+    assert published.view_query == sent(write)
+    assert published.columns == NEW
+    assert published.labels == {**mark(), "example_team": "x"}
+    assert published.description is None
+    # Dopo la scrittura c'è una sola rilettura, e nient'altro.
+    assert deploy_bigquery.methods()[-3:] == ["update_table", "get_table", "close"]
+    assert report.downstream == ()
+
+
+@pytest.mark.criterio("13-C06")
+def test_after_a_refresh_the_view_is_equal_and_unchanged(deploy_bigquery, content_repo, stale, run):
+    stale()
+    run("example_a", refresh=True)
+    deploy_bigquery.writes.clear()
+
+    assert [r.outcome for r in views.diff_views(content_repo.profile())] == ["equal"]
+    for options in ({}, {"refresh": True}):
+        names = ("example_a",) if options else ()
+        (view,) = run(*names, **options).views
+        assert (view.action, view.outcome) == ("unchanged", "unchanged")
+        assert (view.columns, view.stale_schema, view.warnings) == (None, False, ())
+    assert deploy_bigquery.writes == []
+    (checked,) = views.check_views(content_repo.profile())
+    assert (checked.stale_schema, checked.warnings) == (False, ())
+
+
+@pytest.mark.criterio("13-C06")
+def test_second_refresh_sends_the_text_of_the_file_again(deploy_bigquery, stale, run):
+    published = stale()
+    texts = []
+    for columns in (NEW, [column("example_newer")], [column("example_newest")]):
+        deploy_bigquery.query_result = FakeQuery(columns=columns)
+
+        assert outcomes(run("example_a", refresh=True)) == {"example_a": "refreshed"}
+
+        assert published.columns == columns
+        texts.append(published.view_query)
+    # Le due forme si alternano: il testo non cresce.
+    assert texts == [f"{SQL} ", SQL, f"{SQL} "]
+    assert [sent(write) for write in deploy_bigquery.writes] == texts
+
+
+@pytest.mark.criterio("13-C06")
+def test_pasted_header_is_replaced_by_the_text_of_the_file(deploy_bigquery, stale, run):
+    published = stale(sql=f"/* pynteracta-dtm\n*/\n{SQL}", file=SQL, labels=mark())
+
+    assert outcomes(run("example_a", refresh=True)) == {"example_a": "refreshed"}
+    assert published.view_query == SQL
+
+
+@pytest.mark.criterio("13-C06")
+def test_views_are_refreshed_in_the_order_of_their_dependencies(deploy_bigquery, stale, run):
+    stale("example_a", sql=f"SELECT * FROM {CUSTOM_DATASET}.example_z")
+    stale("example_z")
+
+    report = run("example_a", "example_z", refresh=True)
+
+    assert [view.name for view in report.views] == ["example_z", "example_a"]
+    assert outcomes(report) == {"example_z": "refreshed", "example_a": "refreshed"}
+    assert [write.name for write in deploy_bigquery.writes] == ["example_z", "example_a"]
+    # Aggiornare le colonne non cambia ciò che le altre viste vedono: nessuna prova ripetuta.
+    assert len(dry_runs(deploy_bigquery)) == 2  # noqa: PLR2004
+
+
+@pytest.mark.criterio("13-C09")
+@pytest.mark.parametrize(
+    ("labels", "warning"),
+    [({"example_team": "x"}, ADOPT), (EDITED, FORCE)],
+    ids=["unmarked", "edited"],
+)
+def test_refresh_alone_writes_only_the_mark_of_a_view_that_is_not_managed(
+    deploy_bigquery, stale, run, labels, warning
+):
+    published = stale(labels=labels)
+
+    (view,) = run("example_a", refresh=True).views
+
+    assert (view.action, view.outcome, view.stale_schema) == ("mark", "marked", True)
+    assert view.warnings == (warning,)
+    (write,) = deploy_bigquery.writes
+    assert (write.fields, set(write.resource)) == (("labels",), {"labels"})
+    assert (published.view_query, published.columns) == (SQL, OLD)
+    assert published.labels == {**labels, **mark()}
+
+
+@pytest.mark.criterio("13-C09")
+@pytest.mark.parametrize(
+    ("labels", "option"),
+    [({"example_team": "x"}, "adopt"), (EDITED, "force")],
+    ids=["adopt", "force"],
+)
+def test_view_that_is_not_managed_is_refreshed_with_its_option(
+    deploy_bigquery, stale, run, labels, option
+):
+    published = stale(labels=labels)
+
+    (view,) = run("example_a", refresh=True, **{option: True}).views
+
+    assert (view.action, view.outcome, view.stale_schema) == ("refresh", "refreshed", False)
+    (write,) = deploy_bigquery.writes
+    assert set(write.fields) == {"view_query", "description", "labels"}
+    assert (published.view_query, published.columns) == (f"{SQL} ", NEW)
+    assert published.labels == {**labels, **mark()}
+    assert outcomes(run()) == {"example_a": "unchanged"}
+
+
+@pytest.mark.criterio("13-C10")
+@pytest.mark.parametrize("with_file", [True, False])
+def test_stale_view_that_is_not_named_is_not_written(
+    deploy_bigquery, content_repo, stale, run, with_file
+):
+    stale("example_a")
+    other = stale("example_b")
+    if not with_file:
+        (content_repo.views / "example_b.sql").unlink()
+
+    report = run("example_a", refresh=True)
+
+    assert outcomes(report) == {"example_a": "refreshed"}
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a"]
+    assert (other.view_query, other.columns) == (SQL, OLD)
+
+
+@pytest.mark.criterio("13-C11")
+def test_columns_that_bigquery_does_not_update_give_stale(deploy_bigquery, stale, run):
+    kept = stale("example_a")
+    stale("example_b")
+    deploy_bigquery.keeps_columns.add("example_a")
+
+    report = run("example_a", "example_b", refresh=True)
+
+    assert outcomes(report) == {"example_a": "stale", "example_b": "refreshed"}
+    first, second = report.views
+    assert (first.action, first.stale_schema, first.columns) == ("refresh", True, CHANGES)
+    assert first.warnings == (STILL,)
+    assert (second.stale_schema, second.warnings) == (False, ())
+    # La scrittura è avvenuta e non si ripete.
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a", "example_b"]
+    assert (kept.view_query, kept.columns) == (f"{SQL} ", OLD)
+    assert (report.stopped, report.downstream_error) == (None, None)
+
+
+@pytest.mark.criterio("13-C11")
+def test_columns_that_changed_again_give_stale(deploy_bigquery, content_repo, stale):
+    stale()
+    profile = content_repo.profile()
+    plan = deploy.plan_views(profile, ["example_a"], refresh=True)
+    deploy_bigquery.query_result = FakeQuery(columns=[column("example_other")])
+
+    (view,) = deploy.deploy_views(profile, plan).views
+
+    # BigQuery riporta colonne che non sono quelle della prova del piano.
+    assert (view.outcome, view.stale_schema, view.warnings) == ("stale", True, (STILL,))
+
+
+@pytest.mark.criterio("13-C20")
+@pytest.mark.parametrize(
+    "error",
+    [api_exceptions.ServiceUnavailable("down"), api_exceptions.Forbidden("no"), ConnectionError()],
+    ids=["unavailable", "forbidden", "network"],
+)
+def test_columns_that_cannot_be_read_again_are_a_warning(deploy_bigquery, stale, run, error):
+    stale("example_a")
+    stale("example_b")
+    deploy_bigquery.read_errors_after["example_a"] = error
+
+    report = run("example_a", "example_b", refresh=True)
+
+    first, second = report.views
+    assert (first.outcome, first.stale_schema, first.columns) == ("refreshed", None, CHANGES)
+    assert first.warnings == (NOT_CHECKED,)
+    assert (second.outcome, second.stale_schema, second.warnings) == ("refreshed", False, ())
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a", "example_b"]
+    assert report.stopped is None
+
+
+@pytest.mark.criterio("13-C20")
+def test_interruption_while_reading_again_does_not_make_the_write_uncertain(
+    deploy_bigquery, content_repo, stale
+):
+    stale("example_a")
+    stale("example_b")
+    deploy_bigquery.read_errors_after["example_a"] = KeyboardInterrupt()
+    profile = content_repo.profile()
+    plan = deploy.plan_views(profile, ["example_a", "example_b"], refresh=True)
+
+    with pytest.raises(DeployStoppedError) as raised:
+        deploy.deploy_views(profile, plan)
+
+    report = raised.value.report
+    assert report.stopped == "interrupted"
+    assert outcomes(report) == {"example_a": "refreshed", "example_b": "not_attempted"}
+    assert (report.views[0].stale_schema, report.views[0].found) == (None, None)
+    assert [write.name for write in deploy_bigquery.writes] == ["example_a"]
+
+
+@pytest.mark.criterio("13-C18")
+def test_refresh_writes_the_description_too(deploy_bigquery, content_repo, stale, run):
+    published = stale(description="Old", file=HEADER + SQL)
+
+    (view,) = run("example_a", refresh=True).views
+
+    assert (view.action, view.outcome, view.changed) == ("refresh", "refreshed", ("description",))
+    assert (view.stale_schema, view.warnings) == (False, ())
+    (write,) = deploy_bigquery.writes
+    assert write.resource["description"] == "Example"
+    assert (published.view_query, published.description) == (f"{SQL} ", "Example")
+    assert (published.columns, published.labels) == (NEW, mark(SQL, "Example"))
+    assert [r.outcome for r in views.diff_views(content_repo.profile())] == ["equal"]
+
+
+# --- Vista da aggiornare che dipende da una sostituita ---------------------------------------
+
+
+USER = f"SELECT * FROM {CUSTOM_DATASET}.example_base"
+NEWER = [column("example_newer")]
+
+
+@pytest.fixture
+def chain(deploy_bigquery, content_repo, stale):
+    """``example_user`` legge tutto da ``example_base``, che il piano sostituisce."""
+    stale("example_base", file=OTHER)
+    stale("example_user", sql=USER)
+    return deploy_bigquery
+
+
+@pytest.mark.criterio("13-C06")
+def test_view_to_refresh_is_tried_again_after_the_view_it_uses(chain, content_repo, run):
+    chain.dry_runs_after["example_base"] = {"example_base": FakeQuery(columns=NEWER)}
+
+    report = run("example_base", "example_user", refresh=True)
+
+    assert [(v.name, v.action, v.outcome) for v in report.views] == [
+        ("example_base", "replace", "replaced"),
+        ("example_user", "refresh", "refreshed"),
+    ]
+    # Le colonne attese sono quelle della prova ripetuta, non quelle del piano.
+    assert report.views[1].stale_schema is False
+    assert chain.datasets[CUSTOM_DATASET]["example_user"].columns == NEWER
+    tried = [call.target for call in dry_runs(chain) if "example_base" in call.target]
+    assert tried[:2] == [USER, USER]
+    assert [write.name for write in chain.writes] == ["example_base", "example_user"]
+
+
+@pytest.mark.criterio("13-C06")
+def test_view_to_refresh_that_is_refused_after_the_view_it_uses_stops(chain, content_repo):
+    chain.dry_runs_after["example_base"] = {"example_base": refused()}
+    profile = content_repo.profile()
+    plan = deploy.plan_views(profile, ["example_base", "example_user"], refresh=True)
+
+    with pytest.raises(DeployStoppedError) as raised:
+        deploy.deploy_views(profile, plan)
+
+    report = raised.value.report
+    assert report.stopped == "invalid"
+    user = report.views[1]
+    assert (user.action, user.outcome, user.step) == ("refresh", "invalid", "dry_run")
+    assert "example_old" in user.reason
+    assert [write.name for write in chain.writes] == ["example_base"]
+
+
+@pytest.mark.criterio("13-C20")
+def test_view_tried_again_without_columns_is_not_checked_after_the_write(chain, run):
+    chain.dry_runs_after["example_base"] = {
+        "example_base": refused("limit", "bytesBilledLimitExceeded")
+    }
+
+    report = run("example_base", "example_user", refresh=True)
+
+    user = report.views[1]
+    assert (user.outcome, user.stale_schema, user.warnings) == ("refreshed", None, (NOT_CHECKED,))
