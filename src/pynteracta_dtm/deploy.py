@@ -117,7 +117,11 @@ class ViewDeploy:
         changed: per una vista pubblicata, cosa è diverso: ``sql``, ``description`` o tutte e due.
         diff: le differenze in formato unificato, dal pubblicato al file; per una vista da creare il
             testo intero.
-        columns: le colonne che cambiano; ``None`` se non cambiano o non si conoscono.
+        columns: le colonne che cambiano, oppure quelle non aggiornate; ``None`` se sono uguali a
+            quelle che BigQuery riporta o non si conoscono.
+        stale_schema: se le colonne sono non aggiornate: il SQL del file è uguale a quello
+            pubblicato, la vista restituisce già le colonne nuove e BigQuery riporta ancora le
+            vecchie.
         estimated_bytes: i byte che leggerebbe, dalla prova a secco.
         over_limit: se la stima supera il tetto ai byte del profilo; non blocca.
         depends_on: le altre viste del dataset personalizzato che il suo SQL cita.
@@ -134,6 +138,7 @@ class ViewDeploy:
     changed: tuple[DiffPart, ...] = ()
     diff: str | None = field(default=None, repr=False)
     columns: ColumnChanges | None = None
+    stale_schema: bool | None = False
     estimated_bytes: int | None = None
     over_limit: bool = False
     depends_on: tuple[str, ...] = ()
@@ -404,10 +409,32 @@ class _Planner:
         changed = _views.changed_parts(file, published)
         if not changed:
             managed = _views.marker_state(published) == "managed"
-            return ViewDeploy(name, "unchanged" if managed else "mark")
+            return self._equal(ViewDeploy(name, "unchanged" if managed else "mark"), published)
         diff = _views.unified_diff(name, changed, file, published)
         view = ViewDeploy(name, "replace", changed=tuple(changed), diff=diff)
         return self._checked(view, published)
+
+    def _equal(self, view: ViewDeploy, published: Published) -> ViewDeploy:
+        """La vista uguale al file, con le colonne non aggiornate se ne ha.
+
+        La prova a secco serve solo a confrontare le colonne e non cambia l'azione: dire che una
+        vista invariata è rotta spetta al controllo. Un file che non passa il controllo locale non
+        si prova.
+        """
+        tried = None if view.name in self.invalid else self.try_file(view.name)
+        if tried is None or tried.reason is not None or not tried.schema:
+            return replace(view, warnings=(_views.COLUMNS_NOT_COMPARED,))
+        return self._compared(view, published, tried)
+
+    def _compared(self, view: ViewDeploy, published: Published | None, tried: DryRun) -> ViewDeploy:
+        """La vista con le colonne della prova diverse da quelle riportate, e l'avviso con il
+        rimedio se sono non aggiornate.
+        """
+        columns, stale = _views.compared_columns(self.files[view.name].sql, published, tried)
+        if columns is None or not stale:
+            return replace(view, columns=columns)
+        warning = _views.columns_warning(view.name, columns, stale=True)
+        return replace(view, columns=columns, stale_schema=True, warnings=(*view.warnings, warning))
 
     def _checked(self, view: ViewDeploy, published: Published | None) -> ViewDeploy:
         """La vista da creare o sostituire dopo il controllo del file, che viene prima dei
@@ -430,8 +457,7 @@ class _Planner:
                 view, action="invalid", step="dry_run", reason=tried.reason, warnings=notes
             )
         view = replace(
-            view,
-            columns=_views.compared_columns(self.files[view.name].sql, published, tried)[0],
+            self._compared(view, published, tried),
             estimated_bytes=tried.estimated_bytes,
             over_limit=tried.over_limit,
         )
@@ -458,7 +484,9 @@ def plan_views(
     """Decide che cosa accadrebbe pubblicando i file, senza scrivere nulla.
 
     Legge i file e i metadati del dataset personalizzato e controlla con una prova a secco, senza
-    costi, ogni vista da creare o sostituire. Le viste pubblicate senza file non si toccano.
+    costi, ogni vista da creare o sostituire. Prova a secco anche le viste uguali al file, solo per
+    confrontarne le colonne con quelle che BigQuery riporta: se non sono aggiornate la vista lo
+    dice, con un avviso, e la sua azione non cambia. Le viste pubblicate senza file non si toccano.
 
     Args:
         resolved: il profilo risolto; servono ``project``, ``custom_dataset`` e ``content_dir``.

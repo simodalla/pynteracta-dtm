@@ -526,6 +526,12 @@ def compared_columns(
     return ColumnChanges(*changes), same_text(file_sql, published.sql)
 
 
+COLUMNS_NOT_COMPARED = (
+    "its columns could not be compared with those that BigQuery lists: check it with 'views check'"
+)
+"""L'avviso per una vista uguale al file di cui la prova a secco non ha dato le colonne."""
+
+
 def columns_warning(name: str, columns: ColumnChanges, *, stale: bool) -> str:
     """L'avviso sulle colonne di una vista con un file: quelle che il file cambierebbe, oppure
     quelle non aggiornate, con il comando che le aggiorna.

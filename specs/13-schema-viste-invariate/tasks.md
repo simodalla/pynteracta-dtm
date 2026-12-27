@@ -68,7 +68,7 @@ Nota sui controlli:
   4. In `deploy.py` usare `compared_columns` al posto di `_column_changes`, senza cambiare
      comportamento.
 
-### [ ] T04 – Piano: prova a secco delle viste con il SQL uguale
+### [x] T04 – Piano: prova a secco delle viste con il SQL uguale
 
 - Criteri: 13-C04, 13-C18 (senza `--refresh`), 13-C19 (senza `--refresh`)
 - Dipende da: T03

@@ -33,6 +33,7 @@ VIEW_KEYS = [
     "changed",
     "diff",
     "columns",
+    "stale_schema",
     "estimated_bytes",
     "over_limit",
     "depends_on",
