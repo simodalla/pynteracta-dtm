@@ -847,6 +847,10 @@ class _Publisher:
             return "unknown"
         marker = _views.fingerprint(content.file.sql, content.file.description)
         written = found.marker == marker and _views.marker_state(found) == "managed"
+        if view.action == "refresh" and content.published is not None:
+            # Il contrassegno può essere quello di prima: la nuova versione ha il testo inviato.
+            text = _refresh_text(content.file, content.published)
+            written = written and str(found.table.view_query or "") == text
         return "published" if written else "unknown"
 
     def _reread(self, view: ViewDeploy) -> Published:

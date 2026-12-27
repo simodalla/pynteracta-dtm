@@ -153,7 +153,7 @@ Nota sui controlli:
   si torna al piano. Controllare che alla fine non restino viste con il prefisso di prova.
 - Esito: <compilato a mano>
 
-### [ ] T09 – Errori della scrittura di una vista da aggiornare
+### [x] T09 – Errori della scrittura di una vista da aggiornare
 
 - Criteri: 13-C12
 - Dipende da: T06
@@ -165,6 +165,10 @@ Nota sui controlli:
   1. Scrivere i test. Gli errori passano dal codice della spec 07: se sono verdi subito il task è
      di soli test, e lo si annota qui.
   2. Correggere ciò che i test mostrano, se serve.
+- Esito: non è stato di soli test. La rilettura dopo un esito incerto dava `published` anche a
+  scrittura non avvenuta, perché il contrassegno di una vista da aggiornare è lo stesso di prima:
+  ora per l'azione `refresh` conta anche che il testo pubblicato sia quello inviato. Rifiuti,
+  limite di frequenza ed `etag` passavano già dal codice della spec 07.
 
 ### [ ] T10 – Viste a valle
 
