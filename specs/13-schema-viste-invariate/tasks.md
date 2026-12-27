@@ -222,7 +222,7 @@ Nota sui controlli:
   2. Completare docstring di moduli, tipi e funzioni toccati, senza id di requisiti.
   3. Controllare che `docs/api/views.md` mostri i campi nuovi con la build del sito.
 
-### [ ] T13 – Log, segreti e isolamento
+### [x] T13 – Log, segreti e isolamento
 
 - Criteri: 13-C14, 13-C21, 13-C22
 - Dipende da: T11
@@ -237,6 +237,12 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiungere il conteggio `stale_columns` agli eventi del piano e della fine.
   3. Aggiungere i file della spec 13 all'elenco dei file controllati.
+- Esito: il controllo dei valori finti cerca i nomi tra apici inversi seguiti da un punto, e nei
+  documenti del metodo trova così anche i nomi di file e moduli del repository (`deploy.py`,
+  `catalog.md`). Per i soli tre file della spec 13 il test toglie quei nomi, presi dai file che
+  esistono in `src/pynteracta_dtm/` e `docs/usage/`; per gli altri file il controllo è quello di
+  prima. Senza nulla da pubblicare l'evento della fine non c'è, come prima: il conteggio sta nel
+  solo evento del piano.
 
 ### [ ] T14 – Guida per l'agente
 

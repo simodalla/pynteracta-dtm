@@ -20,8 +20,8 @@ ricalcolare. Lo stesso si dice, dopo la pubblicazione, delle viste a valle, che 
 
 Viste non valide e rifiuti sono esiti del piano, non errori. Nessuna funzione chiede conferme,
 scrive sullo standard output o legge lo standard input. I log riportano nomi delle viste,
-conteggi, byte ed esiti: mai il testo SQL, le descrizioni, i nomi delle colonne o i motivi di
-BigQuery.
+conteggi, byte ed esiti, e quante viste hanno le colonne non aggiornate: mai il testo SQL, le
+descrizioni, i nomi delle colonne o i motivi di BigQuery.
 """
 
 from __future__ import annotations
@@ -562,13 +562,25 @@ class _Planner:
 
 
 def _log_views(
-    event: str, dataset: str, views: Sequence[ViewDeploy], key: str, **values: str | None
+    event: str,
+    dataset: str,
+    views: Sequence[ViewDeploy],
+    key: str,
+    *,
+    downstream: Sequence[ViewCheck] = (),
+    **values: str | None,
 ) -> None:
-    """Un evento con i conteggi e, al livello di dettaglio, uno per vista."""
+    """Un evento con i conteggi e, al livello di dettaglio, uno per vista.
+
+    Delle colonne non aggiornate va nei log solo quante viste le hanno, a valle comprese.
+    """
     for view in views:
         _log.debug(f"{event}.view", view=view.name, **{key: getattr(view, key)})
     counts = Counter(str(getattr(view, key)) for view in views)
-    _log.info(event, dataset=dataset, count=len(views), **counts, **values)
+    stale = {view.name for view in (*views, *downstream) if view.stale_schema}
+    _log.info(
+        event, dataset=dataset, count=len(views), **counts, stale_columns=len(stale), **values
+    )
 
 
 def plan_views(
@@ -1039,7 +1051,14 @@ def deploy_views(resolved: ResolvedProfile, plan: DeployPlan) -> DeployReport:
     finally:
         client.close()
     report = publisher.report()
-    _log_views("views.deployed", target.dataset, report.views, "outcome", stopped=report.stopped)
+    _log_views(
+        "views.deployed",
+        target.dataset,
+        report.views,
+        "outcome",
+        downstream=report.downstream,
+        stopped=report.stopped,
+    )
     if report.stopped is not None:
         error = UncertainWriteError if report.stopped == "uncertain" else DeployStoppedError
         raise error(f"the deploy stopped: {_STOPPED[report.stopped]}", report)
