@@ -128,7 +128,7 @@ Nota sui controlli:
   4. In `_Publisher._publish` ripetere la prova quando serve, registrare l'esito e rileggere una
      volta le colonne.
 
-### [ ] T07 – Test dal vivo di `--refresh`
+### [x] T07 – Test dal vivo di `--refresh`
 
 - Criteri: 13-C17
 - Dipende da: T06

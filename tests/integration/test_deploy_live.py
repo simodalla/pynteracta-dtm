@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Pubblicazione su un dataset personalizzato reale (spec 07), verifica manuale facoltativa.
+"""Pubblicazione su un dataset personalizzato reale (spec 07 e 13), verifica manuale facoltativa.
 
 È il solo test che **scrive** su BigQuery. Usa le variabili di ``tests/integration/conftest.py``,
 compresa ``DTM_IT_CUSTOM_DATASET``, e parte solo con ``DTM_IT_ALLOW_WRITES=1``.
@@ -8,10 +8,14 @@ Crea viste con il prefisso riservato ``zz_pynteracta_dtm_test_`` e un nome casua
 dati del datamart; se una vista con quel nome c'è già, si ferma prima di scrivere. Alla fine, anche
 dopo un errore, elimina quelle viste e nessun'altra, e fallisce dicendo quante ne restano. Le
 asserzioni e i messaggi non riportano nomi o valori reali (RNF-003, RNF-007).
+
+Il test delle colonne non aggiornate (spec 13) aspetta qualche secondo tra un giro e l'altro:
+BigQuery rifiuta gli aggiornamenti troppo ravvicinati della stessa vista.
 """
 
 import os
 import secrets
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -32,6 +36,8 @@ ENV = (
 )
 ALLOW = "DTM_IT_ALLOW_WRITES"
 PREFIX = "zz_pynteracta_dtm_test_"
+# Secondi tra due giri di aggiornamenti delle stesse viste.
+PAUSE = 15
 
 
 def clean(client, dataset, names):
@@ -165,6 +171,45 @@ def test_changed_views_are_refused(live):
     edited = deploy.plan_views(live.profile)
     assert [found.action for found in edited.views] == ["refused"]
     assert outcomes(live.publish(view, force=True)) == ["replaced"]
+
+
+def columns(table):
+    return [field.name for field in table.schema]
+
+
+@pytest.mark.criterio("13-C17")
+def test_refresh_updates_the_columns_that_bigquery_lists(live):
+    """La seconda vista legge tutto dalla prima: BigQuery non ne ricalcola le colonne da sé.
+
+    I file finiscono con un a capo, come quelli veri: al primo giro il testo inviato è quello del
+    file con uno spazio in coda, al secondo torna quello del file. Se un esito è ``stale``, BigQuery
+    non ricalcola le colonne con quel testo: ci si ferma e si torna al piano della spec 13.
+    """
+    source, reader, _ = live.names
+    live.write(source, "SELECT 1 AS example_a\n")
+    live.write(reader, f"SELECT * FROM {live.place(source)}\n")
+    assert outcomes(live.publish()) == ["created", "created"]
+    listed = ["example_a"]
+    assert columns(live.table(reader)) == listed
+
+    for number, name in enumerate(("example_b", "example_c"), 2):
+        time.sleep(PAUSE)
+        live.write(source, f"SELECT {number} AS {name}\n")
+        assert outcomes(live.publish(source)) == ["replaced"]
+        assert columns(live.table(reader)) == listed, "BigQuery updated the columns by itself"
+        (checked,) = views.check_views(live.profile, [reader])
+        assert (checked.outcome, checked.stale_schema) == ("valid", True)
+
+        plan = deploy.plan_views(live.profile, [reader], refresh=True)
+        assert [view.action for view in plan.views] == ["refresh"]
+        report = deploy.deploy_views(live.profile, plan)
+
+        assert outcomes(report) == ["refreshed"]
+        assert [view.stale_schema for view in report.views] == [False]
+        listed = [name]
+        assert columns(live.table(reader)) == listed
+        assert [found.outcome for found in views.diff_views(live.profile, [reader])] == ["equal"]
+        assert outcomes(live.publish(reader, refresh=True)) == ["unchanged"]
 
 
 def test_what_bigquery_does_not_document(live, capsys):
