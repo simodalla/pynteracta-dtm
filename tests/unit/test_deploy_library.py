@@ -41,6 +41,10 @@ VIEW_KEYS = [
 ]
 
 
+# Una vista a valle di cui BigQuery non riporta colonne: non c'è nulla da confrontare.
+NOT_COMPARED = {"reason": None, "columns": None, "stale_schema": None, "warnings": []}
+
+
 @pytest.fixture
 def repo(deploy_bigquery, content_repo):
     """``example_b`` da sostituire, con il tipo di una colonna che cambia e una vista a valle."""
@@ -73,7 +77,7 @@ def test_json_of_a_plan(repo):
         "retyped": [{"name": "example_n", "published": "INTEGER", "file": "STRING"}],
     }
     assert data["views"][0]["changed"] == ["sql"]
-    assert data["downstream"] == [{"name": "example_user", "outcome": None, "reason": None}]
+    assert data["downstream"] == [{"name": "example_user", "outcome": None, **NOT_COMPARED}]
     assert data["warnings"] == []
 
 
@@ -89,7 +93,7 @@ def test_json_of_a_report(repo):
         ("example_c", "created"),
     ]
     assert all(list(view) == VIEW_KEYS for view in data["views"])
-    assert data["downstream"] == [{"name": "example_user", "outcome": "valid", "reason": None}]
+    assert data["downstream"] == [{"name": "example_user", "outcome": "valid", **NOT_COMPARED}]
     assert (data["stopped"], data["downstream_error"]) == (None, None)
 
 

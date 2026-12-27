@@ -170,7 +170,7 @@ Nota sui controlli:
   ora per l'azione `refresh` conta anche che il testo pubblicato sia quello inviato. Rifiuti,
   limite di frequenza ed `etag` passavano già dal codice della spec 07.
 
-### [ ] T10 – Viste a valle
+### [x] T10 – Viste a valle
 
 - Criteri: 13-C13
 - Dipende da: T06

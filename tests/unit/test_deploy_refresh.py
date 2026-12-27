@@ -632,8 +632,12 @@ def test_views_are_refreshed_in_the_order_of_their_dependencies(deploy_bigquery,
     assert [view.name for view in report.views] == ["example_z", "example_a"]
     assert outcomes(report) == {"example_z": "refreshed", "example_a": "refreshed"}
     assert [write.name for write in deploy_bigquery.writes] == ["example_z", "example_a"]
-    # Aggiornare le colonne non cambia ciò che le altre viste vedono: nessuna prova ripetuta.
-    assert len(dry_runs(deploy_bigquery)) == 2  # noqa: PLR2004
+    # Aggiornare le colonne non cambia ciò che le altre viste vedono: nessuna prova ripetuta
+    # prima di scrivere. Alla fine si prova solo la lettura della vista a valle.
+    methods = [m for m in deploy_bigquery.methods() if m in {"dry_run", "update_table"}]
+    assert methods == ["dry_run", "dry_run", "update_table", "update_table", "dry_run"]
+    assert [view.name for view in report.downstream] == ["example_a"]
+    assert report.downstream[0].stale_schema is False
 
 
 @pytest.mark.criterio("13-C09")

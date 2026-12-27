@@ -520,10 +520,18 @@ def compared_columns(
     """
     if published is None or published.table is None or published.legacy:
         return None, False
-    changes = column_changes(published.table.schema, tried.schema)
-    if changes is None:
+    columns = changed_columns(published.table.schema, tried.schema)
+    if columns is None:
         return None, False
-    return ColumnChanges(*changes), same_text(file_sql, published.sql)
+    return columns, same_text(file_sql, published.sql)
+
+
+def changed_columns(
+    reported: Iterable[SchemaField], found: Iterable[SchemaField]
+) -> ColumnChanges | None:
+    """Le colonne ``found`` diverse da quelle riportate; ``None`` come :func:`column_changes`."""
+    changes = column_changes(reported, found)
+    return None if changes is None else ColumnChanges(*changes)
 
 
 COLUMNS_NOT_COMPARED = (
@@ -532,13 +540,20 @@ COLUMNS_NOT_COMPARED = (
 """L'avviso per una vista uguale al file di cui la prova a secco non ha dato le colonne."""
 
 
-def columns_warning(name: str, columns: ColumnChanges, *, stale: bool) -> str:
-    """L'avviso sulle colonne di una vista con un file: quelle che il file cambierebbe, oppure
-    quelle non aggiornate, con il comando che le aggiorna.
+def columns_warning(
+    name: str, columns: ColumnChanges, *, stale: bool, has_file: bool = True
+) -> str:
+    """L'avviso sulle colonne di una vista: quelle che il file cambierebbe, oppure quelle non
+    aggiornate, con il comando che le aggiorna se la vista ha un file.
     """
     text = column_text((columns.removed, columns.added, columns.retyped))
     if not stale:
         return f"its columns differ from those of the published view: {text}"
+    if not has_file:
+        return (
+            f"BigQuery still lists its old columns ({text}) and it has no file: save it again "
+            "where it is managed"
+        )
     return (
         "BigQuery still lists the old columns of the published view, which already returns the "
         f"new ones: {text}. To update them: views deploy --refresh {name}"
