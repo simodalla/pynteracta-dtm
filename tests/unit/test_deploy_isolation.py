@@ -146,6 +146,22 @@ def test_fake_dry_runs_can_change_after_a_write(deploy_bigquery):
     assert [field.name for field in job.schema] == ["example_n"]
 
 
+@pytest.mark.criterio("13-C06")
+def test_fake_computes_the_columns_again_when_the_sql_text_changes(deploy_bigquery):
+    deploy_bigquery.add(
+        CUSTOM_DATASET, "example_a", FakeObject(view_query=SQL, columns=[column("example_old")])
+    )
+    deploy_bigquery.query_result = FakeQuery(columns=[column("example_new")])
+    found = read(deploy_bigquery, "example_a")
+    found.view_query = f"{SQL} "
+
+    deploy_bigquery.update_table(found, ["view_query"], retry=None, timeout=1)
+
+    changed = read(deploy_bigquery, "example_a")
+    assert changed.view_query == f"{SQL} "
+    assert [item.name for item in changed.schema] == ["example_new"]
+
+
 # --- Scritture ammesse -----------------------------------------------------------------------
 
 

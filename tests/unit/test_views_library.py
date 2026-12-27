@@ -62,6 +62,27 @@ def test_json_of_the_cli_is_the_result_of_the_library(repo, command, function):
     assert all(list(item) == KEYS[command[0]] for item in shown)
 
 
+@pytest.mark.criterio("13-C03")
+@pytest.mark.parametrize(
+    "command", [["check"], ["check", "--published"]], ids=["files", "published"]
+)
+def test_json_of_check_has_these_keys_and_values(repo, command):
+    result = repo.run("views", *command, "example_b", output="json")
+
+    (shown,) = json.loads(result.stdout)
+    assert list(shown.items()) == [
+        ("name", "example_b"),
+        ("outcome", "valid"),
+        ("step", None),
+        ("reason", None),
+        ("estimated_bytes", 1000),
+        ("over_limit", False),
+        ("depends_on", []),
+        ("affected_by", []),
+        ("warnings", []),
+    ]
+
+
 @pytest.mark.criterio("06-C16")
 def test_library_never_prints(repo, capsys):
     configure_logging("debug")
