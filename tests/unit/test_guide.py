@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""La guida per gli agenti: ``guide`` (spec 06, 07, 08, 09, 10 e 12)."""
+"""La guida per gli agenti: ``guide`` (spec 06, 07, 08, 09, 10, 12 e 13)."""
 
 from __future__ import annotations
 
@@ -416,3 +416,57 @@ def test_the_guide_lists_the_fields_of_the_table_of_tasks():
     assert tuple(re.findall(r"`(\w+)`", listed)) == SHORT_FIELDS
     assert "and with `--names` also" in listed
     assert "JSON and exported files have all the fields" in text
+
+
+# --- Colonne non aggiornate (spec 13) --------------------------------------------------------
+
+
+def bullet(title, start):
+    """Il punto elenco di una sezione che comincia con ``start``, su una riga sola."""
+    (found,) = re.findall(rf"(?ms)^##+ {title}\n(.*?)(?=^##+ |\Z)", content.guide_text())
+    (item,) = re.findall(rf"(?ms)^- {re.escape(start)}.*?(?=^- |\n\n|\Z)", found)
+    return " ".join(item.split())
+
+
+@pytest.mark.criterio("13-C16")
+def test_the_guide_tells_the_two_warnings_about_columns_apart():
+    text = section("Reading the result of `views check`")
+
+    for name in ("`columns`", "`stale_schema`", "`removed`", "`added`", "`retyped`"):
+        assert name in text
+    # Il file che cambierebbe le colonne, e le colonne non aggiornate.
+    assert "would lose, gain or change type" in text
+    assert "still lists the old columns" in text
+    assert "`SELECT *`" in text
+    for command in ("`catalog schema`", "`preview --fields`"):
+        assert command in text
+
+
+@pytest.mark.criterio("13-C16")
+def test_the_guide_says_what_to_tell_the_person_about_stale_columns():
+    text = section("Reading the result of `views check`")
+
+    assert "Tell the person which columns changed" in text
+    assert "`views deploy --refresh`" in text
+    assert "do not run it on your own" in text
+
+
+@pytest.mark.criterio("13-C16")
+def test_the_guide_says_when_an_agent_can_refresh():
+    text = bullet("Deploy", "`--refresh`")
+
+    assert "needs the names of the views" in text
+    for option in ("`--adopt`", "`--force`"):
+        assert option in text
+    assert "Use it only if the person asks for it after seeing the plan" in text
+
+
+@pytest.mark.criterio("13-C16")
+def test_the_guide_explains_the_action_and_the_outcomes_of_a_refresh():
+    text = section("Deploy")
+
+    for name in ("`refresh`", "`refreshed`", "`stale`", "`stale_schema`"):
+        assert name in text
+    assert "it is not an error" in text
+    assert "replaced or refreshed ones (`downstream`)" in text
+    assert "The views in `downstream` are never written" in text

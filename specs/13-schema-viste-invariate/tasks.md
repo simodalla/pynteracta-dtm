@@ -244,7 +244,7 @@ Nota sui controlli:
   prima. Senza nulla da pubblicare l'evento della fine non c'è, come prima: il conteggio sta nel
   solo evento del piano.
 
-### [ ] T14 – Guida per l'agente
+### [x] T14 – Guida per l'agente
 
 - Criteri: 13-C16
 - Dipende da: T11
