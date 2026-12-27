@@ -231,7 +231,11 @@ toccano.
   quando una colonna può aver cambiato nome. Con almeno una vista non valida esce con 7 (RF-023d)
   (spec 06). Per un file la cui vista è già pubblicata un avviso elenca le colonne tolte, aggiunte e
   con il tipo cambiato, senza toccare l'esito; un file che restituisce una colonna senza nome non è
-  valido (spec 07).
+  valido (spec 07). L'avviso distingue due casi: il file che cambierebbe le colonne, e le colonne
+  non aggiornate, cioè una vista con il SQL uguale al file di cui BigQuery riporta colonne che non
+  restituisce più, perché è cambiato ciò che legge. Nel secondo caso dice che la vista restituisce
+  già le colonne nuove e indica il rimedio di RF-019; le colonne e l'indicazione del caso arrivano
+  anche come dati nel JSON (spec 13).
 - RF-018. `views diff`: confronta i file con ciò che è pubblicato, SQL e descrizione, e mostra le
   differenze riga per riga. Gli esiti sono uguale, diversa, solo nel file, non gestita (pubblicata
   senza file) e conflitto (il nome è di un oggetto che non è una vista standard, o il file non è
@@ -250,7 +254,13 @@ toccano.
   con `--force`. Sostituire aggiorna la vista sul posto: cambiano solo SQL, descrizione e
   contrassegno. Pubblica ciò che il piano ha mostrato; se una vista è cambiata dopo il piano la
   scrittura è rifiutata. Ogni scrittura si invia una volta (RNF-005): al primo problema si ferma,
-  senza tornare indietro, e il resoconto dà l'esito di ogni vista (spec 07).
+  senza tornare indietro, e il resoconto dà l'esito di ogni vista (spec 07). Il piano prova a secco
+  anche le viste uguali al file e segnala quelle con le colonne non aggiornate (RF-017), che restano
+  invariate. Con `--refresh`, solo per le viste nominate, le fa aggiornare con una scrittura sul
+  posto che lascia il SQL uguale al file: l'azione è da aggiornare; dopo la scrittura una rilettura
+  dice se BigQuery riporta le colonne nuove (aggiornata) o ancora quelle vecchie (non aggiornata,
+  che non è un errore e non si ritenta). Una vista senza contrassegno o modificata a mano si
+  aggiorna solo se nominata anche con `--adopt` o `--force` (spec 13).
 - RF-020. Dipendenze tra viste: lo strumento le ricava e le usa per ordinare la pubblicazione e
   per dire quali viste sono toccate da una vista non più valida. Si ricavano dal SQL: sono i
   riferimenti ad altre viste del dataset personalizzato, con o senza progetto. `views check` dice
@@ -259,7 +269,9 @@ toccano.
   pubblica ogni vista dopo quelle da cui dipende; se la prova a secco la rifiuta, ma dipende da una
   dello stesso piano, la prova si ripete prima del suo turno. Dopo la pubblicazione riprova le viste
   a valle di quelle sostituite: una non valida fa uscire con 7, ma non annulla la pubblicazione
-  (spec 07).
+  (spec 07). Riprova anche le viste a valle di quelle aggiornate con `--refresh`, e per ogni vista a
+  valle valida dice se ha le colonne non aggiornate, con il rimedio se ha un file: non le scrive, e
+  il codice di uscita non cambia (spec 13).
 
 ### Tabelle ed esportazioni dichiarate
 
@@ -382,7 +394,10 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   vengono toccate. Una vista pubblicata è gestita se porta il contrassegno di RF-019 e l'impronta
   corrisponde a ciò che è pubblicato. Su una che non lo è si scrive solo se ha un file e, inoltre, è
   uguale al file, e allora si aggiunge il solo contrassegno, oppure una persona la indica per nome
-  con `--adopt` o `--force`. Una vista senza file non si tocca mai (spec 07). Una tabella è gestita
+  con `--adopt` o `--force`. Una vista senza file non si tocca mai (spec 07). Aggiornare le colonne
+  di una vista (RF-019) è sostituire una vista che ha un file, e segue le stesse regole: solo se
+  nominata, e solo se gestita o indicata con `--adopt` o `--force`; il SQL scritto resta uguale al
+  file (spec 13). Una tabella è gestita
   se porta il contrassegno dello strumento; un nome occupato da una vista o da una tabella senza
   contrassegno non si scrive mai, e una tabella senza dichiarazione non si tocca. La copia è
   generata dallo strumento dalla dichiarazione. La scadenza delle partizioni dichiarata con
@@ -593,4 +608,15 @@ Da chiudere prima o durante le prime spec.
   precisati RF-012 (campi predefiniti della tabella di `tasks list`), RF-013 (posizioni, forma breve,
   variabile e precedenza di `--output`, tabelle e JSON fuori da un terminale, byte con l'unità) e
   RF-024 (la guida descrive variabile, posizioni di `--output` e `--fields`). Primo uso e scoperta
-  dei comandi restano alla spec 13.
+  dei comandi restano a una spec successiva.
+- 2026-12-27: spec 13 (colonne non aggiornate delle viste invariate). Nessun requisito nuovo.
+  Precisati RF-017 (l'avviso sulle colonne distingue il file che le cambierebbe dalle colonne non
+  aggiornate, indica il rimedio e arriva anche come dato nel JSON), RF-019 (il piano prova a secco
+  anche le viste uguali al file; `--refresh`, solo con i nomi, fa aggiornare le colonne con una
+  scrittura sul posto; azione ed esiti nuovi), RF-020 (dopo la pubblicazione sono segnalate le viste
+  a valle con le colonne non aggiornate, senza scriverle) e RNF-004 (aggiornare le colonne è
+  sostituire una vista che ha un file, nominata, gestita o indicata con `--adopt` o `--force`),
+  senza allentarlo. Confermati per questo ambito gli attori di §2 che usano `views deploy`:
+  operatore, agente di programmazione assistita e utenza di servizio. La prova dal vivo ha mostrato
+  che BigQuery ricalcola le colonne quando il testo inviato è diverso da quello pubblicato, e non
+  quando è identico.

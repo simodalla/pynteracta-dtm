@@ -143,7 +143,7 @@ Nota sui controlli:
      `DTM_IT_ALLOW_WRITES`, che si salti.
   3. In `CONTRIBUTING.md` dire in una riga che cosa prova in più il test che scrive.
 
-### [ ] T08 – Prova dal vivo su BigQuery (manuale)
+### [x] T08 – Prova dal vivo su BigQuery (manuale)
 
 - Criteri: 13-C17 (verifica manuale della spec)
 - Chi: maintainer
@@ -151,7 +151,15 @@ Nota sui controlli:
   `uv run pytest -m integration tests/integration/test_deploy_live.py`. Conviene farlo prima di
   proseguire con T09: se l'esito è `stale`, o le colonne lette non sono quelle nuove, ci si ferma e
   si torna al piano. Controllare che alla fine non restino viste con il prefisso di prova.
-- Esito: <compilato a mano>
+- Esito: lanciata dal maintainer il 2026-12-27 dal branch della spec, con le variabili dei test dal
+  vivo: 5 test passati su 5 in 99 secondi, compreso `test_refresh_updates_the_columns_that_bigquery_lists`.
+  In tutti e due i giri la vista che legge tutto dall'altra aveva le colonne non aggiornate dopo la
+  sostituzione della prima, `views deploy --refresh` ha dato `refreshed`, BigQuery ha riportato le
+  colonne nuove e `views diff` ha dato `equal`. Il testo inviato era quello del file, che finisce
+  con un a capo, più uno spazio al primo giro, e quello del file al secondo: tutte e due le forme
+  fanno ricalcolare le colonne. Nessun esito `stale` e nessun rifiuto per il limite di frequenza
+  con la pausa di 15 secondi. La pulizia del test non ha segnalato viste rimaste. Annotato
+  dall'uscita del terminale, su indicazione del maintainer.
 
 ### [x] T09 – Errori della scrittura di una vista da aggiornare
 
@@ -270,7 +278,7 @@ Nota sui controlli:
   3. In `catalog.md` e `reading.md`: la nota su `catalog schema` e `preview --fields`.
   4. Tradurre le tre pagine nelle rispettive `.it.md`, senza cambiare titoli e ancore esistenti.
 
-### [ ] T16 – Chiusura: PRD e documenti
+### [x] T16 – Chiusura: PRD e documenti
 
 - Criteri: nessuno nuovo; chiude i "Requisiti nuovi" della spec
 - Dipende da: tutti i precedenti
@@ -282,6 +290,10 @@ Nota sui controlli:
      aggiungere la voce della spec 13 alla storia.
   4. Rileggere `CLAUDE.md` e `README.md`: lo Stack non cambia, perché non ci sono dipendenze nuove.
   5. Riportare qui l'esito di T08, se non è già annotato.
+- Esito: l'esito di T08 è annotato nel suo task. `CLAUDE.md` e `README.md` riletti: lo Stack non
+  cambia e il README descrive già `views deploy` senza entrare nelle opzioni, quindi restano come
+  sono. La sezione §2 del PRD resta «Da confermare» nel suo insieme, come dopo le spec precedenti:
+  la conferma per questo ambito è nella storia del documento.
 
 ## Copertura dei criteri
 
