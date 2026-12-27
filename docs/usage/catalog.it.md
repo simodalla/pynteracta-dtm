@@ -66,6 +66,11 @@ colonna. Le colonne annidate hanno una riga ciascuna, con il percorso puntato da
 schema (`parent.child.leaf`). Con `--output json` le colonne restano annidate: ognuna ha un elenco
 `fields` con le sue sottocolonne.
 
+Per una vista del dataset personalizzato queste sono le colonne che BigQuery ne riporta. Possono
+restare indietro rispetto a ciò che la vista restituisce, quando è cambiato qualcosa che la vista
+legge: si veda
+[Colonne che BigQuery non ha aggiornato](views.md#columns-that-bigquery-has-not-updated).
+
 Il nome va dato da solo, senza progetto né dataset: un nome che contiene `.` risulta non trovato.
 Un oggetto che manca, o di cui non si possono leggere i metadati, dà codice di uscita 5, con il
 dataset e l'oggetto nel messaggio.

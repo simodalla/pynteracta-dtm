@@ -63,6 +63,10 @@ every column. Nested columns get one row each, with their dotted path from the t
 (`parent.child.leaf`). With `--output json` the columns stay nested: each one has a `fields` list
 with its sub-columns.
 
+For a view of the custom dataset these are the columns that BigQuery lists for it. They can lag
+behind what the view returns, when something that the view reads has changed: see
+[Columns that BigQuery has not updated](views.md#columns-that-bigquery-has-not-updated).
+
 Give the name alone, without project or dataset: a name containing `.` is reported as not found.
 A missing object, or one whose metadata you may not read, gives exit code 5 with the dataset and
 object in the message.

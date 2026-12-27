@@ -255,7 +255,7 @@ Nota sui controlli:
   1. Scrivere i test e vederli fallire.
   2. Aggiornare `resources/guide.md` nelle parti su `views check` e `views deploy`.
 
-### [ ] T15 – Documentazione nelle due lingue
+### [x] T15 – Documentazione nelle due lingue
 
 - Criteri: 13-C16
 - Dipende da: T11
