@@ -434,9 +434,20 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
   `ruff`, `ty`, `pytest`. La libreria non configura il logging all'importazione. Le convenzioni
   comuni comprendono il sito della documentazione: costruito da Zensical, in inglese alla radice e
   in italiano sotto `/it/`, con il confronto delle lingue e le build `--strict` bloccanti e senza
-  indirizzi pubblicati che si rompono (ADR 0003, realizzato dalla spec 11).
+  indirizzi pubblicati che si rompono (ADR 0003, realizzato dalla spec 11). Comprendono anche la
+  numerazione e gli strumenti dei rilasci, con le differenze dell'ADR 0004 (RNF-014).
 - RNF-012. Dipendenza pulita da `pynteracta`: solo dalla sua interfaccia pubblica, con una
   versione minima dichiarata; nessun modulo privato importato. La dipendenza va in un solo verso.
+- RNF-013. Distribuzione: il pacchetto si installa per nome da PyPI, senza il repository, come
+  comando o come libreria. Una versione precisa si può installare di proposito e una precedente si
+  può rimettere. Gli stessi file stanno nella release di GitHub di quella versione, con le note
+  (ADR 0004).
+- RNF-014. Rilasci ripetibili e approvati: un numero di versione indica sempre lo stesso contenuto e
+  coincide con un tag del branch principale, che non si sposta e non si riusa. Il numero viene dai
+  messaggi dei commit. Si pubblica solo se sul commit del tag passano tutti i controlli della CI e i
+  test con la versione minima e con l'ultima di `pynteracta`, e solo dopo l'approvazione del
+  maintainer. Nessuna credenziale di pubblicazione è conservata. Dopo un guasto riprende una
+  persona, con i file già costruiti: nulla si ritenta da solo (ADR 0004).
 
 ## 5. Integrazioni esterne
 
@@ -450,6 +461,7 @@ Da confermare.
 | Interacta | etichette dei campi, facoltative | libreria `pynteracta`, con un suo profilo |
 | Repository dei contenuti | viste, dichiarazioni, guida dell'ente | cartella locale, di norma un repository git privato |
 | Timer del server | avvio dei comandi pianificati | esterno allo strumento, che non ha un proprio pianificatore |
+| PyPI e release di GitHub | distribuzione del pacchetto (RNF-013) | workflow di rilascio del repository, con trusted publishing; lo strumento installato non li usa |
 
 ## 6. Dati personali trattati
 
@@ -620,3 +632,6 @@ Da chiudere prima o durante le prime spec.
   operatore, agente di programmazione assistita e utenza di servizio. La prova dal vivo ha mostrato
   che BigQuery ricalcola le colonne quando il testo inviato è diverso da quello pubblicato, e non
   quando è identico.
+- 2026-12-27: ADR 0004. Rilasci su PyPI e GitHub, con la versione dai commit, l'approvazione del
+  maintainer e nessuna credenziale conservata. Aggiunti RNF-013 (distribuzione) e RNF-014 (rilasci
+  ripetibili e approvati); precisato RNF-011; PyPI e release di GitHub in §5. Li realizza la spec 14.
