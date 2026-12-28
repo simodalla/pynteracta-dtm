@@ -145,7 +145,7 @@ impostazioni su GitHub o PyPI.
      `check-tag` su quel tag deve passare.
   5. Commit `docs: procedura di rilascio e segnalazioni di sicurezza (14-T09)`.
 
-### [ ] T10 – Preparazione di PyPI e GitHub (manuale)
+### [x] T10 – Preparazione di PyPI e GitHub (manuale)
 
 - Criteri: 14-C05 (impostazioni), 14-C09 (nessun token)
 - Dipende da: T06, T09
@@ -155,7 +155,12 @@ impostazioni su GitHub o PyPI.
     repository `pynteracta-dtm`, workflow `release.yml`, ambiente `pypi`;
   - su GitHub, creare l'ambiente `pypi` con il maintainer come approvatore e i soli tag `v*` ammessi;
   - su GitHub, attivare le segnalazioni private di sicurezza.
-- Esito:
+- Esito: fatta dal maintainer il 2026-12-28. Su GitHub, riletto con l'API: ambiente `pypi` con il
+  maintainer come unico approvatore, "Prevent self-review" spento, nessuno scavalcamento per gli
+  amministratori e la sola regola per i tag `v*`; nessun segreto nell'ambiente né nel repository;
+  segnalazioni private attive. Al primo controllo mancavano l'approvatore e il divieto di
+  scavalcare, poi impostati. Il publisher in attesa su PyPI è confermato dal maintainer: da fuori non
+  si vede, lo proverà il primo rilascio (T11).
 
 ### [ ] T11 – Primo rilascio, 0.2.0 (manuale, dopo il merge)
 
