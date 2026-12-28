@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Release
+
+# Pubblica una versione al push del suo tag (spec 14, ADR 0004). La procedura, e che cosa fare
+# dopo un guasto, stanno in CONTRIBUTING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_CACHE_DIR: .uv-cache
+
+jobs:
+  tag:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tutta la storia: il commit del tag deve appartenere a main.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --no-project --python 3.12 scripts/release.py check-tag "$GITHUB_REF_NAME"
+
+  # Gli stessi controlli di ogni push, sul commit del tag. Il job `build` lascia nell'artefatto
+  # `dist` i pacchetti già passati da check_dist.py: sono quelli che si pubblicano.
+  ci:
+    name: CI
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+
+  # La dipendenza da pynteracta non ha un tetto: si prova con la versione più vecchia dichiarata
+  # e con l'ultima pubblicata, senza toccare uv.lock.
+  compat:
+    name: Tests (pynteracta ${{ matrix.pynteracta }})
+    needs: tag
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pynteracta: [minimum, latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Install the oldest pynteracta allowed
+        if: matrix.pynteracta == 'minimum'
+        run: |
+          minimum=$(uv run --no-sync scripts/release.py min-pynteracta)
+          uv pip install "pynteracta[google]==$minimum"
+      - name: Install the newest pynteracta
+        if: matrix.pynteracta == 'latest'
+        run: uv pip install --upgrade-package pynteracta "pynteracta[google]"
+      - run: uv pip show pynteracta
+      - run: uv run --no-sync pytest -m "not integration"
+
+  # L'ambiente `pypi` aspetta l'approvazione del maintainer. Nessuna credenziale conservata: PyPI
+  # riconosce questo workflow e dà un permesso temporaneo (trusted publishing).
+  pypi:
+    name: Publish to PyPI
+    needs: [ci, compat]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pynteracta-dtm/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      # Fissata a un commit, come l'azione della release: gira con il permesso di pubblicare, e un
+      # tag spostato da altri non deve cambiare che cosa esegue. Dependabot la aggiorna.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          # Al primo tentativo un file già su PyPI è un errore. Se una persona rilancia dopo un
+          # guasto, i file già arrivati si saltano e si caricano quelli che mancano.
+          skip-existing: ${{ github.run_attempt > 1 }}
+
+  github-release:
+    name: Publish the GitHub release
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Compare with the files on PyPI
+        run: uv run --no-project --python 3.12 scripts/release.py check-pypi "${GITHUB_REF_NAME#v}" dist
+      - name: Extract the release notes
+        run: uv run --no-project --python 3.12 scripts/release.py notes "${GITHUB_REF_NAME#v}" > notes.md
+      # Se la release esiste già, per un tentativo interrotto, la completa.
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          body_path: notes.md
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
+          fail_on_unmatched_files: true

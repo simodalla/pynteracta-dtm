@@ -1,6 +1,6 @@
 # pynteracta-dtm
 
-*Read this in Italian: [README.it.md](README.it.md).*
+*Read this in Italian: [README.it.md](https://github.com/simodalla/pynteracta-dtm/blob/main/README.it.md).*
 
 Unofficial, third-party Python library and command-line client for the BigQuery datamart that the
 Interacta™ platform makes available to its customers.
@@ -48,15 +48,29 @@ The same features are available from Python. See the
 [exports guide](https://simodalla.github.io/pynteracta-dtm/usage/exports/). The planned features arrive one
 at a time.
 
+## Installation
+
+The package is on [PyPI](https://pypi.org/project/pynteracta-dtm/) and needs Python 3.12 or later.
+With [`uv`](https://docs.astral.sh/uv/), as a command available on your `PATH`:
+
+```bash
+uv tool install pynteracta-dtm
+pynteracta-dtm --version
+```
+
+The [installation guide](https://simodalla.github.io/pynteracta-dtm/getting-started/installation/)
+covers `pipx` and `pip`, the optional extras for YAML and Parquet, and how to install a given version
+on a server.
+
 ## Documentation
 
 The documentation is published at <https://simodalla.github.io/pynteracta-dtm/>.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development environment, the checks to run and the
-commit conventions.
+See [CONTRIBUTING.md](https://github.com/simodalla/pynteracta-dtm/blob/main/CONTRIBUTING.md) for the
+development environment, the checks to run and the commit conventions.
 
 ## License
 
-[Apache-2.0](LICENSE).
+[Apache-2.0](https://github.com/simodalla/pynteracta-dtm/blob/main/LICENSE).

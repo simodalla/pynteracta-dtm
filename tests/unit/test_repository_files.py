@@ -239,3 +239,86 @@ def test_claude_md_has_nothing_left_to_prepare_in_spec_01():
 
     assert "da preparare nella spec 01" not in claude_md
     assert "da preparare con la spec 01" not in claude_md
+
+
+# --- README su PyPI (spec 14) -------------------------------------------------------------------
+
+
+@pytest.mark.criterio("14-C13")
+@pytest.mark.parametrize("name", ["README.md", "README.it.md"])
+def test_readme_has_no_relative_links(name):
+    # PyPI mostra README.md come descrizione, e lì un link relativo non porta a nulla.
+    readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+    targets = re.findall(r"\]\(([^)\s]+)", readme) + re.findall(
+        r"^\[[^\]]+\]:\s*(\S+)", readme, re.M
+    )
+
+    assert targets
+    assert [target for target in targets if not target.startswith("https://")] == []
+
+
+@pytest.mark.criterio("14-C13")
+@pytest.mark.parametrize("name", ["README.md", "README.it.md"])
+def test_readme_shows_how_to_install_from_pypi(name):
+    readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+
+    assert "https://pypi.org/project/pynteracta-dtm/" in readme
+    assert "\nuv tool install pynteracta-dtm\n" in readme
+
+
+# --- Procedura di rilascio e sicurezza (spec 14) ------------------------------------------------
+
+
+def _section(text: str, title: str) -> str:
+    """Il contenuto di una sezione Markdown, fino al titolo successivo dello stesso livello."""
+    level = title.partition(" ")[0]
+    after = text.split(f"\n{title}\n", maxsplit=1)[1]
+    return re.split(rf"^{level} ", after, maxsplit=1, flags=re.MULTILINE)[0]
+
+
+@pytest.fixture(scope="module")
+def releasing() -> str:
+    return _section((REPO_ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8"), "## Releasing")
+
+
+@pytest.mark.criterio("14-C15")
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        (
+            "### One-time setup",
+            ["`release.yml`", "`pypi`", "`v*`", "required reviewer", "vulnerability reporting"],
+        ),
+        (
+            "### Making a release",
+            [
+                "uv run semantic-release --noop version --print",
+                "uv run semantic-release version --no-commit --no-tag --no-changelog --no-push "
+                "--no-vcs-release --skip-build",
+                "uv run git-cliff --tag v0.3.0 -o CHANGELOG.md",
+                "git merge --no-ff release_0_3_0",
+                "git tag -a v0.3.0",
+                "git push origin v0.3.0",
+                "--patch",
+                "0.2.0",
+                "uv tool install",
+            ],
+        ),
+        ("### When a release stops halfway", ["Re-run failed jobs", "30 days", "never moved"]),
+        ("### Withdrawing a version", ["yank", "patch"]),
+    ],
+)
+def test_contributing_describes_each_part_of_a_release(releasing, title, expected):
+    section = _section(releasing, title)
+
+    assert [text for text in expected if text not in section] == []
+
+
+@pytest.mark.criterio("14-C15")
+def test_security_policy_is_private_and_covers_the_latest_minor():
+    policy = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+
+    assert "https://github.com/simodalla/pynteracta-dtm/security/advisories/new" in policy
+    assert "latest minor version" in policy
+    # La segnalazione passa da GitHub: nessun indirizzo di posta (RNF-003).
+    assert not re.search(r"[\w.+-]+@[\w-]+\.\w+", policy)

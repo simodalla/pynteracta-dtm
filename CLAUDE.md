@@ -75,8 +75,10 @@ minore, la stessa dell'hook di `pre-commit`), test con `pytest` e `pytest-cov`, 
 con Zensical (bloccato alla minore) e `mkdocstrings`, in inglese e in italiano, con le due build
 lanciate da `scripts/docs_site.py` come in `pynteracta`
 ([ADR 0003](specs/adr/0003-sito-della-documentazione-con-zensical-bilingue.md), spec 11; pubblica
-`docs/`: PRD, ADR e spec non vanno lì), CI su GitHub Actions. I comandi stanno nella
-Configurazione SDD; `CONTRIBUTING.md` li spiega a chi contribuisce.
+`docs/`: PRD, ADR e spec non vanno lì), CI su GitHub Actions. Rilasci su PyPI e GitHub con
+`python-semantic-release` per la versione e `git-cliff` per `CHANGELOG.md`
+([ADR 0004](specs/adr/0004-rilasci-su-pypi-e-github-approvati-dal-maintainer.md), dalla spec 14). I
+comandi stanno nella Configurazione SDD; `CONTRIBUTING.md` li spiega a chi contribuisce.
 
 Entrano con la spec che le usa, non prima: `pydantic-settings`.
 
@@ -123,4 +125,5 @@ docstring. Nomi tecnici di classi, funzioni e variabili in inglese. Eccezione, c
 `pynteracta`: l'interfaccia della CLI (help, prompt, messaggi) è in inglese; la documentazione
 pubblicata (`README.md` e `docs/`) è in inglese e ha la versione italiana (`pagina.it.md` accanto a
 ogni pagina di `docs/`, `README.it.md`), con i termini tecnici in inglese; `CONTRIBUTING.md` è solo
-in inglese (ADR 0003).
+in inglese (ADR 0003), come `SECURITY.md`; `CHANGELOG.md`, generato dai commit, ha i titoli in
+inglese e le voci in italiano (ADR 0004).

@@ -85,3 +85,25 @@ def test_sqlglot_is_a_direct_dependency_below_the_next_major():
 )
 def test_export_extras_are_declared(extra, names):
     assert set(_requirements(extra)) == names
+
+
+@pytest.mark.criterio("14-C12")
+def test_pynteracta_is_required_with_google_a_minimum_and_no_upper_bound():
+    # Senza tetto una minore nuova di pynteracta non chiede un rilascio di questo pacchetto: la
+    # compatibilità la prova il workflow di rilascio, con la minima e con l'ultima.
+    assert _requirements()["pynteracta"] == "pynteracta[google]>=0.21.0"
+
+
+@pytest.mark.criterio("14-C12")
+def test_metadata_declare_alpha_status_and_the_changelog():
+    package = metadata.metadata("pynteracta-dtm")
+    statuses = [
+        value
+        for value in package.get_all("Classifier") or []
+        if value.startswith("Development Status")
+    ]
+
+    assert statuses == ["Development Status :: 3 - Alpha"]
+    assert "Changelog, https://github.com/simodalla/pynteracta-dtm/blob/main/CHANGELOG.md" in (
+        package.get_all("Project-URL") or []
+    )
