@@ -243,12 +243,14 @@ def check_nav_titles(config: dict[str, Any]) -> list[str]:
 # --- README -------------------------------------------------------------------------------
 
 
-def normalize_readme_links(links: Counter[str], site_url: str) -> Counter[str]:
+def normalize_readme_links(links: Counter[str], site_url: str, repo_url: str = "") -> Counter[str]:
     """Link di `README.it.md` riportati ai gemelli inglesi, per il confronto.
 
     Una pagina del sito sotto `/it/` vale come la stessa pagina inglese, e il rimando a
-    `README.md` vale come il rimando a `README.it.md` del README inglese.
+    `README.md` vale come il rimando a `README.it.md` del README inglese. Il rimando può essere
+    relativo o l'indirizzo del file su GitHub, che funziona anche su PyPI (spec 14).
     """
+    blob = f"{repo_url.rstrip('/')}/blob/main/"
     italian_site = site_url.rstrip("/") + f"/{IT_DIR}/"
     english_site = site_url.rstrip("/") + "/"
     normalized: Counter[str] = Counter()
@@ -258,6 +260,8 @@ def normalize_readme_links(links: Counter[str], site_url: str) -> Counter[str]:
             twin = english_site + href.removeprefix(italian_site)
         elif href == README:
             twin = README_IT
+        elif repo_url and href == blob + README:
+            twin = blob + README_IT
         normalized[twin] += count
     return normalized
 
@@ -272,7 +276,9 @@ def readme_issues(root: Path, config: dict[str, Any]) -> list[str]:
     english_outline = page_outline(english.read_text(encoding="utf-8"), config)
     italian_outline = page_outline(italian.read_text(encoding="utf-8"), config)
     italian_outline.links = normalize_readme_links(
-        italian_outline.links, str(config.get("site_url") or "")
+        italian_outline.links,
+        str(config.get("site_url") or ""),
+        str(config.get("repo_url") or ""),
     )
     # GitHub e PyPI non leggono `{ #id }`: i titoli del README italiano hanno ancore italiane e
     # si confrontano solo per numero, livello e ordine

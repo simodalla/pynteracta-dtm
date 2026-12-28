@@ -1,6 +1,6 @@
 # pynteracta-dtm
 
-*Versione inglese: [README.md](README.md).*
+*Versione inglese: [README.md](https://github.com/simodalla/pynteracta-dtm/blob/main/README.md).*
 
 Libreria Python e client a riga di comando, non ufficiali e di terze parti, per il datamart
 BigQuery che la piattaforma Interacta™ mette a disposizione dei propri clienti.
@@ -51,15 +51,29 @@ la [guida alle tabelle](https://simodalla.github.io/pynteracta-dtm/it/usage/tabl
 [guida alle esportazioni](https://simodalla.github.io/pynteracta-dtm/it/usage/exports/). Le
 funzioni previste arrivano una alla volta.
 
+## Installazione
+
+Il pacchetto è su [PyPI](https://pypi.org/project/pynteracta-dtm/) e richiede Python 3.12 o
+successivo. Con [`uv`](https://docs.astral.sh/uv/), come comando disponibile nel `PATH`:
+
+```bash
+uv tool install pynteracta-dtm
+pynteracta-dtm --version
+```
+
+La [guida di installazione](https://simodalla.github.io/pynteracta-dtm/it/getting-started/installation/)
+spiega anche `pipx` e `pip`, gli extra facoltativi per YAML e Parquet, e come installare una versione
+precisa su un server.
+
 ## Documentazione
 
 La documentazione è pubblicata su <https://simodalla.github.io/pynteracta-dtm/it/>.
 
 ## Contribuire
 
-[CONTRIBUTING.md](CONTRIBUTING.md), in inglese, descrive l'ambiente di sviluppo, i controlli da
-eseguire e le convenzioni dei commit.
+[CONTRIBUTING.md](https://github.com/simodalla/pynteracta-dtm/blob/main/CONTRIBUTING.md), in inglese,
+descrive l'ambiente di sviluppo, i controlli da eseguire e le convenzioni dei commit.
 
 ## Licenza
 
-[Apache-2.0](LICENSE).
+[Apache-2.0](https://github.com/simodalla/pynteracta-dtm/blob/main/LICENSE).

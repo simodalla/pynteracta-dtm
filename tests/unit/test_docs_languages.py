@@ -431,6 +431,52 @@ def test_check_fails_on_diverging_italian_readme(
     assert expected in err
 
 
+_BLOB = "https://github.com/example/mini/blob/main"
+
+
+def _absolute_readmes(root: Path, italian_twin: str) -> Path:
+    """Coppia di README con i rimandi reciproci assoluti, come li vuole PyPI (spec 14)."""
+    site = _readmes(
+        root,
+        _README_IT.replace("(README.md)", f"({italian_twin})"),
+        _README_EN.replace("(README.it.md)", f"({_BLOB}/README.it.md)"),
+    )
+    config = site / "mkdocs.yml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + "\nrepo_url: https://github.com/example/mini\n",
+        encoding="utf-8",
+    )
+    return site
+
+
+@pytest.mark.criterio("14-C13")
+def test_check_accepts_readmes_that_link_each_other_with_absolute_addresses(
+    docs_site: ModuleType, tmp_path: Path, capsys
+) -> None:
+    root = _absolute_readmes(tmp_path, f"{_BLOB}/README.md")
+
+    assert docs_site.main(["check", "--root", str(root)]) == 0
+    assert "README" not in capsys.readouterr().err
+
+
+@pytest.mark.criterio("14-C13")
+@pytest.mark.parametrize(
+    "twin",
+    [
+        f"{_BLOB}/README.it.md/",
+        f"{_BLOB}/LICENSE",
+        "https://github.com/other/mini/blob/main/README.md",
+    ],
+)
+def test_check_rejects_a_wrong_absolute_link_to_the_other_readme(
+    docs_site: ModuleType, tmp_path: Path, capsys, twin: str
+) -> None:
+    root = _absolute_readmes(tmp_path, twin)
+
+    assert docs_site.main(["check", "--root", str(root)]) == 1
+    assert "README.it.md" in capsys.readouterr().err
+
+
 @pytest.mark.criterio("11-C13")
 def test_check_fails_on_italian_readme_without_english(
     docs_site: ModuleType, tmp_path: Path, capsys
@@ -1077,7 +1123,8 @@ def test_readmes_point_to_each_other_before_the_first_section(
     readme = (REPO_ROOT / name).read_text(encoding="utf-8")
     head, _, _ = readme.partition("\n## ")
 
-    assert f"]({other})" in head
+    # Indirizzo assoluto: README.md è anche la descrizione su PyPI (spec 14, 14-C13).
+    assert f"](https://github.com/simodalla/pynteracta-dtm/blob/main/{other})" in head
 
 
 @pytest.mark.criterio("11-C13")

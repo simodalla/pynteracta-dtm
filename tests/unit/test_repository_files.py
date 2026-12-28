@@ -239,3 +239,28 @@ def test_claude_md_has_nothing_left_to_prepare_in_spec_01():
 
     assert "da preparare nella spec 01" not in claude_md
     assert "da preparare con la spec 01" not in claude_md
+
+
+# --- README su PyPI (spec 14) -------------------------------------------------------------------
+
+
+@pytest.mark.criterio("14-C13")
+@pytest.mark.parametrize("name", ["README.md", "README.it.md"])
+def test_readme_has_no_relative_links(name):
+    # PyPI mostra README.md come descrizione, e lì un link relativo non porta a nulla.
+    readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+    targets = re.findall(r"\]\(([^)\s]+)", readme) + re.findall(
+        r"^\[[^\]]+\]:\s*(\S+)", readme, re.M
+    )
+
+    assert targets
+    assert [target for target in targets if not target.startswith("https://")] == []
+
+
+@pytest.mark.criterio("14-C13")
+@pytest.mark.parametrize("name", ["README.md", "README.it.md"])
+def test_readme_shows_how_to_install_from_pypi(name):
+    readme = (REPO_ROOT / name).read_text(encoding="utf-8")
+
+    assert "https://pypi.org/project/pynteracta-dtm/" in readme
+    assert "\nuv tool install pynteracta-dtm\n" in readme

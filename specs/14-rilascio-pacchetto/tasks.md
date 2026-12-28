@@ -102,7 +102,7 @@ impostazioni su GitHub o PyPI.
   2. Job `pypi` e `github-release`, con i commit delle azioni riletti da GitHub in quel momento.
   3. Commit `ci: pubblicazione su PyPI e release di GitHub (14-T06)`.
 
-### [ ] T07 – README installabile da PyPI, con link assoluti
+### [x] T07 – README installabile da PyPI, con link assoluti
 
 - Criteri: 14-C13
 - Dipende da: nessuno
