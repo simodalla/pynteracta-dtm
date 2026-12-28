@@ -1,6 +1,6 @@
 # 14 – Rilascio del pacchetto su PyPI e GitHub
 
-Stato: approvata
+Stato: chiusa
 Branch: `spec_14_rilascio-pacchetto`
 Requisiti del PRD: RNF-001, RNF-003, RNF-010, RNF-011, RNF-012, RNF-013, RNF-014
 Dipende da: spec 01 (build, `check_dist.py`, CI), spec 11 (sito nelle due lingue), ADR 0003, ADR 0004
