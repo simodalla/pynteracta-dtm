@@ -370,8 +370,8 @@ uv lock --upgrade-package typer   # a single one
 uv run pre-commit autoupdate      # pre-commit hook revisions
 ```
 
-`ty` is pinned to a minor version: `ty~=1.3.0` in the `dev` group of `pyproject.toml` and
-`rev: v1.3.0` for the `astral-sh/ty-pre-commit` hook. Moving to a new minor is a deliberate
+`ty` is pinned to a minor version: `ty~=1.5.0` in the `dev` group of `pyproject.toml` and
+`rev: v1.5.0` for the `astral-sh/ty-pre-commit` hook. Moving to a new minor is a deliberate
 change: bump both together and fix the new diagnostics in the same branch. Do not accept a
 Dependabot pull request, or keep a revision from `autoupdate`, that changes only one of the two.
 
