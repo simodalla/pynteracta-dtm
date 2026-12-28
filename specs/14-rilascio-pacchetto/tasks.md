@@ -61,7 +61,7 @@ impostazioni su GitHub o PyPI.
   2. Riga di comando, `check-tag` e `notes`, con messaggi in inglese e uscita 1 sui problemi.
   3. Commit `build: controllo del tag e note di rilascio (14-T03)`.
 
-### [ ] T04 – `scripts/release.py`: `pynteracta` minima e confronto con PyPI
+### [x] T04 – `scripts/release.py`: `pynteracta` minima e confronto con PyPI
 
 - Criteri: 14-C04 (versione minima), 14-C06 (stessi file)
 - Dipende da: T03

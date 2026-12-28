@@ -4,8 +4,11 @@
 I repository git sono temporanei e PyPI è simulato: nessun test usa la rete.
 """
 
+import hashlib
 import os
+import re
 import subprocess
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -170,3 +173,150 @@ def test_notes_fail_for_a_version_the_changelog_does_not_have(release_script, re
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "CHANGELOG.md has no section for 0.2" in captured.err
+
+
+# --- min-pynteracta ---------------------------------------------------------------------------
+
+
+@pytest.mark.criterio("14-C04")
+def test_min_pynteracta_is_the_minimum_of_the_metadata(release_script, capsys):
+    declared = [
+        requirement
+        for requirement in metadata.requires("pynteracta-dtm") or []
+        if re.match(r"pynteracta\b(?!-)", requirement)
+    ]
+
+    assert release_script.main(["min-pynteracta"]) == 0
+
+    minimum = capsys.readouterr().out.strip()
+    assert declared == [f"pynteracta[google]>={minimum}"]
+
+
+@pytest.mark.criterio("14-C04")
+@pytest.mark.parametrize(
+    "dependencies",
+    [
+        pytest.param('["pydantic>=2", "pynteracta-other>=1.0"]', id="missing"),
+        pytest.param('["pynteracta[google]"]', id="no-minimum"),
+        pytest.param('["pynteracta[google]==0.21.0"]', id="pinned"),
+    ],
+)
+def test_min_pynteracta_fails_without_a_declared_minimum(
+    release_script, tmp_path, capsys, dependencies
+):
+    (tmp_path / "pyproject.toml").write_text(
+        f"[project]\ndependencies = {dependencies}\n", encoding="utf-8"
+    )
+
+    assert release_script.main(["--root", str(tmp_path), "min-pynteracta"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "minimum version of pynteracta" in captured.err
+
+
+# --- check-pypi -------------------------------------------------------------------------------
+
+WHEEL = "pynteracta_dtm-0.2.1-py3-none-any.whl"
+SDIST = "pynteracta_dtm-0.2.1.tar.gz"
+MAX_WAIT_SECONDS = 120
+
+
+class FakePyPI:
+    """PyPI simulato: una risposta per lettura, l'ultima si ripete. ``None`` è una versione assente.
+
+    Sostituisce anche l'orologio dello script: le attese passano senza aspettare.
+    """
+
+    def __init__(self, *answers: dict[str, str] | None) -> None:
+        self.answers = list(answers)
+        self.reads = 0
+        self.now = 0.0
+
+    def published_files(self, version: str) -> dict[str, str]:
+        assert version == "0.2.1"
+        answer = self.answers[min(self.reads, len(self.answers) - 1)]
+        self.reads += 1
+        return answer or {}
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def dist(tmp_path: Path) -> Path:
+    folder = tmp_path / "dist"
+    folder.mkdir()
+    (folder / WHEEL).write_bytes(b"wheel")
+    (folder / SDIST).write_bytes(b"sdist")
+    return folder
+
+
+@pytest.fixture
+def hashes(dist: Path) -> dict[str, str]:
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in dist.iterdir()}
+
+
+def _check_pypi(release_script, monkeypatch, dist: Path, pypi: FakePyPI) -> int:
+    monkeypatch.setattr(release_script, "published_files", pypi.published_files)
+    monkeypatch.setattr(release_script.time, "monotonic", pypi.monotonic)
+    monkeypatch.setattr(release_script.time, "sleep", pypi.sleep)
+    return release_script.main(["check-pypi", "0.2.1", str(dist)])
+
+
+@pytest.mark.criterio("14-C06")
+def test_check_pypi_accepts_the_same_files(release_script, monkeypatch, dist, hashes):
+    pypi = FakePyPI(hashes)
+
+    assert _check_pypi(release_script, monkeypatch, dist, pypi) == 0
+    assert pypi.reads == 1
+
+
+@pytest.mark.criterio("14-C06")
+def test_check_pypi_waits_for_files_that_appear_late(release_script, monkeypatch, dist, hashes):
+    answers = [None, {WHEEL: hashes[WHEEL]}, hashes]
+    pypi = FakePyPI(*answers)
+
+    assert _check_pypi(release_script, monkeypatch, dist, pypi) == 0
+    assert pypi.reads == len(answers)
+
+
+@pytest.mark.criterio("14-C06")
+def test_check_pypi_rejects_different_contents_at_once(
+    release_script, monkeypatch, capsys, dist, hashes
+):
+    pypi = FakePyPI({**hashes, SDIST: "0" * 64})
+
+    assert _check_pypi(release_script, monkeypatch, dist, pypi) == 1
+    assert f"{SDIST} on PyPI is not the file built here" in capsys.readouterr().err
+    # Un contenuto diverso non cambia aspettando.
+    assert pypi.reads == 1
+
+
+@pytest.mark.criterio("14-C06")
+def test_check_pypi_gives_up_on_a_missing_file(release_script, monkeypatch, capsys, dist, hashes):
+    pypi = FakePyPI({WHEEL: hashes[WHEEL]})
+
+    assert _check_pypi(release_script, monkeypatch, dist, pypi) == 1
+    assert f"{SDIST} is not on PyPI" in capsys.readouterr().err
+    assert pypi.reads > 1
+    assert pypi.now <= MAX_WAIT_SECONDS
+
+
+@pytest.mark.criterio("14-C06")
+def test_check_pypi_rejects_an_unexpected_file_on_pypi(
+    release_script, monkeypatch, capsys, dist, hashes
+):
+    pypi = FakePyPI({**hashes, "pynteracta_dtm-0.2.1-py2-none-any.whl": "0" * 64})
+
+    assert _check_pypi(release_script, monkeypatch, dist, pypi) == 1
+    assert "py2-none-any.whl on PyPI is not the file built here" in capsys.readouterr().err
+
+
+@pytest.mark.criterio("14-C06")
+def test_check_pypi_fails_on_an_empty_folder(release_script, monkeypatch, capsys, tmp_path):
+    assert _check_pypi(release_script, monkeypatch, tmp_path, FakePyPI({})) == 1
+    assert "no files" in capsys.readouterr().err
