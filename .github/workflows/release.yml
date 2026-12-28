@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Release
+
+# Pubblica una versione al push del suo tag (spec 14, ADR 0004). La procedura, e che cosa fare
+# dopo un guasto, stanno in CONTRIBUTING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UV_CACHE_DIR: .uv-cache
+
+jobs:
+  tag:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Tutta la storia: il commit del tag deve appartenere a main.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv run --no-project --python 3.12 scripts/release.py check-tag "$GITHUB_REF_NAME"
+
+  # Gli stessi controlli di ogni push, sul commit del tag. Il job `build` lascia nell'artefatto
+  # `dist` i pacchetti già passati da check_dist.py: sono quelli che si pubblicano.
+  ci:
+    name: CI
+    needs: tag
+    uses: ./.github/workflows/ci.yml
+
+  # La dipendenza da pynteracta non ha un tetto: si prova con la versione più vecchia dichiarata
+  # e con l'ultima pubblicata, senza toccare uv.lock.
+  compat:
+    name: Tests (pynteracta ${{ matrix.pynteracta }})
+    needs: tag
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pynteracta: [minimum, latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Install the oldest pynteracta allowed
+        if: matrix.pynteracta == 'minimum'
+        run: |
+          minimum=$(uv run --no-sync scripts/release.py min-pynteracta)
+          uv pip install "pynteracta[google]==$minimum"
+      - name: Install the newest pynteracta
+        if: matrix.pynteracta == 'latest'
+        run: uv pip install --upgrade-package pynteracta "pynteracta[google]"
+      - run: uv pip show pynteracta
+      - run: uv run --no-sync pytest -m "not integration"

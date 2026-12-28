@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 name: CI
 
-# A ogni push, su qualunque branch, e a ogni pull request (spec 01, 01-C13).
+# A ogni push, su qualunque branch, e a ogni pull request (spec 01, 01-C13). release.yml la
+# richiama prima di pubblicare e pubblica i pacchetti che il job `build` carica qui (spec 14).
 on:
   push:
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

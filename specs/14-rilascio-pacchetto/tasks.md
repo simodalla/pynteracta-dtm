@@ -73,7 +73,7 @@ impostazioni su GitHub o PyPI.
   2. `min-pynteracta` e `check-pypi`, con ripetizione della sola lettura per al più 2 minuti.
   3. Commit `build: versione minima di pynteracta e confronto con PyPI (14-T04)`.
 
-### [ ] T05 – Workflow di rilascio: avvio e controlli
+### [x] T05 – Workflow di rilascio: avvio e controlli
 
 - Criteri: 14-C01, 14-C02 (dipendenza dal controllo), 14-C03, 14-C04
 - Dipende da: T03, T04
