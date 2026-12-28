@@ -169,7 +169,7 @@ impostazioni su GitHub o PyPI.
   un'installazione che funziona solo a rilascio avvenuto.
 - Esito:
 
-### [ ] T12 – Chiusura: PRD e documenti
+### [x] T12 – Chiusura: PRD e documenti
 
 - Criteri: nessuno nuovo
 - Dipende da: T01–T09

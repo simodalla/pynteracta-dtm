@@ -38,7 +38,7 @@ La superficie è sincrona.
 
 ## 2. Attori e ruoli
 
-Da confermare.
+Da confermare, tranne il gestore del server, confermato con la spec 14 per l'installazione.
 
 | Attore | Ruolo o gruppo | Cosa può fare |
 |---|---|---|
@@ -46,7 +46,7 @@ Da confermare.
 | Sviluppatore di automazioni | usa la libreria da Python | istanzia il client, legge righe e schemi, compone script propri (per esempio report e notifiche, che restano fuori dallo strumento: §7) |
 | Agente di programmazione assistita | agisce per conto dell'operatore che lo avvia, con la sua identità | usa la CLI seguendo la guida (RF-024): esplora il catalogo, scrive i file delle viste, lancia la verifica; la pubblicazione chiede conferma (RF-019). Non ha un canale di scrittura proprio verso BigQuery |
 | Utenza di servizio | utente Google dell'ente non personale, usato sul server | esegue i comandi pianificati con la sessione salvata sul server (RF-003) |
-| Gestore del server | chi installa lo strumento sul server | fa il login senza browser dell'utenza di servizio, custodisce il file della sessione, configura i timer che lanciano i comandi |
+| Gestore del server | chi installa lo strumento sul server | installa una versione precisa, la aggiorna di proposito e può tornare alla precedente (RNF-013), fa il login senza browser dell'utenza di servizio, custodisce il file della sessione, configura i timer che lanciano i comandi |
 | Amministratore dell'ente | gestisce utenti e gruppi Google e il client OAuth | concede l'accesso al progetto BigQuery tramite il gruppo previsto, fornisce il client OAuth "Desktop", decide le politiche di sessione |
 | Datamart BigQuery | sistema esterno | espone i due dataset e decide i permessi, che lo strumento non aggira; ricrea le viste di lettura secondo i propri tempi |
 | Interacta, tramite `pynteracta` | sistema esterno, facoltativo | fornisce le definizioni dei post da cui leggere le etichette dei campi (RF-009) |
@@ -373,7 +373,8 @@ toccano.
 ## 4. Requisiti non funzionali
 
 Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal maintainer con la spec
-01, RNF-006 e RNF-008, confermati con la spec 05, e RNF-005, confermato con la spec 08.
+01, RNF-006 e RNF-008, confermati con la spec 05, RNF-005, confermato con la spec 08, e RNF-013 e
+RNF-014, confermati con la spec 14.
 
 - RNF-001. Segreti mai nei log: refresh token, access token, codice di autorizzazione,
   verificatore PKCE e client secret non compaiono in log, messaggi di errore o uscite della CLI.
@@ -441,13 +442,16 @@ Da confermare, tranne RNF-003, RNF-009, RNF-010 e RNF-011, confermati dal mainta
 - RNF-013. Distribuzione: il pacchetto si installa per nome da PyPI, senza il repository, come
   comando o come libreria. Una versione precisa si può installare di proposito e una precedente si
   può rimettere. Gli stessi file stanno nella release di GitHub di quella versione, con le note
-  (ADR 0004).
+  (ADR 0004). La versione esatta riguarda il pacchetto, non le sue dipendenze, che si risolvono
+  all'installazione (spec 14).
 - RNF-014. Rilasci ripetibili e approvati: un numero di versione indica sempre lo stesso contenuto e
   coincide con un tag del branch principale, che non si sposta e non si riusa. Il numero viene dai
   messaggi dei commit. Si pubblica solo se sul commit del tag passano tutti i controlli della CI e i
   test con la versione minima e con l'ultima di `pynteracta`, e solo dopo l'approvazione del
   maintainer. Nessuna credenziale di pubblicazione è conservata. Dopo un guasto riprende una
-  persona, con i file già costruiti: nulla si ritenta da solo (ADR 0004).
+  persona, con i file già costruiti: nulla si ritenta da solo (ADR 0004). Prima della release di GitHub si controlla
+  che i file su PyPI siano quelli costruiti. Il changelog ha una sezione per ogni versione, anche
+  quando non ci sono cambiamenti visibili per chi usa lo strumento (spec 14).
 
 ## 5. Integrazioni esterne
 
@@ -635,3 +639,7 @@ Da chiudere prima o durante le prime spec.
 - 2026-12-27: ADR 0004. Rilasci su PyPI e GitHub, con la versione dai commit, l'approvazione del
   maintainer e nessuna credenziale conservata. Aggiunti RNF-013 (distribuzione) e RNF-014 (rilasci
   ripetibili e approvati); precisato RNF-011; PyPI e release di GitHub in §5. Li realizza la spec 14.
+- 2026-12-28: spec 14 (rilascio del pacchetto). Confermati RNF-013 e RNF-014 e precisati con le
+  dipendenze risolte all'installazione, il confronto dei file con PyPI e la sezione del changelog per
+  ogni versione; confermato l'attore "gestore del server" per l'installazione. Nessun requisito
+  nuovo. Il primo rilascio, 0.2.0, segue il merge.
