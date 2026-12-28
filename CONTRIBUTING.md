@@ -183,6 +183,114 @@ its metadata files; then it installs the wheel in a clean virtual environment an
 `pynteracta-dtm --version`. It expects exactly one sdist and one wheel in the folder: remove
 older builds from `dist/` first.
 
+## Releasing
+
+A release is a tag `vX.Y.Z` on `main`. Pushing it starts `.github/workflows/release.yml`, which checks
+the tag, runs every check of the CI again, runs the tests with the oldest and the newest `pynteracta`
+allowed, waits for the maintainer's approval, uploads the package to PyPI and then creates the GitHub
+release with the same files. Only the maintainer releases.
+
+The version comes from the commits since the last tag: before 1.0, `feat` and incompatible changes
+(`feat!:`, or a `BREAKING CHANGE:` footer) raise the minor version, `fix` and `perf` the patch. The
+same commits make up `CHANGELOG.md`, which is generated and never edited by hand. Their descriptions
+are public text: never name an organisation or quote its data.
+
+### One-time setup
+
+To be done before the first release. No token is stored anywhere: PyPI recognises the workflow
+([trusted publishing](https://docs.pypi.org/trusted-publishers/)).
+
+1. On PyPI, under *Your account → Publishing*, add a pending publisher for GitHub: project
+   `pynteracta-dtm`, owner `simodalla`, repository `pynteracta-dtm`, workflow `release.yml`,
+   environment `pypi`. This does not reserve the name: only the first upload does.
+2. On GitHub, under *Settings → Environments*, create the environment `pypi`. Add the maintainer as a
+   required reviewer, leave *Prevent self-review* off, and do not allow administrators to bypass the
+   rules. Under *Deployment branches and tags* choose *Selected branches and tags* and add one rule, for
+   tags, `v*`.
+3. On GitHub, in the security settings of the repository, enable private vulnerability reporting, which
+   [SECURITY.md](SECURITY.md) relies on.
+
+### Making a release
+
+The example goes from 0.2.0 to 0.3.0.
+
+1. From an up-to-date `main`, ask for the next version. If the answer is the current version, there is
+   nothing to release.
+
+   ```bash
+   git switch main
+   git pull --ff-only --tags
+   uv run semantic-release --noop version --print
+   ```
+
+   When only dependencies or documentation have changed, the maintainer can still ask for a patch: add
+   `--patch` after `version`, here and in the next step.
+
+2. On a release branch, write the version and the changelog, read them again, then commit both.
+
+   ```bash
+   git switch -c release_0_3_0
+   uv run semantic-release version --no-commit --no-tag --no-changelog --no-push --no-vcs-release --skip-build
+   uv run git-cliff --tag v0.3.0 -o CHANGELOG.md
+   git add src/pynteracta_dtm/__init__.py CHANGELOG.md
+   git commit -m "chore: rilascio 0.3.0"
+   git push -u origin release_0_3_0
+   ```
+
+3. When the CI of the branch is green, merge it and push `main`. If other commits reached `main` in the
+   meantime, start again from step 1.
+
+   ```bash
+   git switch main
+   git merge --no-ff release_0_3_0
+   git push origin main
+   ```
+
+4. Tag the merge commit and push the tag. From here on the version number is used.
+
+   ```bash
+   git tag -a v0.3.0 -m "v0.3.0"
+   git push origin v0.3.0
+   ```
+
+5. On the page of the *Release* run, when the checks are green, approve the `pypi` environment. This is
+   the last point where you can stop: what reaches PyPI cannot be replaced.
+
+6. Check the result: the GitHub release has the wheel, the sdist and the notes, and a clean
+   installation gives the new version.
+
+   ```bash
+   uv tool install --upgrade pynteracta-dtm
+   pynteracta-dtm --version
+   ```
+
+**The first release is 0.2.0** and its number is written by hand, because with no earlier tag
+`semantic-release` would answer 0.1.0. In step 1 skip the last command; in step 2 write
+`__version__ = "0.2.0"` in `src/pynteracta_dtm/__init__.py` instead of running `semantic-release`, and
+use `v0.2.0` everywhere.
+
+### When a release stops halfway
+
+Nothing is retried automatically. Read which job failed, then:
+
+- **A temporary fault**, for example the network, PyPI or GitHub being unavailable: on the page of the
+  run choose *Re-run failed jobs*, not *Re-run all jobs*. The files already built are used again, those
+  already on PyPI are skipped and the missing ones are uploaded. If PyPI succeeded and the GitHub
+  release did not, the version can already be installed: the rerun only completes the release.
+- **A real error**, such as a failing check or a wrong tag: fix it on a branch and release the next
+  version. The same holds when the approval was refused, or when more than 30 days have passed and the
+  files built by the run have expired.
+
+A tag that has been pushed is never moved, deleted or used again, even if nothing reached PyPI.
+
+### Withdrawing a version
+
+If a published version is defective, release a patch that fixes it, then
+[yank](https://docs.pypi.org/project-management/yanking/) the defective one on PyPI, with the reason. A
+yanked version is no longer chosen by name, but whoever asks for it exactly can still install it. Do
+not delete it: that breaks those installations, and its number could not be used again. Add a line about
+the problem at the top of its GitHub release.
+
 ## Documentation
 
 The site is built with [Zensical](https://zensical.org/) from `docs/` and `mkdocs.yml`, and is

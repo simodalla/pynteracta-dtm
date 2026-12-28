@@ -130,7 +130,7 @@ impostazioni su GitHub o PyPI.
      esistenti restano.
   4. Commit `docs: installazione da PyPI e su un server, nelle due lingue (14-T08)`.
 
-### [ ] T09 – Procedura di rilascio e segnalazioni di sicurezza
+### [x] T09 – Procedura di rilascio e segnalazioni di sicurezza
 
 - Criteri: 14-C15
 - Dipende da: T01–T06

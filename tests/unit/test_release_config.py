@@ -171,3 +171,19 @@ def test_changelog_has_a_section_for_a_patch_without_visible_changes(repository)
     assert patch.partition("\n")[2].strip() == "No user-visible changes."
     assert text.count("No user-visible changes.") == 1
     assert "escluso" not in text.lower()
+
+
+@pytest.mark.criterio("14-C10")
+@pytest.mark.parametrize("last", ["feat: funzione", "docs: escluso"])
+def test_changelog_passes_the_whitespace_hooks(repository, last):
+    # Il file si committa così com'è: pre-commit rifiuta righe vuote in fondo e spazi a fine riga.
+    # Il primo rilascio è anche il caso di una sola sezione.
+    repository.git("tag", "-d", "v0.2.0")
+    repository.git("commit", "--quiet", "--amend", "-m", last)
+
+    text = repository.changelog("v0.2.0")
+
+    assert text.endswith("\n")
+    assert not text.endswith("\n\n")
+    assert "\n\n\n" not in text
+    assert [line for line in text.splitlines() if line != line.rstrip()] == []
