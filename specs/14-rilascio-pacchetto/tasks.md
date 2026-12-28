@@ -115,7 +115,7 @@ impostazioni su GitHub o PyPI.
   3. `README.md` e `README.it.md`: sezione di installazione, link assoluti.
   4. Commit `docs: README con installazione da PyPI e link assoluti (14-T07)`.
 
-### [ ] T08 – Guida di installazione nelle due lingue
+### [x] T08 – Guida di installazione nelle due lingue
 
 - Criteri: 14-C14
 - Dipende da: T07, per le stesse formulazioni

@@ -1044,3 +1044,56 @@ def test_the_presentations_name_output_and_fields(page):
     for name, text in _texts(page):
         assert "`PYNTERACTA_DTM_OUTPUT`" in text, name
         assert "`--fields`" in text, name
+
+
+# --- Installazione da PyPI (spec 14) ------------------------------------------------------------
+
+INSTALLATION = REPO_ROOT / "docs" / "getting-started" / "installation.md"
+INSTALL_COMMANDS = [
+    # per nome, con i tre strumenti
+    "uv tool install pynteracta-dtm",
+    "pipx install pynteracta-dtm",
+    "python -m pip install pynteracta-dtm",
+    # con gli extra
+    'uv tool install "pynteracta-dtm[export]"',
+    'pipx install "pynteracta-dtm[export]"',
+    'python -m pip install "pynteracta-dtm[parquet]"',
+    # da git a PyPI: senza `--upgrade` uv terrebbe la versione installata da git
+    "uv tool install --upgrade pynteracta-dtm",
+    # una versione precisa, quella successiva, il ritorno alla precedente
+    'uv tool install "pynteracta-dtm==0.2.0"',
+    'uv tool install "pynteracta-dtm==0.2.1"',
+]
+
+
+@pytest.mark.criterio("14-C14")
+@pytest.mark.parametrize("page", with_translation(INSTALLATION), ids=lambda page: page.name)
+@pytest.mark.parametrize("command", INSTALL_COMMANDS)
+def test_installation_guide_has_the_command(page, command):
+    assert command in page.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.criterio("14-C14")
+def test_installation_guide_is_translated():
+    assert len(with_translation(INSTALLATION)) == len(["en", "it"])
+
+
+@pytest.mark.criterio("14-C14")
+@pytest.mark.parametrize("page", with_translation(INSTALLATION), ids=lambda page: page.name)
+def test_installation_guide_goes_back_to_the_previous_version(page):
+    lines = page.read_text(encoding="utf-8").splitlines()
+    pins = [line for line in lines if line.startswith('uv tool install "pynteracta-dtm==')]
+
+    # installa la 0.2.0, passa alla 0.2.1, torna alla 0.2.0
+    assert [line.split("==")[1].rstrip('"') for line in pins] == ["0.2.0", "0.2.1", "0.2.0"]
+
+
+@pytest.mark.criterio("14-C14")
+@pytest.mark.parametrize("page", with_translation(INSTALLATION), ids=lambda page: page.name)
+def test_installation_guide_no_longer_installs_from_git(page):
+    text = page.read_text(encoding="utf-8")
+
+    assert "git+https" not in text
+    assert "not published on PyPI" not in text
+    assert "non è ancora pubblicato" not in text
+    assert "https://pypi.org/project/pynteracta-dtm/" in text
