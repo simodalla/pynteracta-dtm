@@ -162,7 +162,7 @@ impostazioni su GitHub o PyPI.
   scavalcare, poi impostati. Il publisher in attesa su PyPI è confermato dal maintainer: da fuori non
   si vede, lo proverà il primo rilascio (T11).
 
-### [ ] T11 – Primo rilascio, 0.2.0 (manuale, dopo il merge)
+### [x] T11 – Primo rilascio, 0.2.0 (manuale, dopo il merge)
 
 - Criteri: 14-C16; parte sul campo di 14-C01, 14-C05, 14-C06, 14-C07, 14-C09
 - Dipende da: T10, T12 e il merge della spec su `main`
@@ -172,7 +172,14 @@ impostazioni su GitHub o PyPI.
   stessi nei due posti e che un'installazione pulita stampi `pynteracta-dtm 0.2.0`. Conviene farlo
   subito dopo il merge: il sito si pubblica al push su `main` e da quel momento propone
   un'installazione che funziona solo a rilascio avvenuto.
-- Esito:
+- Esito: superato il 2026-12-28, al primo tentativo. Merge, branch di rilascio e tag preparati su
+  indicazione del maintainer, che ha approvato la pubblicazione su GitHub. Con i controlli verdi il
+  workflow si è fermato sull'ambiente `pypi`: in quel momento la versione non era su PyPI e non c'era
+  nessuna release. I test sono passati con `pynteracta` 0.21.0 e 0.22.6. Dopo l'approvazione, wheel e
+  sdist hanno gli stessi SHA-256 su PyPI e nella release di GitHub, le cui note sono la sezione del
+  changelog. Fuori dal repository e senza cache, `uv tool install pynteracta-dtm` riesce e
+  `pynteracta-dtm --version` stampa `pynteracta-dtm 0.2.0`; lo stesso con `pipx` e, con l'extra
+  `export` e la versione esatta, con `pip`.
 
 ### [x] T12 – Chiusura: PRD e documenti
 

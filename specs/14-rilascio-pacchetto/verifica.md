@@ -114,3 +114,9 @@ che funziona solo a rilascio avvenuto. L'esito si annota in `tasks.md`.
 ## Problemi
 
 Nessuno.
+
+## Dopo il merge
+
+2026-12-28: T11 è fatto e il debito è chiuso. La 0.2.0 è su PyPI e nella release di GitHub; 14-C16 e la
+parte sul campo di 14-C01, 14-C05, 14-C06, 14-C07 e 14-C09 sono superate, publisher di PyPI compreso.
+L'esito è in `tasks.md`. Resta da osservare, se capita, solo il recupero dopo un guasto (14-C08).
