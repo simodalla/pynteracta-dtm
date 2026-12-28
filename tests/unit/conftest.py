@@ -534,11 +534,12 @@ def labels_config(catalog_config: Path) -> Path:
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_SITE_SCRIPT = REPO_ROOT / "scripts" / "docs_site.py"
+RELEASE_SCRIPT = REPO_ROOT / "scripts" / "release.py"
 
 
-def load_docs_site_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
-    """Carica ``scripts/docs_site.py`` per nome di file: ``scripts/`` non è un pacchetto."""
-    spec = importlib.util.spec_from_file_location("docs_site_under_test", DOCS_SITE_SCRIPT)
+def _load_script(monkeypatch: pytest.MonkeyPatch, path: Path) -> ModuleType:
+    """Carica un file di ``scripts/`` per nome: la cartella non è un pacchetto."""
+    spec = importlib.util.spec_from_file_location(f"{path.stem}_under_test", path)
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -546,6 +547,17 @@ def load_docs_site_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setitem(sys.modules, spec.name, module)
     spec.loader.exec_module(module)
     return module
+
+
+def load_docs_site_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Carica ``scripts/docs_site.py``."""
+    return _load_script(monkeypatch, DOCS_SITE_SCRIPT)
+
+
+@pytest.fixture
+def release_script(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Lo script del workflow di rilascio, caricato per il test (spec 14)."""
+    return _load_script(monkeypatch, RELEASE_SCRIPT)
 
 
 @pytest.fixture

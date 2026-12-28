@@ -49,7 +49,7 @@ impostazioni su GitHub o PyPI.
   2. Aggiornare `pyproject.toml`; `uv build` e `scripts/check_dist.py` su una cartella pulita.
   3. Commit `build: stato Alpha e indirizzo del changelog nei metadati (14-T02)`.
 
-### [ ] T03 – `scripts/release.py`: controllo del tag e note
+### [x] T03 – `scripts/release.py`: controllo del tag e note
 
 - Criteri: 14-C02, 14-C07 (note), 14-C10 (sezione mancante)
 - Dipende da: T01, per la forma del changelog

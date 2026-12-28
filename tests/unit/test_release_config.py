@@ -155,3 +155,19 @@ def test_changelog_keeps_only_what_users_need(repository):
         "- Più veloce",
     ]
     assert "escluso" not in text.lower()
+
+
+@pytest.mark.criterio("14-C10")
+def test_changelog_has_a_section_for_a_patch_without_visible_changes(repository):
+    # Una patch chiesta dal maintainer, per esempio per le dipendenze. git-cliff toglie le versioni
+    # senza commit: la sezione deve restare, anche quando il file si rigenera più tardi.
+    repository.commit("build(deps): escluso", "docs: escluso")
+    repository.git("tag", "v0.2.1")
+    repository.commit("feat: funzione")
+
+    text = repository.changelog("v0.3.0")
+
+    patch = text.split("## [0.2.1]")[1].split("## [0.2.0]")[0]
+    assert patch.partition("\n")[2].strip() == "No user-visible changes."
+    assert text.count("No user-visible changes.") == 1
+    assert "escluso" not in text.lower()

@@ -13,12 +13,19 @@ body = """
 {% else %}\
 ## [Unreleased]
 {% endif %}\
-{% for group, commits in commits | group_by(attribute="group") %}
+{% set_global visible = false %}\
+{% for group, commits in commits | group_by(attribute="group") %}\
+{% if group != "hidden" %}\
+{% set_global visible = true %}
 ### {{ group | striptags | trim }}
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.message | upper_first }}\
 {% endfor %}
-{% endfor %}\n
+{% endif %}\
+{% endfor %}\
+{% if not visible %}
+No user-visible changes.
+{% endif %}\n
 """
 trim = true
 
@@ -26,13 +33,14 @@ trim = true
 conventional_commits = true
 filter_unconventional = true
 # Il numero nel commento serve solo a ordinare i gruppi; `striptags` lo toglie dal titolo. Entra
-# ciò che cambia per chi usa lo strumento; ogni altro tipo di commit resta fuori.
+# ciò che cambia per chi usa lo strumento. Gli altri tipi stanno in un gruppo che il modello non
+# mostra: con `skip` una versione di sola manutenzione non avrebbe la sua sezione.
 commit_parsers = [
   { field = "breaking", pattern = "true", group = "<!-- 0 -->Breaking changes" },
   { message = "^feat", group = "<!-- 1 -->Features" },
   { message = "^fix", group = "<!-- 2 -->Fixes" },
   { message = "^perf", group = "<!-- 3 -->Performance" },
-  { message = ".*", skip = true },
+  { message = ".*", group = "hidden" },
 ]
 protect_breaking_commits = false
 tag_pattern = "v[0-9]*"
