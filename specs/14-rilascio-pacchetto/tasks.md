@@ -87,7 +87,7 @@ impostazioni su GitHub o PyPI.
   3. Provare in locale i comandi di `compat` in una copia temporanea, con la minima e con l'ultima.
   4. Commit `ci: controlli del rilascio al push del tag (14-T05)`.
 
-### [ ] T06 – Workflow di rilascio: pubblicazione
+### [x] T06 – Workflow di rilascio: pubblicazione
 
 - Criteri: 14-C05, 14-C06, 14-C07, 14-C08, 14-C09
 - Dipende da: T05
