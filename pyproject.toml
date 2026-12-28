@@ -58,11 +58,13 @@ export = [
 
 [dependency-groups]
 dev = [
+    "git-cliff>=2.14.2",
     "mkdocstrings[python]>=1.0.8",
     "pre-commit>=4.7.0",
     "pyarrow>=26",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "python-semantic-release>=10.7.0",
     "pyyaml>=6.0.4",
     "respx>=0.23.1",
     "ruamel-yaml>=0.19",
@@ -73,6 +75,25 @@ dev = [
 
 [tool.hatch.version]
 path = "src/pynteracta_dtm/__init__.py"
+
+# L'ambiente si aggiorna anche quando cambia solo il numero di versione: senza questa riga
+# `pynteracta-dtm --version` continuerebbe a dare quello dell'installazione precedente.
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "src/pynteracta_dtm/__init__.py" }]
+
+# Calcola il numero dai Conventional Commits e lo scrive nel sorgente, sul branch di rilascio
+# (spec 14). Commit, tag, changelog e pubblicazione non sono suoi: vedi CONTRIBUTING.md.
+[tool.semantic_release]
+version_variables = ["src/pynteracta_dtm/__init__.py:__version__"]
+tag_format = "v{version}"
+commit_parser = "conventional"
+# Prima della 1.0 un'incompatibilità alza la minore, non la maggiore.
+major_on_zero = false
+allow_zero_version = true
+
+[tool.semantic_release.branches.main]
+match = "(main|release_.*)"
+prerelease = false
 
 # L'sdist si costruisce da un elenco di ciò che include: senza, hatchling ci mette tutto ciò che
 # .gitignore non esclude, cioè documenti del metodo, `.claude/` e file non tracciati della

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Dependency updates. Commit messages carry a Conventional Commits prefix so they
 # pass the conventional-pre-commit gate and are classified correctly by
-# the release tooling a later spec will add: "build" for runtime dependencies, "chore"
+# the release tooling (cliff.toml, semantic-release): "build" for runtime dependencies, "chore"
 # for development dependencies and hook revisions, "ci" for workflow actions.
 version: 2
 

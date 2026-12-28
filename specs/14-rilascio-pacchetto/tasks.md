@@ -22,7 +22,7 @@ impostazioni su GitHub o PyPI.
 
 ## Elenco
 
-### [ ] T01 – Strumenti di versione e changelog
+### [x] T01 – Strumenti di versione e changelog
 
 - Criteri: 14-C10 (contenuto del changelog), 14-C11
 - Dipende da: nessuno
