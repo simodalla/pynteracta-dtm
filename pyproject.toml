@@ -11,7 +11,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Simone Dalla" }]
 keywords = ["interacta", "bigquery", "datamart", "client", "cli"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3.12",
@@ -43,6 +43,7 @@ Homepage = "https://github.com/simodalla/pynteracta-dtm"
 Repository = "https://github.com/simodalla/pynteracta-dtm"
 Documentation = "https://simodalla.github.io/pynteracta-dtm/"
 Issues = "https://github.com/simodalla/pynteracta-dtm/issues"
+Changelog = "https://github.com/simodalla/pynteracta-dtm/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 yaml = [

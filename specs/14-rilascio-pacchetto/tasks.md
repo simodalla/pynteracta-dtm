@@ -38,7 +38,7 @@ impostazioni su GitHub o PyPI.
   4. Aggiornare il commento di `.github/dependabot.yml` sugli strumenti di rilascio.
   5. Commit `build: versione e changelog dai commit (14-T01)`.
 
-### [ ] T02 – Metadati del pacchetto
+### [x] T02 – Metadati del pacchetto
 
 - Criteri: 14-C12
 - Dipende da: nessuno
